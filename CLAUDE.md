@@ -1,7 +1,7 @@
 # VisualPDE Research: notes for Claude
 
 ## What this is
-VisualPDE Research turns models built on VisualPDE.com into research-grade simulations in MATLAB, Python and, later, Julia. See `docs/proposal.md` for the aims and work packages, and `docs/decisions/` for the ADRs. The grant PDF (`application.pdf`) is local only and must never be committed (it is in `.gitignore` and `.git/info/exclude`).
+VisualPDE Research turns models built on VisualPDE.com into research-grade simulations in MATLAB, Python and, later, Julia. See `docs/proposal.md` for the aims and work packages, `docs/decisions/` for the ADRs, and `docs/known-gaps.md` for deferred work and known issues (check it before starting a task, and keep it current). The grant PDF (`application.pdf`) is local only and must never be committed (it is in `.gitignore` and `.git/info/exclude`).
 
 ## Repositories
 - **This repo** (`Mar5bar/VisualPDE-Research`) is a monorepo: `spec/`, `fixtures/`, `python/`, `matlab/` and `julia/`.
