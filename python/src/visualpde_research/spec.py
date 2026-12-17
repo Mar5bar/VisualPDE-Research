@@ -8,7 +8,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-import jsonschema
+from jsonschema import exceptions, validators
+from jsonschema.protocols import Validator
 
 SPEC_VERSION = "0.1.0"
 
@@ -18,11 +19,20 @@ class SpecError(ValueError):
 
 
 def schema_path() -> Path:
-    """Path to the JSON Schema.
+    """Locate the JSON Schema for specs.
 
-    In order: $VISUALPDE_RESEARCH_SCHEMA, the repository's spec/ (development checkouts), then
-    a schema.json next to this module (reserved for bundling into wheels: TODO before the
-    first release, as hatch's force-include breaks editable installs).
+    Looks in turn at ``$VISUALPDE_RESEARCH_SCHEMA``, the repository's ``spec/`` directory
+    (development checkouts), and a ``schema.json`` next to this module (installed packages).
+
+    Returns
+    -------
+    Path
+        Path to the schema file.
+
+    Raises
+    ------
+    FileNotFoundError
+        If none of the locations holds the schema.
     """
     override = os.environ.get("VISUALPDE_RESEARCH_SCHEMA")
     if override:
@@ -44,15 +54,27 @@ def schema_path() -> Path:
 
 
 @cache
-def _validator() -> jsonschema.protocols.Validator:
+def _validator() -> Validator:
     schema = json.loads(schema_path().read_text())
-    cls = jsonschema.validators.validator_for(schema)
+    cls = validators.validator_for(schema)
     cls.check_schema(schema)
     return cls(schema)
 
 
 def validate_spec(spec: dict[str, Any]) -> None:
-    """Validate a spec against the schema and the semantic rules the schema can't express."""
+    """Check a spec against the schema and the rules the schema can't express.
+
+    Parameters
+    ----------
+    spec : dict
+        A decoded spec, as read from JSON.
+
+    Raises
+    ------
+    SpecError
+        If the spec's major or minor version differs from `SPEC_VERSION`, it fails the
+        schema, or its species, diffusion matrix and domain are inconsistent.
+    """
     version = spec.get("specVersion") if isinstance(spec, dict) else None
     if isinstance(version, str):
         major_minor = ".".join(version.split(".")[:2])
@@ -61,9 +83,11 @@ def validate_spec(spec: dict[str, Any]) -> None:
 
     errors = list(_validator().iter_errors(spec))
     if errors:
-        e = jsonschema.exceptions.best_match(errors)
+        e = exceptions.best_match(errors)
         where = "/".join(str(p) for p in e.absolute_path) or "<root>"
-        raise SpecError(f"{where}: {e.message}" + (f" (+{len(errors) - 1} more)" if len(errors) > 1 else ""))
+        raise SpecError(
+            f"{where}: {e.message}" + (f" (+{len(errors) - 1} more)" if len(errors) > 1 else "")
+        )
 
     n = len(spec["species"])
     if len(spec["diffusion"]) != n or any(len(row) != n for row in spec["diffusion"]):
@@ -76,7 +100,23 @@ def validate_spec(spec: dict[str, Any]) -> None:
 
 
 def load_spec(path: str | os.PathLike[str]) -> dict[str, Any]:
-    """Read and validate a spec from a JSON file."""
+    """Read and validate a spec from a JSON file.
+
+    Parameters
+    ----------
+    path : str or PathLike
+        Path to the JSON file.
+
+    Returns
+    -------
+    dict
+        The validated spec.
+
+    Raises
+    ------
+    SpecError
+        If the spec is invalid (see `validate_spec`).
+    """
     spec = json.loads(Path(path).read_text())
     validate_spec(spec)
     return spec

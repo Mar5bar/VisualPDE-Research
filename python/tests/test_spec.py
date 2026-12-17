@@ -16,7 +16,9 @@ def test_every_preset_fixture_is_valid(path):
     validate_spec(load(path))
 
 
-@pytest.mark.parametrize("path", [p for p in FIXTURES if not load(p)["features"]], ids=lambda p: p.stem)
+@pytest.mark.parametrize(
+    "path", [p for p in FIXTURES if not load(p)["features"]], ids=lambda p: p.stem
+)
 def test_portable_fixtures_build_a_problem(path):
     """Every fixture without web-only features must parse fully into a Problem."""
     prob = Problem(load(path))

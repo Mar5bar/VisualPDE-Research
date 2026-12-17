@@ -1,4 +1,4 @@
-"""Problem / discretisation / solve pipeline (stubs).
+"""The problem, discretisation and solve pipeline.
 
 The shape follows docs/decisions/0001-api-shape.md:
 
@@ -7,7 +7,7 @@ The shape follows docs/decisions/0001-api-shape.md:
     ode  = discretise(prob, spacing=0.5)    # method-of-lines semi-discretisation
     sol  = solve(ode, method="BDF", t_end=100)
 
-Only Problem is implemented so far; discretise and solve are placeholders for WP1.
+`discretise` and `solve` are not implemented yet.
 """
 
 from __future__ import annotations
@@ -33,7 +33,30 @@ class Species:
 
 @dataclass
 class Problem:
-    """The mathematical problem described by a spec, with expressions parsed."""
+    """The mathematical problem described by a spec, with its expressions parsed.
+
+    Parameters
+    ----------
+    spec : dict
+        A spec, as returned by `load_spec`. It is validated again here.
+
+    Attributes
+    ----------
+    species : list of Species
+        Each species with its timescale, reaction, initial condition and boundary conditions.
+    diffusion : list of list
+        The diffusion matrix. An entry is an expression, or a tuple of expressions (one per
+        dimension) for anisotropic diffusion.
+    parameters : dict
+        Parameter values by name.
+
+    Raises
+    ------
+    SpecError
+        If the spec is invalid.
+    NotImplementedError
+        If the spec uses web-only features (its ``features`` list is non-empty).
+    """
 
     spec: dict[str, Any]
     species: list[Species] = field(init=False)
@@ -68,9 +91,7 @@ class Problem:
         ]
         self.diffusion = [
             [
-                tuple(parse(d) for d in entry)
-                if isinstance(entry, list)
-                else parse(entry)
+                tuple(parse(d) for d in entry) if isinstance(entry, list) else parse(entry)
                 for entry in row
             ]
             for row in self.spec["diffusion"]
@@ -86,10 +107,10 @@ class Problem:
 
 
 def discretise(problem: Problem, **options: Any) -> Any:
-    """Method-of-lines semi-discretisation. Not yet implemented (WP1)."""
-    raise NotImplementedError("discretise() is planned for WP1")
+    """Semi-discretise a problem in space by the method of lines. Not implemented yet."""
+    raise NotImplementedError("discretise() is not implemented yet")
 
 
 def solve(ode: Any, **options: Any) -> Any:
-    """Time integration of a semi-discretised problem. Not yet implemented (WP1)."""
-    raise NotImplementedError("solve() is planned for WP1")
+    """Integrate a semi-discretised problem in time. Not implemented yet."""
+    raise NotImplementedError("solve() is not implemented yet")

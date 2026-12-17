@@ -49,7 +49,7 @@ FUNCTIONS = {
 }
 CONSTANTS = {"pi": sp.pi, "e": sp.E}
 
-_TRANSFORMS = standard_transformations + (convert_xor,)
+_TRANSFORMS = (*standard_transformations, convert_xor)
 _IDENT = re.compile(r"\b[A-Za-z]\w*\b")
 
 
@@ -57,8 +57,24 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
     """Parse a VisualPDE expression into SymPy.
 
     Every identifier that isn't a built-in function becomes a Symbol of the same name.
-    `names` are user-defined names (species, parameters, substitutions), which shadow the
-    built-in constants (so a species called `e` is not Euler's number).
+
+    Parameters
+    ----------
+    expr : str
+        The expression, in the web syntax (see spec/README.md).
+    names : iterable of str, optional
+        User-defined names (species, parameters, substitutions). These shadow the built-in
+        constants, so a species called ``e`` is not Euler's number.
+
+    Returns
+    -------
+    sympy.Expr
+        The unevaluated expression.
+
+    Raises
+    ------
+    ValueError
+        If the expression can't be parsed.
     """
     user = set(names)
     text = expr.strip()

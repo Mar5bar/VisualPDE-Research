@@ -25,6 +25,7 @@ VisualPDE (website repo)                    this repo
 | [`matlab/`](matlab/) | The MATLAB package. |
 | [`julia/`](julia/) | The Julia port (planned). |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records. |
+| [`docs/style.md`](docs/style.md) | Code style for all backends. |
 | [`scripts/`](scripts/) | Maintenance scripts. |
 
 ## Quick start

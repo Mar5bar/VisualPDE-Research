@@ -16,9 +16,16 @@ VisualPDE Research turns models built on VisualPDE.com into research-grade simul
 - Expressions use the web syntax (`^` for powers, `ind(...)`, `H(...)`). See `spec/README.md`. User names (species, parameters) shadow built-in constants such as `e`.
 - Don't commit or push without asking.
 
+## Code style
+Read `docs/style.md` before writing code. The essentials:
+- Write the least code that does the job clearly. An abstraction must remove real duplication or name a real concept. Don't add options for needs that don't exist yet.
+- Validate at the boundary, then trust the data. Never catch broad exceptions or hide errors.
+- Comments explain *why*, usually in one line. Don't mention history, agents or changes ("now", "new", "fixed"), and avoid filler prose. ADRs may be cited, but work packages may not.
+- Give the public Python API NumPy-style docstrings. Record deferred work in `docs/known-gaps.md`, not in TODO comments.
+
 ## Commands
 ```bash
-cd python && uv run pytest && uv run ruff check                              # Python
+cd python && uv run pytest && uv run ruff format --check && uv run ruff check && uv run pyright   # Python
 matlab -batch "addpath('matlab'); runtests('matlab/tests')"                  # MATLAB (repo root)
 scripts/sync_fixtures.sh ../VisualPDECanary                                  # regenerate fixtures
 ```
