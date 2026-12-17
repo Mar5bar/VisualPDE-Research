@@ -36,6 +36,17 @@ for k = 1:numel(sp)
 end
 spec.species = [sp{:}];
 n = numel(spec.species);
+names = string({spec.species.name});
+for field = ["parameters" "substitutions"]
+    if isfield(spec, field) && isstruct(spec.(field))
+        names = [names string(fieldnames(spec.(field)))']; %#ok<AGROW>
+    end
+end
+repeated = unique(names(arrayfun(@(k) nnz(names == names(k)) > 1, 1:numel(names))));
+if ~isempty(repeated)
+    error("visualpdeResearch:names", ...
+        "Species, parameter and substitution names must differ: %s", strjoin(repeated, ", "));
+end
 
 spec.diffusion = normaliseDiffusion(spec.diffusion, n);
 if isfield(spec, "features") && ~isempty(spec.features)

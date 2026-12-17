@@ -36,8 +36,11 @@ Numerical choices can come from the spec's optional `discretisation` and `solver
 
 - `t_end` lives in the spec (`time.end`) and can be overridden when calling `solve`.
 
+## Resolved since
+
+- Names follow each language's conventions: snake_case in Python, camelCase in MATLAB's `+visualpdeResearch` package. Spec keys stay camelCase.
+- Solutions will be stored in HDF5, in the layout of ADR 0005.
+
 ## Open questions
 
 - Should `convergence_test` take a `Problem` (re-discretising internally) or a family of `ode`s?
-- What naming conventions should each language follow (snake_case in Python, camelCase in MATLAB)?
-- How should solutions be stored and exported (HDF5, MAT, NetCDF)?

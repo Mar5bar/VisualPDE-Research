@@ -64,3 +64,10 @@ def test_rejects_unknown_major_version_with_friendly_message():
     spec["specVersion"] = "1.0.0"
     with pytest.raises(SpecError, match="Unsupported specVersion"):
         validate_spec(spec)
+
+
+def test_rejects_a_parameter_named_like_a_substitution():
+    spec = load(EXAMPLES[0])
+    spec["substitutions"] = {"a": "2"}
+    with pytest.raises(SpecError, match="must differ"):
+        validate_spec(spec)

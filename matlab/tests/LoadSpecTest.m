@@ -53,6 +53,15 @@ classdef LoadSpecTest < matlab.unittest.TestCase
             tc.verifyEqual({out.species.timescale}, {'1', '2'});
         end
 
+        function rejectsAParameterNamedLikeASubstitution(tc)
+            spec = jsondecode(fileread(fullfile(tc.Root, "spec", "examples", "gray-scott-2d.json")));
+            spec.substitutions = struct("a", "2");
+            f = [tempname '.json'];
+            cleanup = onCleanup(@() delete(f));
+            fid = fopen(f, 'w'); fwrite(fid, jsonencode(spec)); fclose(fid);
+            tc.verifyError(@() visualpdeResearch.loadSpec(f), "visualpdeResearch:names");
+        end
+
         function rejectsUnknownVersion(tc)
             f = [tempname '.json'];
             cleanup = onCleanup(@() delete(f));

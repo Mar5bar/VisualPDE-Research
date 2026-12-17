@@ -1,13 +1,11 @@
-"""The problem, discretisation and solve pipeline.
+"""The mathematical problem described by a spec, with no numerical choices.
 
-The shape follows docs/decisions/0001-api-shape.md:
+The pipeline follows docs/decisions/0001-api-shape.md:
 
     spec = load_spec("problem.json")
     prob = Problem(spec)                    # maths only, no numerics
     ode  = discretise(prob, spacing=0.5)    # method-of-lines semi-discretisation
     sol  = solve(ode, method="BDF", t_end=100)
-
-`discretise` and `solve` are not implemented yet.
 """
 
 from __future__ import annotations
@@ -104,13 +102,3 @@ class Problem:
     @property
     def species_names(self) -> list[str]:
         return [s.name for s in self.species]
-
-
-def discretise(problem: Problem, **options: Any) -> Any:
-    """Semi-discretise a problem in space by the method of lines. Not implemented yet."""
-    raise NotImplementedError("discretise() is not implemented yet")
-
-
-def solve(ode: Any, **options: Any) -> Any:
-    """Integrate a semi-discretised problem in time. Not implemented yet."""
-    raise NotImplementedError("solve() is not implemented yet")

@@ -4,7 +4,7 @@ Research-ready numerical solution of PDEs, starting from [VisualPDE](https://vis
 
 You build and explore a model in the browser, then export it to run with robust solvers in MATLAB or Python (and later Julia). The exported code supports convergence tests, parameter sweeps, sensitivity analysis and richer geometries. It also helps you learn the numerical analysis needed to trust the results. See [`docs/proposal.md`](docs/proposal.md) for the project's aims and work packages.
 
-**Status:** early development. The problem spec is a v0 draft, and the solvers are not yet implemented.
+**Status:** early development. The problem spec is a v0 draft. Both backends solve dynamic reaction–cross-diffusion systems on 1D and 2D boxes by finite differences; see [`docs/known-gaps.md`](docs/known-gaps.md) for what isn't supported yet.
 
 ## How the pieces fit
 

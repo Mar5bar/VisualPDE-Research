@@ -1,7 +1,8 @@
+import numpy as np
 import sympy as sp
 
 from visualpde_research import parse_expression
-from visualpde_research.expressions import H, ind
+from visualpde_research.expressions import H, expand_spatial_functions, ind, numpy_function
 
 
 def test_caret_is_power():
@@ -35,3 +36,43 @@ def test_python_keywords_are_valid_names():
 def test_user_names_shadow_constants():
     assert parse_expression("e + 1", names=["e"]).free_symbols == {sp.Symbol("e")}
     assert parse_expression("e + 1").free_symbols == set()
+
+
+def evaluate(expr: str, dimension: int = 2, **values):
+    parsed = expand_spatial_functions(parse_expression(expr), dimension)
+    args = sorted(values)
+    return numpy_function(parsed, args)(*(values[a] for a in args))
+
+
+def test_heaviside_is_the_web_smoothstep():
+    s = np.array([-1.0, -0.01, 0.0, 0.005, 0.01, 1.0])
+    np.testing.assert_allclose(evaluate("H(s)", s=s), [0, 0, 0.5, 0.84375, 1, 1])
+    np.testing.assert_allclose(evaluate("H(s, 1)", s=s + 1), evaluate("H(s)", s=s))
+
+
+def test_indicator_and_minmax_broadcast():
+    x = np.array([0.0, 0.5, 1.0])
+    np.testing.assert_allclose(evaluate("ind(x > 0.25)", x=x), [0, 1, 1])
+    np.testing.assert_allclose(evaluate("ind(x == 0.5) + ind(x != 0)", x=x), [0, 2, 1])
+    np.testing.assert_allclose(evaluate("min(x, 0.6) + max(x, 0.2, 0.4)", x=x), [0.4, 1.0, 1.6])
+
+
+def test_bump_is_one_at_the_centre_and_zero_outside():
+    x = np.array([1.0, 1.5, 3.0])
+    y = np.ones(3)
+    np.testing.assert_allclose(evaluate("Bump(1, 1, 1)", x=x, y=y), [1, np.exp(1 - 4 / 3), 0])
+    # The two-argument form centres in y at L_y/2; in 1D the y offset vanishes.
+    np.testing.assert_allclose(evaluate("Bump(1, 1)", x=x, y=y, L_y=2), [1, np.exp(1 - 4 / 3), 0])
+    np.testing.assert_allclose(
+        evaluate("Bump(1, 5, 1)", dimension=1, x=x), [1, np.exp(1 - 4 / 3), 0]
+    )
+
+
+def test_gauss_matches_the_bivariate_normal_density():
+    x, y = np.array([0.3]), np.array([-0.2])
+    sx, sy, rho = 0.5, 0.8, 0.3
+    zx, zy = x / sx, y / sy
+    density = np.exp(-(zx**2 - 2 * rho * zx * zy + zy**2) / (2 * (1 - rho**2))) / (
+        2 * np.pi * sx * sy * np.sqrt(1 - rho**2)
+    )
+    np.testing.assert_allclose(evaluate(f"Gauss(0, 0, {sx}, {sy}, {rho})", x=x, y=y), density)

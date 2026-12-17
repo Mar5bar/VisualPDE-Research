@@ -15,4 +15,4 @@ See `../docs/style.md` for the code style.
 
 If `import visualpde_research` fails outside pytest on macOS, see the iCloud note in `../CLAUDE.md`.
 
-At present this package loads and validates specs and parses expressions. Discretisation and solvers are stubs that follow the API in `../docs/decisions/0001-api-shape.md`.
+The package loads and validates specs, discretises 1D and 2D box problems by second-order finite differences, and integrates them with SciPy or forward Euler, following the API in `../docs/decisions/0001-api-shape.md`.

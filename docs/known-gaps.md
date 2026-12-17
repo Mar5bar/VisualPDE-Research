@@ -7,24 +7,40 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - **Noisy grid-step warning.** "The domain is not a whole number of grid steps" fires on about 1 in 5 presets, e.g. `heatEquation`. It's accurate, but it may need demoting to an informational note once the solvers define how they handle `L_x`.
 - **Invalid species names.** Unnamed slots are filled with `u`, `v`, `w`, …, whereas the web uses placeholders, and the web resets invalid names (e.g. `2u`) to the defaults while the converter passes them through.
 - **`outputs.plot`** is not scanned for web-only features.
-- **No UI hook yet.** The "Export to VisualPDE Research" button and the code download are WP1 work. When wiring it up, pass the live `context.aspectRatio` (canvas height/width) and `context.domainScaleFactor` (`?sf=`). Without them the export assumes a square domain at scale factor 1.
+- **No UI hook yet.** The "Export to VisualPDE Research" button and the code download are WP1 work. It should always offer a download, and hand the spec to a running hub via `window.open` + `postMessage` (ADR 0006). When wiring it up, pass the live `context.aspectRatio` (canvas height/width) and `context.domainScaleFactor` (`?sf=`). Without them the export assumes a square domain at scale factor 1.
 
 ## Spec
 
 - **Masked domains:** the meaning of boundary conditions on the mask boundary isn't defined yet (the converter warns about this).
 - **Web-only features** still to decide on, in order of how many presets they unlock (see `fixtures/coverage.md`): random initial conditions, images, explicit `dx`/`dy`/`dt`, one-sided derivatives, ghost BCs, white noise, non-local evaluation, `Int(...)`.
-- **Anisotropic diffusion length** isn't checked against `domain.dimension` by the schema or by Python.
+- **Anisotropic diffusion length** isn't checked against `domain.dimension` by the schema or by `Problem`; `discretise` checks it in both backends.
+- **`H(s)`** is described in `spec/README.md` as smoothed over $[-1,1]$, but the web (and both backends) use `smoothstep(-0.01, 0.01, s)`, and also accept `H(s, edge)`. The README needs correcting.
 
 ## Python
 
-- `Problem` doesn't parse boundary-condition values, the mask indicator or substitutions, so the portable-fixture test doesn't cover them.
+- `Problem` doesn't parse boundary-condition values, the mask indicator or substitutions. `discretise` parses all but the mask, so the portable fixtures are covered once they discretise.
 - **Bundle the schema into the wheel** before the first release (`spec.py:schema_path`). Hatch's `force-include` broke editable installs, so it needs another approach (e.g. a build hook that copies the schema in).
 - A species named after a built-in function (e.g. `H`) shadows it, so calls to that function fail. The web reserves these names.
-- `discretise` and `solve` are stubs (WP1).
+
+## Solvers (both backends)
+
+- `discretise` refuses 3D and masked domains, algebraic species, a species that is periodic at only one end of an axis, and species that disagree on whether an axis is periodic (the duplicate node of a periodic species would then see non-periodic data). That leaves 79 of the 126 portable fixtures running (see the skips in `test_portable_fixtures_take_finite_steps_at_the_web_step`).
+- The grid is vertex-centred and the web's is cell-centred, so the two sample different points. Like-for-like comparison with the browser (`provenance.web`) needs the web's own grid and explicit schemes.
+- `^` with a negative base and a non-integer exponent, and `sqrt` or `log` of a negative number, give NaN in both backends. The web's `safepow` instead extends the power by parity. `^` chains also associate differently: right to left in Python, left to right in MATLAB.
+- Boundary values can't use derivatives (`u_x`), and a Dirichlet value that depends on another species' Dirichlet value sees it before it is set.
+- No convergence tests yet beyond the unit tests (ADR 0001's `convergence_test`), and no test that runs both backends on the same spec; that comes with the run directory (ADR 0005).
+- `atol = 0` works in Python but `ode15s` refuses it in MATLAB.
 
 ## MATLAB
 
-- No CI yet; add `matlab-actions/run-tests` once there's solver code.
+- No CI yet; add `matlab-actions/run-tests`.
+- Species names become struct field names in `sol.fields`, so a name that isn't a valid MATLAB identifier (e.g. `end`) fails there.
+
+## Run directory and hub (ADRs 0005 and 0006)
+
+- Neither backend implements `run(<dir>)` yet, and the Python package doesn't depend on `h5py` yet.
+- The hub doesn't exist yet. Its launcher scripts must be tested on clean macOS, Windows and Linux machines.
+- The domain and boundary-condition editor waits on the spec's definition of boundary conditions on masks.
 
 ## CI
 

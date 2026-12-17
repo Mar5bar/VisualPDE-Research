@@ -36,6 +36,20 @@ This is a digest of the funded proposal. The full PDF is kept locally, outside v
 - Exponential integrators for stiff reaction–diffusion systems.
 - A port of the core to Julia, with future scope for parallel computing.
 
+## Beyond the proposal: the hub
+
+On top of the work packages, users get a **local web hub** (ADR 0006): one interface, styled like VisualPDE, for every backend. It lets them edit the model (a parameter GUI and MathJax-typeset equations), run it on Python, MATLAB or Julia, watch progress, view images and animations, and read integrated help, including how to set up each backend. Setup must work on many operating systems and old machines, so the hub is installed with uv and finds executables itself. A graphical editor for domains and boundary conditions is a stretch goal.
+
+It is built in thin slices alongside the WP1 solvers, with minimal Python and MATLAB solvers developed together so that they can be tested against each other from the start:
+
+1. Minimal solvers in both languages (1D/2D boxes, finite differences, built-in ODE integrators).
+2. The run directory (ADR 0005) and a command-line entry point in both, with a cross-backend comparison test.
+3. The hub skeleton: server, runs, backend discovery, progress and the result viewer.
+4. The configuration editor.
+5. The launcher scripts and the help pages.
+6. The website's export button, with a handoff to a running hub.
+7. Growth: the web's explicit schemes, convergence tests, more spec features, sweeps, Julia, and the domain editor.
+
 ## Design principles to keep in view
 
 1. **Accessibility first.** The on-ramp from the website must be one click, with sensible defaults.

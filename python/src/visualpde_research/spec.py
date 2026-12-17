@@ -92,9 +92,14 @@ def validate_spec(spec: dict[str, Any]) -> None:
     n = len(spec["species"])
     if len(spec["diffusion"]) != n or any(len(row) != n for row in spec["diffusion"]):
         raise SpecError(f"diffusion must be {n}x{n} to match the species")
-    names = [s["name"] for s in spec["species"]]
-    if len(set(names)) != n:
-        raise SpecError(f"species names must be unique: {names}")
+    names = [
+        *(s["name"] for s in spec["species"]),
+        *spec.get("parameters", {}),
+        *spec.get("substitutions", {}),
+    ]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise SpecError(f"species, parameter and substitution names must differ: {repeated}")
     if len(spec["domain"]["bounds"]) != spec["domain"]["dimension"]:
         raise SpecError("domain.bounds must have one [min, max] pair per dimension")
 
