@@ -1,0 +1,163 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Tumour immunotherapy",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.25,
+    "webPoints": [
+      400,
+      400
+    ]
+  },
+  "parameters": {
+    "c": {
+      "value": "0.3"
+    },
+    "mu": {
+      "value": "0.167"
+    },
+    "p_u": {
+      "value": "0.69167"
+    },
+    "g_u": {
+      "value": "20"
+    },
+    "p_v": {
+      "value": "0.5555556"
+    },
+    "g_v": {
+      "value": "0.1"
+    },
+    "p_w": {
+      "value": "27.778"
+    },
+    "g_w": {
+      "value": "0.001"
+    },
+    "nu": {
+      "value": "55.55556"
+    },
+    "s_w": {
+      "value": "10"
+    },
+    "s_u": {
+      "value": "0.0"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "E",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "c*T-mu*E+p_u*E*S/(g_u+S)+s_u",
+      "initialCondition": "s_u/(mu-p_u*s_w/(nu*(g_u+s_w/nu)))",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "T*(1-T)-p_v*E*T/(g_v+T)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "p_w*E*T/(g_w+T)-nu*S+s_w",
+      "initialCondition": "s_w/nu",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.5",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0.008",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "4"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "T"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "ImmunotherapyModel",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0005
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

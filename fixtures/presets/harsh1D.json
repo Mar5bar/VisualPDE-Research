@@ -1,0 +1,84 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Growth in a harsh environment",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        10
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.05,
+    "webPoints": [
+      200
+    ]
+  },
+  "parameters": {
+    "K": {
+      "value": "1"
+    },
+    "r": {
+      "value": "1"
+    },
+    "D": {
+      "value": "0.6",
+      "range": {
+        "min": 0.1,
+        "max": 15
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "r*u*(1-u/K)",
+      "initialCondition": "0.1+0.01*RANDN",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "harsh1D",
+    "parent": "harshEnvironment",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.00005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

@@ -1,0 +1,162 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Turing waves in the FHN model",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        30
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.1,
+    "webPoints": [
+      300
+    ]
+  },
+  "parameters": {
+    "delta": {
+      "value": "1.1"
+    },
+    "a": {
+      "value": "0.32"
+    },
+    "b": {
+      "value": "5.0"
+    },
+    "d11": {
+      "value": "-1"
+    },
+    "d12": {
+      "value": "-1"
+    },
+    "d21": {
+      "value": "0"
+    },
+    "d22": {
+      "value": "-2"
+    },
+    "tau": {
+      "value": "0.1"
+    },
+    "D2": {
+      "value": "1"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "w",
+      "initialCondition": "0.816682 + 0.05*RAND",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "q",
+      "initialCondition": "4.35762",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "w",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(u - a*u^3 + v - b - w)/tau",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "q",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(b - u - 3*a*v - q)/tau",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "delta",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "delta",
+      "0",
+      "0"
+    ],
+    [
+      "d11/tau",
+      "d12/tau",
+      "D2",
+      "0"
+    ],
+    [
+      "d21/tau",
+      "d22/tau",
+      "0",
+      "D2"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "TuringWaveFHN",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

@@ -1,0 +1,198 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Generalised wave pinning",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        0,
+        5
+      ],
+      [
+        0,
+        5
+      ]
+    ],
+    "mask": {
+      "indicator": "I_T<0.6"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.01,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "eta": {
+      "value": "15*Ls^2"
+    },
+    "gamma": {
+      "value": "30*Ls^2"
+    },
+    "s": {
+      "value": "10*Ls^2"
+    },
+    "k": {
+      "value": "1.5*Ls^2"
+    },
+    "n": {
+      "value": "2"
+    },
+    "k_n": {
+      "value": "24*Ls^2"
+    },
+    "k_s": {
+      "value": "7.5*Ls^2"
+    },
+    "alpha": {
+      "value": "1.5*Ls^2"
+    },
+    "theta": {
+      "value": "4.5*Ls^2"
+    },
+    "c": {
+      "value": "0.05",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "delta": {
+      "value": "0.01"
+    },
+    "epsilon": {
+      "value": "0.1"
+    },
+    "Ls": {
+      "value": "5"
+    }
+  },
+  "substitutions": {
+    "mu": "k+gamma*u^n/(1+u^n)",
+    "nu": "eta+s*F/(1+F)"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "mu*v-nu*u-c*theta*u",
+      "initialCondition": "0.1*RANDN+10*1/cosh(5*((x-L_x/2)^2+(y-L_y/2)^2))",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-mu*v+nu*u+c*alpha",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "F",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "epsilon*(k_n*u-k_s*F)",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "delta",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition",
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "GeneralisedWavePinningModel",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.00002
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

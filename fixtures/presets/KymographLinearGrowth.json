@@ -1,0 +1,171 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Gray–Scott on a linearly growing domain",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        "-L_x/2",
+        "(-L_x/2)+(1000)"
+      ],
+      [
+        0,
+        1000
+      ]
+    ],
+    "mask": {
+      "indicator": "abs(x) < (L_0+(t/T)*(L_x-L_0))/2"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 2
+  },
+  "parameters": {
+    "a": {
+      "value": "0.05",
+      "range": {
+        "min": 0,
+        "max": 0.1
+      }
+    },
+    "b": {
+      "value": "0.06",
+      "range": {
+        "min": 0.04,
+        "max": 0.1
+      }
+    },
+    "T": {
+      "value": "5000"
+    },
+    "L_0": {
+      "value": "200"
+    },
+    "r": {
+      "value": "0.001"
+    }
+  },
+  "substitutions": {
+    "g": "(L_x - L_0) / (L_0*T+t*(L_x-L_0))"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(2)*u_xx+u^2*v - (a+b)*u - g*(u+x*u_x)",
+      "initialCondition": "0.2+0.15*cos(pi*x/L_0)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "10*v_xx-u^2*v + a*(1 - v) - g*(v+x*v_x)",
+      "initialCondition": "0.5-0.2*cos(pi*x/L_0)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "m",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "ind(abs(y-L_y*t/T)<dy)*(u-m)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": "T"
+  },
+  "outputs": {
+    "plot": "m"
+  },
+  "features": [
+    "gridSpacing"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "KymographLinearGrowth",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.05
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "Uses the grid spacing or timestep (dx, dy, dt), which the research spec does not yet define."
+  ]
+}

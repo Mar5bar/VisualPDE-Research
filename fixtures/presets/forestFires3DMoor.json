@@ -1,0 +1,206 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Forest fires",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        1000
+      ],
+      [
+        0,
+        1000
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 2,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "k": {
+      "value": "0.001"
+    },
+    "A": {
+      "value": "0.1"
+    },
+    "B": {
+      "value": "0.1"
+    },
+    "C": {
+      "value": "0.01"
+    },
+    "C_S": {
+      "value": "0.01"
+    },
+    "h": {
+      "value": "0.1"
+    },
+    "V": {
+      "value": "0.0000",
+      "range": {
+        "min": 0,
+        "max": 0.003
+      }
+    },
+    "theta": {
+      "value": "0",
+      "range": {
+        "min": 0,
+        "max": 6.2832
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(u*T_x + v*T_y) + A*(S*exp(-B/abs(T)) - C*T)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-C_S*S*exp(-B/abs(T))*ind(T>0)",
+      "initialCondition": "1-I_T^2",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "V*cos(theta) + h*(I_T(x+dx,y) - I_T(x-dx,y))/(2*dx)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "V*sin(theta) + h*(I_T(x,y+dy) - I_T(x,y-dy))/(2*dy)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "k",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "ind(S>0.01)*0.7*S^2 + ind(T>0.5)*(0.7+T/7*0.3) + ind(S<=0.01)*ind(T<=0.5)*(1-I_T^2-0.6)*0.7"
+  },
+  "features": [
+    "images",
+    "gridSpacing"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "forestFires3DMoor",
+    "parent": "forestFires3D",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses image sampling I_S/I_T, which the research spec does not yet define.",
+    "Uses the grid spacing or timestep (dx, dy, dt), which the research spec does not yet define."
+  ]
+}

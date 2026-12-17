@@ -1,0 +1,130 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Complex Ginzburg–Landau",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "b_i": {
+      "value": "0",
+      "range": {
+        "min": -5,
+        "max": 5
+      }
+    },
+    "D_r": {
+      "value": "0.1"
+    },
+    "D_i": {
+      "value": "1"
+    },
+    "a_r": {
+      "value": "1"
+    },
+    "a_i": {
+      "value": "1"
+    },
+    "b_r": {
+      "value": "-1"
+    },
+    "n": {
+      "value": "10"
+    },
+    "m": {
+      "value": "10"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a_r*u-a_i*v+(b_r*u-b_i*v)*(u^2+v^2)",
+      "initialCondition": "sin(n*x*pi/100)*sin(m*y*pi/100)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a_r*v+a_i*u+(b_r*v+b_i*u)*(u^2+v^2)",
+      "initialCondition": "sin(n*x*pi/100)*sin(m*y*pi/100)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D_r",
+      "-D_i"
+    ],
+    [
+      "D_i",
+      "D_r"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u^2+v^2"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "complexGinzburgLandau",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

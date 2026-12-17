@@ -1,0 +1,137 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Inhomogeneous wave equation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.3,
+    "webPoints": [
+      333,
+      333
+    ]
+  },
+  "parameters": {
+    "D": {
+      "value": "1"
+    },
+    "m": {
+      "value": "9",
+      "range": {
+        "min": 0,
+        "max": 10
+      }
+    },
+    "n": {
+      "value": "9",
+      "range": {
+        "min": 0,
+        "max": 10
+      }
+    },
+    "C": {
+      "value": "0.01"
+    },
+    "E": {
+      "value": "0.97"
+    }
+  },
+  "substitutions": {
+    "chi": "(1+E*sin(pi*m*x/L_x))*(1+E*sin(n*pi*y/L_y))"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "v",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "C*D",
+      "0"
+    ],
+    [
+      "D*chi",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "inhomogWaveEquation",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported."
+  ]
+}

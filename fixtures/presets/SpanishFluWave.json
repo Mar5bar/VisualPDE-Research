@@ -1,0 +1,95 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Spanish flu in the USA",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        "-L_x/2",
+        "(-L_x/2)+(100)"
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(100)"
+      ]
+    ],
+    "mask": {
+      "indicator": "0.5-I_S"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.3
+  },
+  "parameters": {
+    "beta": {
+      "value": "1",
+      "range": {
+        "min": 0,
+        "step": 0.1,
+        "max": 5
+      }
+    },
+    "delta": {
+      "value": "0"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "p",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "beta*p*(1-p)-delta*p",
+      "initialCondition": "H(0.2-((x-0.4*L_x)^2+(y-0.25*L_y/2)^2))",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "p"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "SpanishFluWave",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

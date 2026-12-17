@@ -1,0 +1,127 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Exploring a maze",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ],
+    "mask": {
+      "indicator": "I_S-0.51"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.2,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "c": {
+      "value": "5"
+    },
+    "a": {
+      "value": "0.02"
+    },
+    "b": {
+      "value": "0.0001"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u*(1-u)*(u+max(v,1)-1)",
+      "initialCondition": "5*exp(-2*((x-L_x/10)^2+(y-19*L_y/20)^2))",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0.02*H(u-0.5)*exp(-0.1*((x-L_x/20)^2+(y-L_y/20)^2))-a*u-b*v",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0.001"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0.001"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0.001"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0.001"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.6",
+      "-c*u/(1+u^2)"
+    ],
+    [
+      "0",
+      "0.002"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "maze",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

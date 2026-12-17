@@ -1,0 +1,165 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Penguins",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        0,
+        320
+      ],
+      [
+        0,
+        320
+      ]
+    ],
+    "mask": {
+      "indicator": "S<1"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.5,
+    "webPoints": [
+      213,
+      213
+    ]
+  },
+  "parameters": {
+    "Pe": {
+      "value": "0.010",
+      "range": {
+        "min": 0.01,
+        "max": 0.1
+      }
+    },
+    "a": {
+      "value": "0",
+      "range": {
+        "min": 0,
+        "max": 2
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "phi",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "10*(x - phi)*ind(y+2*dy > L_y || y-2*dy < 0 || x - 2*dx < 0 || x + 2*dx > L_x)",
+      "initialCondition": "x",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-Pe*(phi_x*T_x + phi_y*T_y)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "S"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "S"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "S"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "S"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "S"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "S"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "S"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "S"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "T"
+  },
+  "features": [
+    "gridSpacing"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "penguinsBlob",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported.",
+    "Uses the grid spacing or timestep (dx, dy, dt), which the research spec does not yet define."
+  ]
+}

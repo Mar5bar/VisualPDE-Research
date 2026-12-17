@@ -1,0 +1,118 @@
+{
+  "specVersion": "0.1.0",
+  "title": "FitzHugh–Nagumo and Hopf",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        280
+      ],
+      [
+        0,
+        280
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.4,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "m": {
+      "value": "4",
+      "range": {
+        "min": 3,
+        "max": 6
+      }
+    },
+    "e_v": {
+      "value": "0.2"
+    },
+    "a_v": {
+      "value": ".01"
+    },
+    "a_z": {
+      "value": "-0.1"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u-u^3-v",
+      "initialCondition": "cos(m*x*pi/280)*cos(m*y*pi/280)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "e_v*(u-a_v*v-a_z)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "26"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "FitzHugh-Nagumo-Hopf",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

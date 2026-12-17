@@ -1,0 +1,101 @@
+{
+  "specVersion": "0.1.0",
+  "title": "FitzHugh–Nagumo",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.1,
+    "webPoints": [
+      1000
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "0.2"
+    },
+    "gamma": {
+      "value": "2",
+      "range": {
+        "min": 0,
+        "max": 5
+      }
+    },
+    "D": {
+      "value": "0.01"
+    },
+    "epsilon": {
+      "value": "0.001"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "v*(1-v)*(v-a) - w",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "w",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "epsilon*(gamma*v - w)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D",
+      "0"
+    ],
+    [
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "v"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "FNWaves",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.02
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

@@ -1,0 +1,88 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Advection–diffusion equation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        320
+      ],
+      [
+        0,
+        320
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.25,
+    "webPoints": [
+      256,
+      256
+    ]
+  },
+  "parameters": {
+    "V": {
+      "value": "0.10",
+      "range": {
+        "min": -5,
+        "step": 0.01,
+        "max": 5
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "V*((y-L_y/2)*u_x-(x-L_x/2)*u_y)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "AdvectionEquationRotational",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.002
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

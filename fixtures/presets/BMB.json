@@ -1,0 +1,113 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Bulletin of Mathematical Biology",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        75
+      ],
+      [
+        0,
+        75
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.2,
+    "webPoints": [
+      375,
+      375
+    ]
+  },
+  "parameters": {},
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "2*(1-2*I_S) - u + u^2*v",
+      "initialCondition": "1-2*I_S",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "1 - u^2*v",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.03",
+      "0"
+    ],
+    [
+      "0",
+      "0.5"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "BMB",
+    "parent": "Sofya",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

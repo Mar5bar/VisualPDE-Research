@@ -1,0 +1,21 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run ruff check
+      # Validates spec/examples and every fixture against the schema, and parses every
+      # portable fixture into a Problem.
+      - run: uv run pytest -q
+
+  # MATLAB CI (matlab-actions/run-tests) to be added once there is solver code to test.

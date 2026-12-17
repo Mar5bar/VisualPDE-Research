@@ -1,0 +1,150 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Lava flow",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        320
+      ],
+      [
+        0,
+        320
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      320,
+      320
+    ]
+  },
+  "parameters": {
+    "F_max": {
+      "value": "20"
+    },
+    "r": {
+      "value": "2.00",
+      "range": {
+        "min": 0,
+        "max": 2
+      }
+    }
+  },
+  "substitutions": {
+    "phi": "min(ind(u>0)*u^3,F_max)"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "r*ind(s)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "40*y/L_y",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "s",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "exp(-0.1*((x-L_x/2)^2 + (y-0.9*L_y)^2))",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "phi",
+      "phi",
+      "0"
+    ],
+    [
+      "0",
+      "0.001",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "lavaFlow",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

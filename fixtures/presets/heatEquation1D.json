@@ -1,0 +1,76 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Heat equation in 1D",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        320
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.5,
+    "webPoints": [
+      213
+    ]
+  },
+  "parameters": {
+    "m": {
+      "value": "8",
+      "range": {
+        "min": 1,
+        "max": 10
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "cos(m*pi*x/320)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "T"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "heatEquation1D",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported."
+  ]
+}

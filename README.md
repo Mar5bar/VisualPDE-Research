@@ -1,0 +1,41 @@
+# VisualPDE Research
+
+Research-ready numerical solution of PDEs, starting from [VisualPDE](https://visualpde.com).
+
+You build and explore a model in the browser, then export it to run with robust solvers in MATLAB or Python (and later Julia). The exported code supports convergence tests, parameter sweeps, sensitivity analysis and richer geometries. It also helps you learn the numerical analysis needed to trust the results. See [`docs/proposal.md`](docs/proposal.md) for the project's aims and work packages.
+
+**Status:** early development. The problem spec is a v0 draft, and the solvers are not yet implemented.
+
+## How the pieces fit
+
+```
+VisualPDE (website repo)                    this repo
+  options ──research_export.js──▶ spec JSON ──▶ python/   (visualpde_research)
+                                      │     └─▶ matlab/   (+visualpdeResearch)
+                                      │     └─▶ julia/    (WP3)
+                                      ▼
+                       spec/visualpde-research.schema.json  (source of truth)
+```
+
+| Path | Contents |
+| --- | --- |
+| [`spec/`](spec/) | The problem spec: the JSON Schema, a field-by-field description, the expression language and examples. |
+| [`fixtures/`](fixtures/) | Every VisualPDE preset as a spec (generated), with [`coverage.md`](fixtures/coverage.md). |
+| [`python/`](python/) | The Python package. |
+| [`matlab/`](matlab/) | The MATLAB package. |
+| [`julia/`](julia/) | The Julia port (planned). |
+| [`docs/decisions/`](docs/decisions/) | Architecture decision records. |
+| [`scripts/`](scripts/) | Maintenance scripts. |
+
+## Quick start
+
+```bash
+# Python
+cd python && uv sync && uv run pytest
+
+# MATLAB (from the repo root)
+matlab -batch "addpath('matlab'); runtests('matlab/tests')"
+
+# Regenerate fixtures from a VisualPDE checkout
+scripts/sync_fixtures.sh ../VisualPDE
+```

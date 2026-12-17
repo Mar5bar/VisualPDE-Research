@@ -1,0 +1,64 @@
+import copy
+
+import pytest
+from conftest import EXAMPLES, FIXTURES, load
+
+from visualpde_research import Problem, SpecError, load_spec, validate_spec
+
+
+def test_fixtures_present():
+    assert len(FIXTURES) > 100, "Run scripts/sync_fixtures.sh to generate fixtures/presets"
+    assert len(EXAMPLES) >= 2
+
+
+@pytest.mark.parametrize("path", FIXTURES, ids=lambda p: p.stem)
+def test_every_preset_fixture_is_valid(path):
+    validate_spec(load(path))
+
+
+@pytest.mark.parametrize("path", [p for p in FIXTURES if not load(p)["features"]], ids=lambda p: p.stem)
+def test_portable_fixtures_build_a_problem(path):
+    """Every fixture without web-only features must parse fully into a Problem."""
+    prob = Problem(load(path))
+    assert prob.species_names
+
+
+def test_examples_load(example_path):
+    spec = load_spec(example_path)
+    prob = Problem(spec)
+    assert prob.dimension == spec["domain"]["dimension"]
+
+
+def test_rejects_unknown_minor_version():
+    spec = load(EXAMPLES[0])
+    spec["specVersion"] = "0.2.0"
+    with pytest.raises(SpecError):
+        validate_spec(spec)
+
+
+def test_rejects_non_square_diffusion():
+    spec = copy.deepcopy(load(EXAMPLES[0]))
+    spec["diffusion"] = [["1"]]
+    with pytest.raises(SpecError, match="diffusion"):
+        validate_spec(spec)
+
+
+def test_rejects_bc_without_value():
+    spec = load(EXAMPLES[0])
+    spec["species"][0]["boundaryConditions"]["left"] = {"type": "dirichlet"}
+    with pytest.raises(SpecError):
+        validate_spec(spec)
+
+
+def test_problem_refuses_unsupported_features():
+    spec = load(EXAMPLES[0])
+    spec["features"] = ["integral"]
+    with pytest.raises(NotImplementedError):
+        Problem(spec)
+
+
+def test_rejects_unknown_major_version_with_friendly_message():
+    spec = load(EXAMPLES[0])
+    spec["specVersion"] = "1.0.0"
+    with pytest.raises(SpecError, match="Unsupported specVersion"):
+        validate_spec(spec)

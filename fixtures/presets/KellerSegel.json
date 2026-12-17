@@ -1,0 +1,128 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Keller–Segel",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.2,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "c": {
+      "value": "4",
+      "range": {
+        "min": 3,
+        "step": 0.1,
+        "max": 4
+      }
+    },
+    "D": {
+      "value": "1",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "a": {
+      "value": "0.1",
+      "range": {
+        "min": 0,
+        "max": 0.2
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u*(1-u)",
+      "initialCondition": "0.01*RAND",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u-a*v",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "-c*u/(1+u^2)"
+    ],
+    [
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "KellerSegel",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

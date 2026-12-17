@@ -1,0 +1,86 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Interstellar Travel",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        "-L_x/2",
+        "(-L_x/2)+(200)"
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(200)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5
+  },
+  "parameters": {
+    "N": {
+      "value": "3"
+    },
+    "d": {
+      "value": "2"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "rho",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "rho*(1-rho)-d*I_S*rho",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "rho^N"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "rho"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "interstellarTravel",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Stochastic Gray–Scott",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        300
+      ],
+      [
+        0,
+        300
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.6,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "0.037",
+      "range": {
+        "min": 0,
+        "max": 0.1
+      }
+    },
+    "b": {
+      "value": "0.04",
+      "range": {
+        "min": 0.04,
+        "max": 0.1
+      }
+    },
+    "sigma": {
+      "value": "0.000",
+      "range": {
+        "min": 0,
+        "max": 0.8
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u^2*v - (a+b)*u+sigma*WhiteNoise*u",
+      "initialCondition": "H(20-((x-L_x/2)^2+(y-L_y/2)^2))",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-u^2*v + a*(1 - v)",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "4"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "whiteNoise"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "StochasticGrayScott",
+    "parent": "GrayScott",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.02
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses WhiteNoise forcing, which the research spec does not yet define."
+  ]
+}

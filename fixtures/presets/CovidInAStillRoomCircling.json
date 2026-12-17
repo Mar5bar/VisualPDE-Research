@@ -1,0 +1,226 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Airborne virus transmission",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        150
+      ],
+      [
+        0,
+        150
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      150,
+      150
+    ]
+  },
+  "parameters": {
+    "V": {
+      "value": "0",
+      "range": {
+        "min": 0,
+        "max": 40
+      }
+    },
+    "X": {
+      "value": "0.5",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "Y": {
+      "value": "0.5",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "R": {
+      "value": "10",
+      "range": {
+        "min": 0,
+        "max": 20
+      }
+    },
+    "lambda": {
+      "value": "0.5"
+    },
+    "beta": {
+      "value": "0"
+    },
+    "sigma": {
+      "value": "0"
+    },
+    "eta_sus": {
+      "value": "0.1",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "rho_sus": {
+      "value": "0.1",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "I": {
+      "value": "1"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "C_low",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "R*exp(-0.01*((x-L_x/2 + 0.3*cos(t)*L_min)^2+(y-L_y/2 + 0.3*sin(t)*L_min)^2))-(lambda+beta+sigma)*C_low-V*C_low_x",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "ghost",
+          "value": "C_up"
+        },
+        "right": {
+          "type": "ghost",
+          "value": "C_up"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "C_up",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(lambda+beta+sigma)*C_up+V*C_up_x",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "ghost",
+          "value": "C_low"
+        },
+        "right": {
+          "type": "ghost",
+          "value": "C_low"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "d",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(1-eta_sus)*rho_sus*(C_low + C_up)/2",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "P",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "1 - exp(-I*d)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "1",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "P"
+  },
+  "features": [
+    "ghostBCs"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "CovidInAStillRoomCircling",
+    "parent": "CovidInARoomCircling",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Ghost-node boundary conditions are web-specific and not portable."
+  ]
+}

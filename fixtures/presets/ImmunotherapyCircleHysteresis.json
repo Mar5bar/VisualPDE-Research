@@ -1,0 +1,192 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Gray–Scott",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        0,
+        300
+      ],
+      [
+        0,
+        300
+      ]
+    ],
+    "mask": {
+      "indicator": "(L_min/2)^2 - ((x-L_x/2)^2 + (y-L_y/2)^2)"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 2,
+    "webPoints": [
+      150,
+      150
+    ]
+  },
+  "parameters": {
+    "rho_u": {
+      "value": "0.692"
+    },
+    "rho_w": {
+      "value": "2.5"
+    },
+    "gamma_v": {
+      "value": "0.1"
+    },
+    "gamma_w": {
+      "value": "0.001"
+    },
+    "mu_u": {
+      "value": "0.167"
+    },
+    "mu_w": {
+      "value": "55.56"
+    },
+    "delta_u": {
+      "value": "100"
+    },
+    "delta_w": {
+      "value": "100"
+    },
+    "sigma_u": {
+      "value": "0.014"
+    },
+    "sigma_w": {
+      "value": "0"
+    },
+    "alpha": {
+      "value": "0.07"
+    },
+    "K_u": {
+      "value": "0.000"
+    },
+    "eta": {
+      "value": "0.2"
+    },
+    "K_w": {
+      "value": "20"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "alpha*v-mu_u*u+rho_u*u*w/(1+w)+sigma_u+K_u*t",
+      "initialCondition": "0.301*(1+eta*RANDN)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "v*(1-v)-u*v/(gamma_v+v)",
+      "initialCondition": "0.477*(1+eta*RANDN)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "w",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "rho_w*u*v/(gamma_w+v)-mu_w*w+K_w*((t/400)*H(0.5-t/400)+(1-t/400)*H(t/400-0.5))*H(1-t/400)",
+      "initialCondition": "0.0136*(1+eta*RANDN)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "delta_u",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "delta_w"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "v"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "ImmunotherapyCircleHysteresis",
+    "parent": "ImmunotherapyCircleNeumann",
+    "web": {
+      "timesteppingScheme": "midpoint",
+      "dt": 0.0008
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

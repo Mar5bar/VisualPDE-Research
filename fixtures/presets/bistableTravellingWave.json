@@ -1,0 +1,88 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Bistable travelling waves",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.25,
+    "webPoints": [
+      400,
+      400
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "0.5",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 1
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u*(u-a)*(1-u)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.04"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "bistableTravellingWave",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.005
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

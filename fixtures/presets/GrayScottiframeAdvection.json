@@ -1,0 +1,135 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Gray–Scott",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        500
+      ],
+      [
+        0,
+        500
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 3,
+    "webPoints": [
+      166,
+      166
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "0.04",
+      "range": {
+        "min": 0,
+        "max": 0.1
+      }
+    },
+    "b": {
+      "value": "0.065",
+      "range": {
+        "min": 0.04,
+        "max": 0.1
+      }
+    },
+    "D": {
+      "value": "2.0",
+      "range": {
+        "min": 1,
+        "max": 4
+      }
+    },
+    "V": {
+      "value": "0.00",
+      "range": {
+        "min": 0,
+        "max": 0.5
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u^2*v - (a+b)*u-V*u_x",
+      "initialCondition": "2*exp(-10000*RAND)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-u^2*v + a*(1 - v)",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "GrayScottiframeAdvection",
+    "parent": "GrayScott",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported.",
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

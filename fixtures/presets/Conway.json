@@ -1,0 +1,108 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Conway's Game of Life",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        "-L_x/2",
+        "(-L_x/2)+(80)"
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(80)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1
+  },
+  "parameters": {},
+  "substitutions": {
+    "N": "ind(v[x+dx,y+dy]>0) + ind(v[x-dx,y+dy]>0) + ind(v[x,y+dy]>0) + ind(v[x,y-dy]>0) + ind(v[x-dx,y]>0) + ind(v[x-dx,y-dy]>0) + ind(v[x+dx,y-dy]>0) + ind(v[x+dx,y]>0)"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "ind(v==0 && N>2.5 && N<3.5) + ind(v>0 && N>1.5 && N<3.5)",
+      "initialCondition": "H(ind(RAND-0.5))",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "v"
+  },
+  "features": [
+    "randomInInitialCondition",
+    "nonLocal",
+    "gridSpacing"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "Conway",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Cellular automata mode has no PDE interpretation and is not supported.",
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
+    "Uses non-local evaluation u[x,y], which the research spec does not yet define.",
+    "Uses the grid spacing or timestep (dx, dy, dt), which the research spec does not yet define."
+  ]
+}

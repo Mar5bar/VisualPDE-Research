@@ -1,0 +1,92 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Advection–diffusion equation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        320
+      ],
+      [
+        0,
+        320
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.25,
+    "webPoints": [
+      256,
+      256
+    ]
+  },
+  "parameters": {
+    "V": {
+      "value": "6",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 10
+      }
+    },
+    "theta": {
+      "value": "-2",
+      "range": {
+        "min": -6.4,
+        "step": 0.01,
+        "max": 6.4
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "V*(cos(theta)*u_x + sin(theta)*u_y)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "AdvectionEquationDirected",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.002
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

@@ -1,0 +1,74 @@
+{
+  "specVersion": "0.1.0",
+  "title": "(Viscous) Burgers' equation",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        1000
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 2,
+    "webPoints": [
+      500
+    ]
+  },
+  "parameters": {
+    "epsilon": {
+      "value": "0.05"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "- u * u_xb",
+      "initialCondition": "0.1*exp(-0.00005*(x-L_x/5)^2)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "epsilon"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "oneSidedDerivative"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "BurgersEquation",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.04
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses one-sided first derivatives (u_xf etc.), which the research spec does not yet define."
+  ]
+}

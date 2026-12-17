@@ -1,0 +1,125 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Klausmeier model",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "2",
+      "range": {
+        "min": 0.01,
+        "step": 0.01,
+        "max": 10
+      }
+    },
+    "m": {
+      "value": "0.540",
+      "range": {
+        "min": 0.2,
+        "step": 0.01,
+        "max": 1
+      }
+    },
+    "V": {
+      "value": "50"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "n",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "w*n^2-m*n",
+      "initialCondition": "RAND",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "w",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a-w-w*n^2+V*w_x",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "1"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "n"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "KlausmeierModel",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

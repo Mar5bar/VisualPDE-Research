@@ -1,0 +1,84 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Pride",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        0,
+        280
+      ],
+      [
+        0,
+        280
+      ]
+    ],
+    "mask": {
+      "indicator": "(((x-140)/80)^2 + ((y-140)/80)^2 - 1)^3 - ((x-140)/80)^2*((y-140)/80)^3 < 0"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      560,
+      560
+    ]
+  },
+  "parameters": {},
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-0.001*u*(1+0.9*sin(t/200))",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "1"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "1"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "1"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "1"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.5"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "pride",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.02
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results."
+  ]
+}

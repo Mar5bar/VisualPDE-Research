@@ -1,0 +1,179 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Gray–Scott",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        300
+      ],
+      [
+        0,
+        300
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      300,
+      300
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "3"
+    },
+    "b": {
+      "value": "9"
+    },
+    "c": {
+      "value": "15"
+    },
+    "d": {
+      "value": "9"
+    },
+    "alpha": {
+      "value": "0.15"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u_1",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a-(b+1)*u_1+u_1^2*v_1+alpha*u_1*u_2*(u_2-u_1)",
+      "initialCondition": "3+0.1*RANDN",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v_1",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "b*u_1-u_1^2*v_1",
+      "initialCondition": "3",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "u_2",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "c - u_2 -4*u_2*v_2/(1+u_2^2)+alpha*u_1*u_2*(u_1-u_2)",
+      "initialCondition": "3",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v_2",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "d*(u_2 - u_2*v_2/(1+u_2^2))",
+      "initialCondition": "10",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "4.3",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "50",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "22",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "660"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u_1"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "SuperlatticeDynamic",
+    "parent": "SuperlatticeHoleSpots",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0003
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

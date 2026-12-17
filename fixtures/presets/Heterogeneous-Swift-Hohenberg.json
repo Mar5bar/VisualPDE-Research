@@ -1,0 +1,143 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Heterogeneous Swift Hohenberg",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        1
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.002,
+    "webPoints": [
+      500
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "0",
+      "range": {
+        "min": -2,
+        "step": 0.1,
+        "max": 2
+      }
+    },
+    "b": {
+      "value": "-1.00",
+      "range": {
+        "min": -2,
+        "step": 0.1,
+        "max": 2
+      }
+    },
+    "c": {
+      "value": "0"
+    },
+    "epsilon": {
+      "value": "0.006",
+      "range": {
+        "min": 0.004,
+        "max": 0.01
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(r-1)*u-2*v+a*u^2+b*u^3+c*u^5",
+      "initialCondition": "0.01*RANDN",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "r",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "-cos(2*pi*x)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0",
+      "-epsilon^2",
+      "0"
+    ],
+    [
+      "epsilon^2",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "Heterogeneous-Swift-Hohenberg",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.00004
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

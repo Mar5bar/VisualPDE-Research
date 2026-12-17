@@ -1,0 +1,198 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Thermal Convection",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        500
+      ],
+      [
+        "-2*L_y/3",
+        "(-2*L_y/3)+(500)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.5
+  },
+  "parameters": {
+    "nu": {
+      "value": "0.2",
+      "range": {
+        "min": 0.01,
+        "max": 1
+      }
+    },
+    "epsilon": {
+      "value": "0.05"
+    },
+    "D": {
+      "value": "0.05"
+    },
+    "kappa": {
+      "value": "1"
+    },
+    "T_b": {
+      "value": "0.08"
+    },
+    "a": {
+      "value": "0.02"
+    },
+    "b0": {
+      "value": "0.003"
+    },
+    "c": {
+      "value": "0.003"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "omega",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-psi_y*omega_x + psi_x*omega_y+b_x",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "psi",
+      "kind": "dynamic",
+      "timescale": "epsilon",
+      "reaction": "omega-c*psi",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-S+b0*WhiteNoise",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "b",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(psi_y*b_x - psi_x*b_y)+S-c*b",
+      "initialCondition": "0.01*RANDN",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "nu",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "1",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "kappa"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "b"
+  },
+  "features": [
+    "randomInInitialCondition",
+    "whiteNoise"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "DurhamConvection",
+    "parent": "thermalConvection",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.002
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
+    "Uses WhiteNoise forcing, which the research spec does not yet define."
+  ]
+}

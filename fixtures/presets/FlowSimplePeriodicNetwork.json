@@ -1,0 +1,169 @@
+{
+  "specVersion": "0.1.0",
+  "title": "FlowSimplePeriodicNetwork",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        250
+      ],
+      [
+        0,
+        250
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      250,
+      250
+    ]
+  },
+  "parameters": {
+    "delta": {
+      "value": "0"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "p",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-delta*(u_x + v_y)",
+      "initialCondition": "1 - x/L_x",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "1"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "c",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(p_x + p_y)*c*0 - u*c_x - v*c_y",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "L_x/100"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "-p_x",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "1"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "1"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "-p_y",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.1",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0.1",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "c"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "FlowSimplePeriodicNetwork",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

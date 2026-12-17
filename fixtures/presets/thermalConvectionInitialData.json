@@ -1,0 +1,194 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Thermal Convection",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        500
+      ],
+      [
+        0,
+        500
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.5,
+    "webPoints": [
+      333,
+      333
+    ]
+  },
+  "parameters": {
+    "nu": {
+      "value": "0.5",
+      "range": {
+        "min": 0.01,
+        "max": 1
+      }
+    },
+    "epsilon": {
+      "value": "0.05"
+    },
+    "D": {
+      "value": "0.05"
+    },
+    "kappa": {
+      "value": "0.7"
+    },
+    "T_b": {
+      "value": "0.08"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "omega",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-psi_y*omega_x + psi_x*omega_y+b_x",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "psi",
+      "kind": "dynamic",
+      "timescale": "epsilon",
+      "reaction": "omega",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(psi_y*S_x - psi_x*S_y)",
+      "initialCondition": "(L_x-x)/L_x",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "b",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(psi_y*b_x - psi_x*b_y)",
+      "initialCondition": "0.000001*RANDN+H(L_y/2-y)*T_b*8",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "T_b"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "nu",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "1",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "D",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "kappa"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "b"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "thermalConvectionInitialData",
+    "parent": "thermalConvection",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported.",
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

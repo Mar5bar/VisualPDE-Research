@@ -1,0 +1,128 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Sofya and chaos",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        500
+      ],
+      [
+        0,
+        500
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "b_i": {
+      "value": "-1.5",
+      "range": {
+        "min": -5,
+        "max": 5
+      }
+    },
+    "D_r": {
+      "value": "0.1"
+    },
+    "D_i": {
+      "value": "15"
+    },
+    "a_r": {
+      "value": "-2"
+    },
+    "a_i": {
+      "value": "1"
+    },
+    "b_r": {
+      "value": "-40"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(a_r*u-a_i*v)+(b_r*u*(1.05-I_S)-b_i*v)*(u^2+v^2)",
+      "initialCondition": "0.1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(a_r*v+a_i*u)+(b_r*v*(1.05-I_S)+b_i*u)*(u^2+v^2)",
+      "initialCondition": "0.1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D_r",
+      "-D_i"
+    ],
+    [
+      "D_i",
+      "D_r"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u^2+v^2"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "SofyaCGLEChaos",
+    "parent": "complexGinzburgLandau",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

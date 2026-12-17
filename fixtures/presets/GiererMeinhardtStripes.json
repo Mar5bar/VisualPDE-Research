@@ -1,0 +1,119 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Gierer–Meinhardt with stripes",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        200
+      ],
+      [
+        0,
+        200
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      400,
+      400
+    ]
+  },
+  "parameters": {
+    "K": {
+      "value": "0.003",
+      "range": {
+        "min": 0,
+        "step": 0.001,
+        "max": 0.003
+      }
+    },
+    "a": {
+      "value": "0.5"
+    },
+    "b": {
+      "value": "1"
+    },
+    "c": {
+      "value": "6.1"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a+u^2/(v*(1+K*u^2))-b*u",
+      "initialCondition": "1.0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u^2-c*v",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "100"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "GiererMeinhardtStripes",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0003
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

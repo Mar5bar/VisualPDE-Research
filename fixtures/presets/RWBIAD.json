@@ -1,0 +1,161 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Interstellar Travel",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        200
+      ],
+      [
+        0,
+        200
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      400,
+      400
+    ]
+  },
+  "parameters": {
+    "speed_r": {
+      "value": "0.01"
+    },
+    "speed_h": {
+      "value": "0.4"
+    },
+    "R": {
+      "value": "1/40"
+    },
+    "T": {
+      "value": "100"
+    },
+    "speed_rh": {
+      "value": "50*speed_h"
+    },
+    "T_h": {
+      "value": "40"
+    },
+    "speed_r2": {
+      "value": "0.5"
+    },
+    "x_h": {
+      "value": "100*(1-0.69)",
+      "range": {
+        "min": 0,
+        "max": 200
+      }
+    },
+    "y_h": {
+      "value": "200*0.52",
+      "range": {
+        "min": 0,
+        "max": 200
+      }
+    },
+    "x_r": {
+      "value": "0.39*200",
+      "range": {
+        "min": 0,
+        "max": 200
+      }
+    },
+    "y_r": {
+      "value": "200*0.85",
+      "range": {
+        "min": 0,
+        "max": 200
+      }
+    }
+  },
+  "substitutions": {
+    "phi": "max(1-r-h,0)"
+  },
+  "species": [
+    {
+      "name": "r",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "max(r,0)*phi",
+      "initialCondition": "Bump(x_r,y_r,L_x*R)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "h",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "max(h,0)*phi+(1/cosh(t-T_h)^2)*Bump(x_h,y_h,L_x*R)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "(speed_r*(1+H(t-T)*speed_rh)*(1+r))*phi",
+      "0"
+    ],
+    [
+      "0",
+      "(speed_h*(1+h))*phi"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": 180
+  },
+  "outputs": {
+    "plot": "h-r"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "RWBIAD",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

@@ -1,0 +1,151 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Richard's equation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        40
+      ],
+      [
+        0,
+        40
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.2,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "A": {
+      "value": "1175000"
+    },
+    "alpha": {
+      "value": "1610000"
+    },
+    "beta": {
+      "value": "3.96"
+    },
+    "gamma": {
+      "value": "4.74"
+    },
+    "theta_s": {
+      "value": "0.278"
+    },
+    "theta_r": {
+      "value": "0.075"
+    },
+    "K_s": {
+      "value": "0.00944"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "h",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "K_y",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "K",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "K_s*A/(A + abs(h)^gamma)",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "theta",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "alpha*(theta_s - theta_r)/(alpha + abs(h)^beta) + theta_r",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "K",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "theta"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "Richards",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

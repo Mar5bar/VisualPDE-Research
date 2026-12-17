@@ -1,0 +1,127 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Urticaria",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        1
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.0025,
+    "webPoints": [
+      400,
+      400
+    ]
+  },
+  "parameters": {
+    "D_u": {
+      "value": "4.7*10^(-6)"
+    },
+    "mu": {
+      "value": "1.5"
+    },
+    "alpha_0": {
+      "value": "0.7"
+    },
+    "alpha_1": {
+      "value": "0.4"
+    },
+    "alpha_2": {
+      "value": "4.5"
+    },
+    "gamma": {
+      "value": "4"
+    },
+    "U_t": {
+      "value": "150"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "gamma*u*ind(U<=U_t) - alpha_2*u/(alpha_1 + u^2) + mu - alpha_0*u",
+      "initialCondition": "RAND*sin(4*pi*x/L_x)*sin(4*pi*y/L_y)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "U",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "gamma*u*ind(U<=U_t)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D_u",
+      "0"
+    ],
+    [
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "urticaria",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Spiral waves",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.2,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "3"
+    },
+    "c": {
+      "value": "-1"
+    },
+    "n": {
+      "value": "0"
+    },
+    "m": {
+      "value": "0"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a*u-(u+c*v)*(u^2+v^2)",
+      "initialCondition": "sin(2*pi*x/L_x)*sin(2*pi*y/L_y)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a*v+(c*u-v)*(u^2+v^2)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.2",
+      "0"
+    ],
+    [
+      "0",
+      "1"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u^2+v^2"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "lambdaOmega",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

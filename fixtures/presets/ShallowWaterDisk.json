@@ -1,0 +1,165 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Shallow water in a disk",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        0,
+        1000
+      ],
+      [
+        0,
+        1000
+      ]
+    ],
+    "mask": {
+      "indicator": "(x-L_x/2)^2 + (y-L_y/2)^2 < (L/2-1)^2"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 2,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "He": {
+      "value": "1"
+    },
+    "D": {
+      "value": "0.01"
+    },
+    "g": {
+      "value": "9.81"
+    },
+    "f": {
+      "value": "1"
+    },
+    "k": {
+      "value": "0.00"
+    },
+    "nu": {
+      "value": "0.2"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "h",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "- (u_x + v_y)",
+      "initialCondition": "-exp(-((x-L_x/2)^2 + (y-L_y/2)^2)/L)",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-g*h_x - k*u",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-g*h_y - k*v",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "nu",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "nu"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "h"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "ShallowWaterDisk",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results."
+  ]
+}

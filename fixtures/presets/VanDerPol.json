@@ -1,0 +1,119 @@
+{
+  "specVersion": "0.1.0",
+  "title": "VanDerPol",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        50
+      ],
+      [
+        0,
+        50
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.1,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "D": {
+      "value": "1"
+    },
+    "mu": {
+      "value": "8.53",
+      "range": {
+        "min": 1,
+        "max": 30
+      }
+    },
+    "epsilon": {
+      "value": "0.005"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "X",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "Y",
+      "initialCondition": "0.05*RANDN",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "Y",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "mu*(1-X^2)*Y-X",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0",
+      "0"
+    ],
+    [
+      "D",
+      "D*epsilon"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "X"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "VanDerPol",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0015
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

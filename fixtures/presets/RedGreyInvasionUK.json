@@ -1,0 +1,126 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Red and Grey Squirrels in the UK",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        "-L_x/2",
+        "(-L_x/2)+(100)"
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(100)"
+      ]
+    ],
+    "mask": {
+      "indicator": "0.5-I_T"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.2
+  },
+  "parameters": {
+    "c_RR": {
+      "value": "1"
+    },
+    "c_GG": {
+      "value": "1"
+    },
+    "c_RG": {
+      "value": "1.2"
+    },
+    "c_GR": {
+      "value": "0.9"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "R",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "R*(1-c_RR*R-c_RG*G)",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "G",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "G*(1-c_GR*R-c_GG*G)",
+      "initialCondition": "1/cosh(0.5*sqrt((x-L_x/10)^2+(y+0.8*L_y/2)^2))^2",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.4",
+      "0"
+    ],
+    [
+      "0",
+      "0.4"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "G"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "RedGreyInvasionUK",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

@@ -1,0 +1,160 @@
+{
+  "specVersion": "0.1.0",
+  "title": "ShallowWaterEqnsVorticalSolitons",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        400
+      ],
+      [
+        0,
+        400
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 2,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "H_e": {
+      "value": "1"
+    },
+    "g": {
+      "value": "9.81"
+    },
+    "f": {
+      "value": "1"
+    },
+    "k": {
+      "value": "0.001"
+    },
+    "nu": {
+      "value": "0.5"
+    },
+    "epsilon": {
+      "value": "0.001"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "h",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "- (u_x + v_y)*(h+H_e)-(h_x*u+h_y*v)-epsilon*h",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-g*h_x - k*u-u*u_x-v*u_y+f*v",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-g*h_y - k*v-u*v_x-v*v_y-f*u",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "nu",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "nu"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "v_x-u_y"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "ShallowWaterEqnsVorticalSolitons",
+    "parent": "ShallowWaterEqns",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.005
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

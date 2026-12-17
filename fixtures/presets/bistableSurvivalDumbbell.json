@@ -1,0 +1,102 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Bistable survival in a dumbbell domain",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        "-L_x/2",
+        "(-L_x/2)+(100)"
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(100)"
+      ]
+    ],
+    "mask": {
+      "indicator": "(x > L_x/5 || x < -L_x/5) && (y < L_y/4 && y > -L_y/4) || (-L_x/3 < x && x < L_x/3 && y < h && y > -h)"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5
+  },
+  "parameters": {
+    "a": {
+      "value": "0.35",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "D": {
+      "value": "1",
+      "range": {
+        "min": 0,
+        "max": 2
+      }
+    },
+    "h": {
+      "value": "1.00",
+      "range": {
+        "min": 1,
+        "max": 50
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u*(u-a)*(1-u)",
+      "initialCondition": "2*x/L_x",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "bistableSurvivalDumbbell",
+    "parent": "bistableSurvival",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results."
+  ]
+}

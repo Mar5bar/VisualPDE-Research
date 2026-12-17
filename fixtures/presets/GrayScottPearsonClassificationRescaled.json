@@ -1,0 +1,118 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Gray–Scott with Pearson's classification",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        3500
+      ],
+      [
+        0,
+        3500
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 5,
+    "webPoints": [
+      700,
+      700
+    ]
+  },
+  "parameters": {
+    "s": {
+      "value": "2"
+    },
+    "D": {
+      "value": "2"
+    }
+  },
+  "substitutions": {
+    "k": "0.001+0.069*(y/L_y)^s"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u^2*v - (k+0.01+0.057*(x/L_x)^(1/s))*u",
+      "initialCondition": "Bump(0,L_y,L/10)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-u^2*v + k*(1 - v)",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "v"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "GrayScottPearsonClassificationRescaled",
+    "parent": "GrayScottPearsonClassification",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.2
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

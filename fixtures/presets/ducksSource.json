@@ -1,0 +1,177 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Ducks",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        "-L_x/2",
+        "(-L_x/2)+(100)"
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(100)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.2
+  },
+  "parameters": {
+    "m": {
+      "value": "0",
+      "range": {
+        "min": 0,
+        "max": 12
+      }
+    },
+    "S": {
+      "value": "1",
+      "range": {
+        "min": 0,
+        "max": 2
+      }
+    }
+  },
+  "substitutions": {
+    "mu": "abs(m-6)/6",
+    "chi": "ind(I_SA==0)"
+  },
+  "species": [
+    {
+      "name": "d",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(u*d_x +v*d_y) - d*(u_x + v_y) - 0.1*ind(I_SA>0)*d + s*(S-d)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "s",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "(mu*I_TR+(1-mu)*I_TB-0.5)*chi",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "(mu*I_TG+(1-mu)*I_TA-0.5)*chi",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.01",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "d"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "ducksSource",
+    "parent": "ducks",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

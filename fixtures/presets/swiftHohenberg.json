@@ -1,0 +1,132 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Swift–Hohenberg",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "r": {
+      "value": "0.1",
+      "range": {
+        "min": -2,
+        "step": 0.1,
+        "max": 2
+      }
+    },
+    "a": {
+      "value": "1",
+      "range": {
+        "min": -2,
+        "step": 0.1,
+        "max": 2
+      }
+    },
+    "b": {
+      "value": "1",
+      "range": {
+        "min": -2,
+        "step": 0.1,
+        "max": 2
+      }
+    },
+    "c": {
+      "value": "-1"
+    },
+    "D": {
+      "value": "1"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(r-1)*u-2*v+a*u^2+b*u^3+c*u^5",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0",
+      "-D"
+    ],
+    [
+      "D",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "swiftHohenberg",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0005
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

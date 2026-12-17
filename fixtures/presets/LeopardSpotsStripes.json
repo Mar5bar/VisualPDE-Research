@@ -1,0 +1,132 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Gray–Scott",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        0,
+        2000
+      ],
+      [
+        0,
+        2000
+      ]
+    ],
+    "mask": {
+      "indicator": "0.5-I_S"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      2000,
+      2000
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "0.03",
+      "range": {
+        "min": 0,
+        "max": 0.1
+      }
+    },
+    "b": {
+      "value": "0.062",
+      "range": {
+        "min": 0.04,
+        "max": 0.1
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u^2*v - (a+0.007*H(x-L_x/2)+b-0.002*H(x-L_x/2))*u",
+      "initialCondition": "Bump(L_x/2.5,L_y/2,10)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-u^2*v + (a+0.007*H(x-L_x/2))*(1 - v)",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0.6+0.2*H(t-15000)"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0.6+0.2*H(t-15000)"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0.6+0.2*H(t-15000)"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0.6+0.2*H(t-15000)"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "2"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "LeopardSpotsStripes",
+    "parent": "GrayScott",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

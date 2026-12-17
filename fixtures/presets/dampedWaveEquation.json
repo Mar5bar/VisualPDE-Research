@@ -1,0 +1,131 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Damped wave equation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "D": {
+      "value": "1"
+    },
+    "C": {
+      "value": "0.01"
+    },
+    "m": {
+      "value": "8",
+      "range": {
+        "min": 0,
+        "max": 10
+      }
+    },
+    "d": {
+      "value": "0",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 0.1
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "v",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "cos(m*x*pi/100)*cos(m*y*pi/100)"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "cos(m*x*pi/100)*cos(m*y*pi/100)"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "cos(m*x*pi/100)*cos(m*y*pi/100)"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "cos(m*x*pi/100)*cos(m*y*pi/100)"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-d*v",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "C*D",
+      "0"
+    ],
+    [
+      "D",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "dampedWaveEquation",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.002
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

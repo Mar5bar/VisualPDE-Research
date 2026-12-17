@@ -1,0 +1,159 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Gray–Scott with Pearson's classification",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        2000
+      ],
+      [
+        0,
+        2000
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 3,
+    "webPoints": [
+      666,
+      666
+    ]
+  },
+  "parameters": {
+    "s": {
+      "value": "2"
+    },
+    "D": {
+      "value": "2"
+    },
+    "m": {
+      "value": "1.0",
+      "range": {
+        "min": 1,
+        "max": 3
+      }
+    }
+  },
+  "substitutions": {
+    "k": "0.001+0.069*(y/L_y)^s"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u^2*v - (k+0.01+0.057*(x/L_x)^(1/s))*u",
+      "initialCondition": "Bump(0,L_y,L/10)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-u^2*v + k*(1 - v)",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "w",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "u^m",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0",
+      "0",
+      "1"
+    ],
+    [
+      "0",
+      "D",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "v"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "GrayScottPorousMedia",
+    "parent": "GrayScottPearsonClassificationRescaled",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.2
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported."
+  ]
+}

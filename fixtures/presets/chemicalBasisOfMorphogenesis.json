@@ -1,0 +1,122 @@
+{
+  "specVersion": "0.1.0",
+  "title": "The Chemical Basis of Morphogenesis",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.15,
+    "webPoints": [
+      666,
+      666
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "0.01",
+      "range": {
+        "min": 0,
+        "max": 0.1
+      }
+    },
+    "b": {
+      "value": "0.8",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 1
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a - u + u^2*v",
+      "initialCondition": "3.5*(1-I_S)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "b - u^2*v",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.1",
+      "0"
+    ],
+    [
+      "0",
+      "1"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "imagesInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "chemicalBasisOfMorphogenesis",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported.",
+    "Initial conditions use image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

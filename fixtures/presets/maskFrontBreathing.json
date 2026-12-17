@@ -1,0 +1,165 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Virus transport in a permeable mask",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        "-L_x/2",
+        "(-L_x/2)+(100)"
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(100)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5
+  },
+  "parameters": {
+    "k": {
+      "value": "8.000",
+      "range": {
+        "min": 0.25,
+        "max": 8
+      }
+    },
+    "mu": {
+      "value": "1.0",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "y_offset": {
+      "value": "0.0"
+    },
+    "f": {
+      "value": "1/500"
+    },
+    "s": {
+      "value": "0.025",
+      "range": {
+        "min": 0,
+        "max": 0.05
+      }
+    }
+  },
+  "substitutions": {
+    "rho": "(x/L_x)^2 + 5*(y/L_y+y_offset)^2",
+    "chi": "ind(k<=1)*(I_SR + (I_SB-I_SR)*(k-0.25)/(1-0.25)) + ind(k>1)*ind(k<=4)*(I_SB + (I_TR-I_SB)*(k-1)/(4-1)) + ind(k>4)*(I_TR + (I_TB-I_TR)*(k-4)/(8-4))",
+    "psi": "ind(k<=1)*(I_SG + (I_SA-I_SG)*(k-0.25)/(1-0.25)) + ind(k>1)*ind(k<=4)*(I_SA + (I_TG-I_SA)*(k-1)/(4-1)) + ind(k>4)*(I_TG + (I_TA-I_TG)*(k-4)/(8-4))"
+  },
+  "species": [
+    {
+      "name": "c",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-c*(u_x + v_y) - u*c_x - v*c_y + s*mu*sin(t*f)*ind(rho < 0.02)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "mu*sin(t*f)*(chi-0.5)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "mu*sin(t*f)*(psi-0.5)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.1",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "c/2"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "maskFrontBreathing",
+    "parent": "maskFront",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

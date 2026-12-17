@@ -1,0 +1,136 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Sofya and vortex pinning",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        500
+      ],
+      [
+        0,
+        500
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "b_i": {
+      "value": "0",
+      "range": {
+        "min": -5,
+        "max": 5
+      }
+    },
+    "D_r": {
+      "value": "0.5"
+    },
+    "D_i": {
+      "value": "15"
+    },
+    "a_r": {
+      "value": "8"
+    },
+    "a_i": {
+      "value": "-1"
+    },
+    "b_r": {
+      "value": "-1"
+    },
+    "n": {
+      "value": "10"
+    },
+    "m": {
+      "value": "10"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a_r*u*(1-I_S)-a_i*v+(b_r*u-b_i*v)*(u^2+v^2)",
+      "initialCondition": "0.1+0.01*RANDN",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a_r*v*(1-I_S)+a_i*u+(b_r*v+b_i*u)*(u^2+v^2)",
+      "initialCondition": "0.1+0.01*RANDN",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D_r",
+      "-D_i"
+    ],
+    [
+      "D_i",
+      "D_r"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u^2+v^2"
+  },
+  "features": [
+    "randomInInitialCondition",
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "SofyaCGLEDuckPinning",
+    "parent": "complexGinzburgLandau",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

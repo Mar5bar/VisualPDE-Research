@@ -1,0 +1,131 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Duffing",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        50
+      ],
+      [
+        0,
+        50
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.1,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "D": {
+      "value": "0.5"
+    },
+    "alpha": {
+      "value": "-1.0",
+      "range": {
+        "min": -5,
+        "max": -1
+      }
+    },
+    "beta": {
+      "value": "0.25"
+    },
+    "delta": {
+      "value": "0.1"
+    },
+    "gamma": {
+      "value": "2"
+    },
+    "omega": {
+      "value": "2"
+    },
+    "epsilon": {
+      "value": "0.01"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "X",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "Y",
+      "initialCondition": "1*RANDN",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "Y",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-delta*Y-alpha*X-beta*X^3+gamma*cos(omega*t)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "epsilon*D",
+      "0"
+    ],
+    [
+      "D",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "X"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "Duffing",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0015
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

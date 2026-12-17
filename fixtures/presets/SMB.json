@@ -1,0 +1,141 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Society for Mathematical Biology",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "c": {
+      "value": "3.00",
+      "range": {
+        "min": 3,
+        "step": 0.1,
+        "max": 4
+      }
+    },
+    "D": {
+      "value": "4",
+      "range": {
+        "min": 0,
+        "max": 4
+      }
+    },
+    "a": {
+      "value": "0.1",
+      "range": {
+        "min": 0,
+        "max": 0.2
+      }
+    },
+    "omega": {
+      "value": "0.01"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u*(I_T-u)*min(max(omega*t - 1+I_SR, 0),1)",
+      "initialCondition": "0.1*RAND",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(u-a*v)*min(max(omega*t - 1+I_SR, 0),1)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "-c*u/(1+u^2)"
+    ],
+    [
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition",
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "SMB",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

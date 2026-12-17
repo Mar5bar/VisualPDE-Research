@@ -1,0 +1,179 @@
+{
+  "specVersion": "0.1.0",
+  "title": "PKPD tumour model",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        1000
+      ],
+      [
+        0,
+        1000
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 3,
+    "webPoints": [
+      333,
+      333
+    ]
+  },
+  "parameters": {
+    "D": {
+      "value": "100",
+      "range": {
+        "min": 0,
+        "max": 200
+      }
+    },
+    "alpha": {
+      "value": "0.100",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 2
+      }
+    },
+    "beta": {
+      "value": "1",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 2
+      }
+    },
+    "gamma": {
+      "value": "0.100",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 2
+      }
+    },
+    "r": {
+      "value": "0.500",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 2
+      }
+    },
+    "K": {
+      "value": "1",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 2
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "C",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-alpha*C",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "d",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "beta*C - gamma*d",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "r*u*(1-u/K) - d*u",
+      "initialCondition": "exp(-0.01*((x-L_x/2)^2 + (y-L_y/2)^2))",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "1"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "SimplePKPDTumour",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported."
+  ]
+}

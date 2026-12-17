@@ -1,0 +1,81 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Polar simulation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        1,
+        21
+      ],
+      [
+        0,
+        20
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.02,
+    "webPoints": [
+      1000,
+      1000
+    ]
+  },
+  "parameters": {
+    "D": {
+      "value": "1"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "D*(u_xx + u_x + u_yy)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u[sqrt((x-L_x/2-MINX)^2+(y-L_y/2)^2), atan((y-L_y/2),(x-L_x/2-MINX))*L_y/(2*pi)]"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "Polar diffusion",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.00001
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

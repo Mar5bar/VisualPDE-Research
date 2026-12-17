@@ -1,0 +1,209 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Chemical decontamination",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        1
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.005,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "k": {
+      "value": "0.10",
+      "range": {
+        "min": 0,
+        "max": 0.5
+      }
+    },
+    "chi": {
+      "value": "1.00",
+      "range": {
+        "min": 0,
+        "max": 2
+      }
+    },
+    "R_0": {
+      "value": "0.1",
+      "range": {
+        "min": 0.05,
+        "max": 0.5
+      }
+    },
+    "D_c": {
+      "value": "0.0500",
+      "range": {
+        "min": 0.01,
+        "max": 0.05
+      }
+    },
+    "R_init": {
+      "value": "0.4",
+      "range": {
+        "min": 0.1,
+        "max": 0.5
+      }
+    },
+    "h": {
+      "value": "0.95"
+    },
+    "BC": {
+      "value": "1"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "c",
+      "kind": "dynamic",
+      "timescale": "phi",
+      "reaction": "min(- 2*pi * R * k * (1+chi*c)*c, 0)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "R",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-chi * k * c * H(R - R_0)",
+      "initialCondition": "R_init",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "phi",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "1-pi*R^2",
+      "initialCondition": "pi*0.4^2",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "D",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "D_c*sqrt(max(1 - 4*R^2,0))",
+      "initialCondition": "sqrt(1-4*0.4^2)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "phi*D",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "pi*(R-R_0)^2*ind(y<h*L_y)"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "DecontaminationDemoSpots",
+    "parent": "DecontaminationDemo",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.00005
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

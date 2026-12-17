@@ -1,0 +1,209 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Coupled complex Ginzburg–Landau",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        300
+      ],
+      [
+        0,
+        300
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      600,
+      600
+    ]
+  },
+  "parameters": {
+    "b_1i": {
+      "value": "5",
+      "range": {
+        "min": -5,
+        "max": 5
+      }
+    },
+    "D_1r": {
+      "value": "1"
+    },
+    "D_1i": {
+      "value": "0.1"
+    },
+    "a_1r": {
+      "value": "1"
+    },
+    "a_1i": {
+      "value": "0"
+    },
+    "b_1r": {
+      "value": "-1"
+    },
+    "b_2i": {
+      "value": "5"
+    },
+    "D_2r": {
+      "value": "1"
+    },
+    "D_2i": {
+      "value": "0.1"
+    },
+    "a_2r": {
+      "value": "1"
+    },
+    "a_2i": {
+      "value": "0"
+    },
+    "b_2r": {
+      "value": "-1"
+    },
+    "alpha_1": {
+      "value": "4"
+    },
+    "alpha_2": {
+      "value": "4"
+    }
+  },
+  "substitutions": {
+    "rho_1": "(u_1^2+v_1^2)+alpha_1*(u_2^2+v_2^2)",
+    "rho_2": "(u_2^2+v_2^2)+alpha_2*(u_1^2+v_1^2)"
+  },
+  "species": [
+    {
+      "name": "u_1",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a_1r*u_1-a_1i*v_1+(b_1r*u_1-b_1i*v_1)*rho_1",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v_1",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a_1r*v_1+a_1i*u_1+(b_1r*v_1+b_1i*u_1)*rho_1",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "u_2",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a_2r*u_2-a_2i*v_2+(b_2r*u_2-b_2i*v_2)*rho_2",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v_2",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a_2r*v_2+a_2i*u_2+(b_2r*v_2+b_2i*u_2)*rho_2",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D_1r",
+      "-D_1i",
+      "0",
+      "0"
+    ],
+    [
+      "D_1i",
+      "D_1r",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "D_2r",
+      "-D_2i"
+    ],
+    [
+      "0",
+      "0",
+      "D_2i",
+      "D_2r"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u_2^2+v_2^2"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "CoupledCGL",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

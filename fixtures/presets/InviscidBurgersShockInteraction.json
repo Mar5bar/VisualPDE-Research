@@ -1,0 +1,99 @@
+{
+  "specVersion": "0.1.0",
+  "title": "(Viscous) Burgers' equation",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        1000
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      1000
+    ]
+  },
+  "parameters": {
+    "epsilon": {
+      "value": "0.0000"
+    },
+    "p": {
+      "value": "4"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "- (1/(p*u^(p-2)))*v_xb",
+      "initialCondition": "0.001+0.1*exp(-0.001*(x-L_x/8)^2)+0.08*exp(-0.001*(x-L_x/4)^2)+0.06*exp(-0.001*(x-3*L_x/8)^2)+0.04*exp(-0.001*(x-L_x/2)^2)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "u^p",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "epsilon",
+      "0"
+    ],
+    [
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "oneSidedDerivative"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "InviscidBurgersShockInteraction",
+    "parent": "InviscidBurgers",
+    "web": {
+      "timesteppingScheme": "rungeKutta4",
+      "dt": 0.03
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses one-sided first derivatives (u_xf etc.), which the research spec does not yet define."
+  ]
+}

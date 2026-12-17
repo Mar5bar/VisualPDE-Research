@@ -1,0 +1,99 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Heat equation with inhomogeneous diffusion",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "D": {
+      "value": "1"
+    },
+    "E": {
+      "value": "0.99",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "n": {
+      "value": "40",
+      "range": {
+        "min": 1,
+        "max": 50
+      }
+    }
+  },
+  "substitutions": {
+    "chi": "cos(n*pi*sqrt((x-L_x/2)^2+(y-L_y/2)^2)/sqrt(L_x*L_y))"
+  },
+  "species": [
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D*(1+E*chi)"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "T"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "inhomogDiffusionHeatEquation",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.004
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

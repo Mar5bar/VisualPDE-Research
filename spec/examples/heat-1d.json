@@ -1,0 +1,30 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Heat equation in 1D with an exact solution",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [[0, 1]]
+  },
+  "discretisation": { "method": "finiteDifference", "spacing": 0.01 },
+  "parameters": {
+    "k": { "value": "1" },
+    "m": { "value": "2", "range": { "min": 1, "step": 1, "max": 10 } }
+  },
+  "species": [
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "reaction": "0",
+      "initialCondition": "cos(m*pi*x/L_x)",
+      "boundaryConditions": {
+        "left": { "type": "neumann", "value": "0" },
+        "right": { "type": "neumann", "value": "0" }
+      }
+    }
+  ],
+  "diffusion": [["k"]],
+  "time": { "start": 0, "end": 0.1, "outputTimes": [0, 0.025, 0.05, 0.075, 0.1] },
+  "outputs": { "plot": "T" },
+  "_exactSolution": "exp(-k*(m*pi/L_x)^2*t)*cos(m*pi*x/L_x)"
+}

@@ -1,0 +1,146 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Random wave equation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.2,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "sigma": {
+      "value": "0.5",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "d": {
+      "value": "0.005"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "v",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "eta",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "max(1+sigma*RANDN/sqrt(dx^2),0)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "d",
+      "0",
+      "0"
+    ],
+    [
+      "eta",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "ind(t<d)"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition",
+    "gridSpacingInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "RandomWaveEquation",
+    "parent": "waveEquation",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
+    "Initial conditions use the grid spacing or timestep (dx, dy, dt), which the research spec does not yet define."
+  ]
+}

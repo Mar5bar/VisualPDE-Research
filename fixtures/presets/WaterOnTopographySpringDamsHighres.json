@@ -1,0 +1,161 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Water on a landscape",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        320
+      ],
+      [
+        0,
+        320
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      640,
+      640
+    ]
+  },
+  "parameters": {
+    "F_max": {
+      "value": "20"
+    },
+    "r": {
+      "value": "1.0",
+      "range": {
+        "min": 0,
+        "max": 2
+      }
+    },
+    "a": {
+      "value": "0.003",
+      "range": {
+        "min": 0,
+        "max": 0.005
+      }
+    }
+  },
+  "substitutions": {
+    "phi": "min(ind(h>0)*h^3,F_max)"
+  },
+  "species": [
+    {
+      "name": "h",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "r*ind(s>0) - a*ind(h>0)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(T_xx + T_yy)*ind(T_xx^2 + T_yy^2 > 0.5)",
+      "initialCondition": "20*I_T(x/2,y/2)",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "s",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "exp(-10*((x-0.75*L_x)^2 + (y-0.63*L_y)^2))",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "phi",
+      "phi",
+      "0"
+    ],
+    [
+      "0",
+      "0.1*ind(t<30)",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "ind(h>0.5)*6.8 + ind(h<0.5)*(T-7)"
+  },
+  "features": [
+    "imagesInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "WaterOnTopographySpringDamsHighres",
+    "parent": "WaterOnTopographySpringDams",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.002
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

@@ -1,0 +1,159 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Klausmeier on a landscape",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "1.1",
+      "range": {
+        "min": 0.01,
+        "step": 0.01,
+        "max": 10
+      }
+    },
+    "m": {
+      "value": "0.630",
+      "range": {
+        "min": 0.2,
+        "step": 0.01,
+        "max": 1
+      }
+    },
+    "V": {
+      "value": "100"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "n",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "w*n^2-m*n",
+      "initialCondition": "RAND",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "w",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a-w-w*n^2",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "10*I_T(x/2,y/2)+20*(x/L_x-0.5)",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "2",
+      "V*w"
+    ],
+    [
+      "0",
+      "0",
+      "40*ind(t<0.1)"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "n"
+  },
+  "features": [
+    "randomInInitialCondition",
+    "imagesInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "KlausmeierOnTopography",
+    "parent": "KlausmeierModel",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
+    "Initial conditions use image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

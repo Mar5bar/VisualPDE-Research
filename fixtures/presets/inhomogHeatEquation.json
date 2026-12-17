@@ -1,0 +1,94 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Forced heat equation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "n": {
+      "value": "4",
+      "range": {
+        "min": 1,
+        "max": 10
+      }
+    },
+    "m": {
+      "value": "4",
+      "range": {
+        "min": 1,
+        "max": 10
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "cos(n*pi*x/L_x)*cos(m*pi*y/L_y)*pi^2*((n/L_x)^2 + (m/L_y)^2)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "T"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "inhomogHeatEquation",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.004
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

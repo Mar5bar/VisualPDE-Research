@@ -1,0 +1,183 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Dynamical systems visualisation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "1.1",
+      "range": {
+        "min": 0.01,
+        "step": 0.01,
+        "max": 10
+      }
+    },
+    "m": {
+      "value": "0.630",
+      "range": {
+        "min": 0.2,
+        "step": 0.01,
+        "max": 1
+      }
+    },
+    "V": {
+      "value": "100"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "c",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-c*(u_x+v_y) - u*c_x - v*c_y",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "10*I_T(x/2,y/2)+20*(x/L_x-0.5)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "-T_x",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "-T_y",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.1",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "10*ind(t<1)",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "c"
+  },
+  "features": [
+    "imagesInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "dynamicalSystemsVisualisationTopography",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

@@ -1,0 +1,189 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Navier-Stokes",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        300
+      ],
+      [
+        0,
+        300
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 2,
+    "webPoints": [
+      150,
+      150
+    ]
+  },
+  "parameters": {
+    "nu": {
+      "value": "0.1",
+      "range": {
+        "min": 0.02,
+        "max": 20
+      }
+    },
+    "M": {
+      "value": "0.5"
+    },
+    "D": {
+      "value": "0.00"
+    },
+    "U": {
+      "value": "0.7"
+    },
+    "a": {
+      "value": "0.05"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(u*u_x + v*u_y) - p_x-u*max(S,0)",
+      "initialCondition": "U",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "U"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "U"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(u*v_x + v*v_y) - p_y-v*max(S,0)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "p",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(1/M^2)*(u_x + v_y)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "nu",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "nu",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "nu",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "sqrt(u^2 + v^2)"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "NavierStokesFlowCylinder",
+    "parent": "NavierStokes",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.03
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

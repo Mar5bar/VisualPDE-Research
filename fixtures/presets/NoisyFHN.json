@@ -1,0 +1,109 @@
+{
+  "specVersion": "0.1.0",
+  "title": "FitzHugh–Nagumo",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        280
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      280
+    ]
+  },
+  "parameters": {
+    "alpha": {
+      "value": "0.37"
+    },
+    "beta": {
+      "value": "0.131"
+    },
+    "gamma": {
+      "value": "0.01"
+    },
+    "sigma": {
+      "value": "0.00",
+      "range": {
+        "min": 0,
+        "max": 0.4
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u_1",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u_1*(1-u_1)*(u_1-beta)-u_2+sigma*u_1*WhiteNoise",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0.5*(1+sin(t/40))"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "u_2",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "gamma*(alpha*u_1-u_2)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u_1"
+  },
+  "features": [
+    "whiteNoise"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "NoisyFHN",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Uses WhiteNoise forcing, which the research spec does not yet define."
+  ]
+}

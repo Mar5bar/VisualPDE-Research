@@ -1,0 +1,134 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Modelling bacteria in a reach",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        0,
+        320
+      ],
+      [
+        0,
+        320
+      ]
+    ],
+    "mask": {
+      "indicator": "I_SA==0"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.5,
+    "webPoints": [
+      213,
+      213
+    ]
+  },
+  "parameters": {
+    "c0": {
+      "value": "0.75",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "c1": {
+      "value": "0",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "k": {
+      "value": "0.006",
+      "range": {
+        "min": 0,
+        "max": 0.05
+      }
+    },
+    "u": {
+      "value": "1",
+      "range": {
+        "min": 0.1,
+        "max": 4
+      }
+    },
+    "b": {
+      "value": "0"
+    },
+    "s": {
+      "value": "0"
+    },
+    "o": {
+      "value": "0"
+    },
+    "w": {
+      "value": "0"
+    }
+  },
+  "substitutions": {
+    "m": "0.11*0.93*2*pi*L_y/L_x*cos(0.93*2*pi*x/L_x + 1.01)",
+    "n": "sqrt(1+m^2)"
+  },
+  "species": [
+    {
+      "name": "C",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-u*C_xb/n + u*C_y*m/n - k*C + (1-c0)*0.1*Bump(0.1*L_x,0.365*L_y,L/20)/u + c1*0.1*Bump(0.64*L_x,0.68*L_y,0.1*L)/u + 0.001*(w+(1-s)-o)*u^2",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "2"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "1-C"
+  },
+  "features": [
+    "images",
+    "oneSidedDerivative"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "bacteriaInAReach2DIllustrated",
+    "parent": "bacteriaInAReach2D",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported.",
+    "Uses image sampling I_S/I_T, which the research spec does not yet define.",
+    "Uses one-sided first derivatives (u_xf etc.), which the research spec does not yet define."
+  ]
+}

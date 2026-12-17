@@ -1,0 +1,160 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Vorticity Equation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        500
+      ],
+      [
+        0,
+        500
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.5,
+    "webPoints": [
+      333,
+      333
+    ]
+  },
+  "parameters": {
+    "nu": {
+      "value": "0.05",
+      "range": {
+        "min": 0.01,
+        "max": 1
+      }
+    },
+    "epsilon": {
+      "value": "0.05"
+    },
+    "D": {
+      "value": "0.1"
+    },
+    "k": {
+      "value": "51.0",
+      "range": {
+        "min": 1,
+        "step": 1,
+        "max": 100
+      }
+    },
+    "A": {
+      "value": "(0.005*k^1.5)"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "omega",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-psi_y*omega_x + psi_x*omega_y",
+      "initialCondition": "A*cos(k*pi*x/L_x)*cos(k*pi*y/L_x)",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "psi",
+      "kind": "dynamic",
+      "timescale": "epsilon",
+      "reaction": "omega",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(psi_y*S_x - psi_x*S_y)",
+      "initialCondition": "(L_x-x)/L_x",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "nu",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "S"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "NavierStokesVorticityBounded",
+    "parent": "NavierStokesVorticity",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported."
+  ]
+}

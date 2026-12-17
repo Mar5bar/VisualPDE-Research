@@ -1,0 +1,91 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Rotor synchronisation",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "d": {
+      "value": "0.0000000",
+      "range": {
+        "min": 0,
+        "max": 1.507
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "Phi",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-(sin(Phi[x,y]-d-Phi[x-dx,y])+sin(Phi[x,y]-d-Phi[x+dx,y])+sin(Phi[x,y]-d-Phi[x,y-dy])+sin(Phi[x,y]-d-Phi[x,y+dy]))/1-(sin(Phi[x,y]-d-Phi[x+dx,y+dy])+sin(Phi[x,y]-d-Phi[x+dx,y-dy])+sin(Phi[x,y]-d-Phi[x-dx,y+dy])+sin(Phi[x,y]-d-Phi[x-dx,y-dy]))/2.828-(sin(Phi[x,y]-d-Phi[x+2*dx,y])+sin(Phi[x,y]-d-Phi[x-2*dx,y])+sin(Phi[x,y]-d-Phi[x,y+2*dy])+sin(Phi[x,y]-d-Phi[x,y-2*dy]))/8-(sin(Phi[x,y]-d-Phi[x+2*dx,y-dy])+sin(Phi[x,y]-d-Phi[x+2*dx,y+dy])+sin(Phi[x,y]-d-Phi[x-2*dx,y-dy])+sin(Phi[x,y]-d-Phi[x-2*dx,y+dy])+sin(Phi[x,y]-d-Phi[x-dx,y+2*dy])+sin(Phi[x,y]-d-Phi[x+dx,y+2*dy])+sin(Phi[x,y]-d-Phi[x-dx,y-2*dy])+sin(Phi[x,y]-d-Phi[x+dx,y-2*dy]))/11.18-(sin(Phi[x,y]-d-Phi[x+2*dx,y+2*dy])+sin(Phi[x,y]-d-Phi[x+2*dx,y-2*dy])+sin(Phi[x,y]-d-Phi[x-2*dx,y+2*dy])+sin(Phi[x,y]-d-Phi[x-2*dx,y-2*dy]))/22.63",
+      "initialCondition": "2*pi*RAND",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "cos(Phi+t)"
+  },
+  "features": [
+    "randomInInitialCondition",
+    "nonLocal",
+    "gridSpacing"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "synchroRotors",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.0001
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
+    "Uses non-local evaluation u[x,y], which the research spec does not yet define.",
+    "Uses the grid spacing or timestep (dx, dy, dt), which the research spec does not yet define."
+  ]
+}

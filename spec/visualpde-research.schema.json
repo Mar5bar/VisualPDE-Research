@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://visualpde.com/research/spec/0.1.0/schema.json",
+  "title": "VisualPDE Research problem specification",
+  "description": "A language-neutral description of a system of PDEs. Each species u_i satisfies  tau_i d(u_i)/dt = sum_j div(D_ij grad u_j) + f_i  (dynamic)  or  tau_i u_i = sum_j div(D_ij grad u_j) + f_i  (algebraic). DRAFT v0: expect breaking changes before 1.0.",
+  "type": "object",
+  "required": ["specVersion", "domain", "species", "diffusion"],
+  "additionalProperties": false,
+  "properties": {
+    "specVersion": {
+      "description": "Semantic version. Codes check major.minor themselves, so that they can give a clear error.",
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "title": { "type": "string" },
+    "domain": { "$ref": "#/$defs/domain" },
+    "discretisation": { "$ref": "#/$defs/discretisation" },
+    "parameters": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/parameter" }
+    },
+    "substitutions": {
+      "description": "Named expression macros, expanded textually wherever their name appears. May depend on space, time and species.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/expression" }
+    },
+    "species": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/species" }
+    },
+    "diffusion": {
+      "description": "Square matrix, one row and column per species, in species order. diffusion[i][j] multiplies grad(u_j) in the flux of u_i. An entry is a scalar expression or, for diagonal anisotropy in 2D/3D, one expression per spatial dimension (codes check the length against domain.dimension).",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": { "$ref": "#/$defs/diffusionEntry" }
+      }
+    },
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "start": { "type": "number" },
+        "end": { "$ref": "#/$defs/numberOrExpressionOrNull" },
+        "outputTimes": {
+          "description": "Times at which to record the solution. Omit to let the code choose.",
+          "type": "array",
+          "items": { "type": "number" }
+        }
+      }
+    },
+    "solver": {
+      "description": "Optional solver preferences. Codes may override these; omitted means 'choose a robust default'.",
+      "type": "object",
+      "properties": {
+        "method": { "type": "string" },
+        "dt": { "type": "number", "exclusiveMinimum": 0 },
+        "rtol": { "type": "number", "exclusiveMinimum": 0 },
+        "atol": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "properties": {
+        "plot": {
+          "description": "Expression to visualise by default.",
+          "type": "string"
+        }
+      }
+    },
+    "features": {
+      "description": "Web-only features used by this problem that the spec does not yet define (e.g. 'integral', 'randomInInitialCondition'). Codes should refuse or warn on unknown features.",
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "provenance": { "$ref": "#/$defs/provenance" }
+  },
+  "patternProperties": {
+    "^_": { "description": "Underscore-prefixed keys are informational (e.g. _warnings) and ignored by codes." }
+  },
+  "$defs": {
+    "identifier": { "type": "string", "pattern": "^[A-Za-z]\\w*$" },
+    "expression": {
+      "description": "An expression in the VisualPDE expression language; see spec/README.md.",
+      "type": "string",
+      "minLength": 1
+    },
+    "numberOrExpression": {
+      "oneOf": [{ "type": "number" }, { "$ref": "#/$defs/expression" }]
+    },
+    "numberOrExpressionOrNull": {
+      "oneOf": [{ "type": "null" }, { "type": "number" }, { "$ref": "#/$defs/expression" }]
+    },
+    "diffusionEntry": {
+      "oneOf": [
+        { "$ref": "#/$defs/expression" },
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/expression" }
+        }
+      ]
+    },
+    "parameter": {
+      "type": "object",
+      "required": ["value"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "description": "Constant expression; may refer to other parameters (no cycles).",
+          "$ref": "#/$defs/expression"
+        },
+        "range": {
+          "description": "Suggested range for exploration and parameter sweeps.",
+          "type": "object",
+          "required": ["min", "max"],
+          "additionalProperties": false,
+          "properties": {
+            "min": { "$ref": "#/$defs/numberOrExpression" },
+            "max": { "$ref": "#/$defs/numberOrExpression" },
+            "step": { "$ref": "#/$defs/numberOrExpression" }
+          }
+        }
+      }
+    },
+    "domain": {
+      "type": "object",
+      "required": ["dimension", "shape", "bounds"],
+      "additionalProperties": false,
+      "properties": {
+        "dimension": { "enum": [1, 2, 3] },
+        "shape": {
+          "description": "'box': the bounding box itself. 'mask': the subset of the box where mask.indicator > 0.",
+          "enum": ["box", "mask"]
+        },
+        "bounds": {
+          "description": "One [min, max] pair per dimension (x, then y, then z).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "$ref": "#/$defs/numberOrExpression" }
+          }
+        },
+        "mask": {
+          "type": "object",
+          "required": ["indicator"],
+          "additionalProperties": false,
+          "properties": { "indicator": { "$ref": "#/$defs/expression" } }
+        }
+      },
+      "if": { "properties": { "shape": { "const": "mask" } } },
+      "then": { "required": ["mask"] }
+    },
+    "discretisation": {
+      "type": "object",
+      "properties": {
+        "method": { "enum": ["finiteDifference"] },
+        "spacing": {
+          "description": "Grid spacing (same in every direction).",
+          "$ref": "#/$defs/numberOrExpression"
+        },
+        "webPoints": {
+          "description": "Informational: node counts per dimension used by the web version.",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "boundaryCondition": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "dirichlet: u = value. neumann: du/dn = value. robin: du/dn = value, where value may depend on u. ghost: web-only override of ghost-node values (not portable).",
+          "enum": ["periodic", "dirichlet", "neumann", "robin", "ghost"]
+        },
+        "value": { "$ref": "#/$defs/expression" }
+      },
+      "if": { "properties": { "type": { "const": "periodic" } } },
+      "else": { "required": ["value"] }
+    },
+    "species": {
+      "type": "object",
+      "required": ["name", "kind", "reaction", "initialCondition", "boundaryConditions"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/identifier" },
+        "kind": { "enum": ["dynamic", "algebraic"] },
+        "timescale": { "$ref": "#/$defs/expression", "default": "1" },
+        "reaction": { "$ref": "#/$defs/expression" },
+        "initialCondition": { "$ref": "#/$defs/expression" },
+        "boundaryConditions": {
+          "description": "Keyed by side: left/right (x), bottom/top (y), front/back (z).",
+          "type": "object",
+          "propertyNames": { "enum": ["left", "right", "bottom", "top", "front", "back"] },
+          "additionalProperties": { "$ref": "#/$defs/boundaryCondition" }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "source": { "type": "string" },
+        "preset": { "type": ["string", "null"] },
+        "parent": { "type": ["string", "null"] },
+        "web": {
+          "description": "How the web version ran this problem, for like-for-like comparison.",
+          "type": "object",
+          "properties": {
+            "timesteppingScheme": {
+              "enum": ["forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4"]
+            },
+            "dt": { "type": "number" }
+          }
+        },
+        "exportedAt": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

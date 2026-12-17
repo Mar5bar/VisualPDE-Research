@@ -1,0 +1,116 @@
+{
+  "specVersion": "0.1.0",
+  "title": "FitzHugh–Nagumo",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        400
+      ],
+      [
+        0,
+        400
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1.4,
+    "webPoints": [
+      285,
+      285
+    ]
+  },
+  "parameters": {
+    "epsilon": {
+      "value": "0.02"
+    },
+    "a": {
+      "value": "0.5"
+    },
+    "b": {
+      "value": "0.6"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u-u^3/3-v",
+      "initialCondition": "3*(cos(x/10)*cos(y/10)+RANDN)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "epsilon*(u+a-b*v)",
+      "initialCondition": "RANDN",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "epsilon^2"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "FitzHugh-Nagumo-Spirals",
+    "parent": "FitzHugh-Nagumo",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.01
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported.",
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

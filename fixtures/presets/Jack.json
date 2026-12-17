@@ -1,0 +1,132 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Jack–o'–lantern",
+  "domain": {
+    "dimension": 2,
+    "shape": "mask",
+    "bounds": [
+      [
+        0,
+        2500
+      ],
+      [
+        0,
+        2500
+      ]
+    ],
+    "mask": {
+      "indicator": "I_S < 0.3"
+    }
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 5,
+    "webPoints": [
+      500,
+      500
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "0.037",
+      "range": {
+        "min": 0,
+        "max": 0.1
+      }
+    },
+    "b": {
+      "value": "0.06",
+      "range": {
+        "min": 0.04,
+        "max": 0.1
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u^2*v - (a+b)*u",
+      "initialCondition": "exp(-0.1*((x-0.415*L_x)^2 + (y-0.717*L_y)^2)) + exp(-0.1*((x-0.74*L_x)^2 + (y-0.9235*L_y)^2))",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-u^2*v + a*(1 - v)",
+      "initialCondition": "1",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "2"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "images"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "Jack",
+    "parent": "GrayScott",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.4
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
+    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

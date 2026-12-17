@@ -1,0 +1,102 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Bistable advection",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.3,
+    "webPoints": [
+      333,
+      333
+    ]
+  },
+  "parameters": {
+    "a": {
+      "value": "0.48",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 1
+      }
+    },
+    "theta": {
+      "value": "1.8",
+      "range": {
+        "min": -6.4,
+        "step": 0.01,
+        "max": 6.4
+      }
+    },
+    "V": {
+      "value": "0.5",
+      "range": {
+        "min": 0,
+        "step": 0.01,
+        "max": 5
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u*(u-a)*(1-u)+V*(cos(theta)*u_x + sin(theta)*u_y)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.02"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "BistableAdvection",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.005
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported."
+  ]
+}

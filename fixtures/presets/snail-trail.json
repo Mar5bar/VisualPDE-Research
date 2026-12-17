@@ -1,0 +1,162 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Snail-trail vasculogenesis",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        1000
+      ],
+      [
+        0,
+        1000
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 3,
+    "webPoints": [
+      333,
+      333
+    ]
+  },
+  "parameters": {
+    "D": {
+      "value": "0.04"
+    },
+    "lambda": {
+      "value": "0"
+    },
+    "beta_e": {
+      "value": "0"
+    },
+    "beta_n": {
+      "value": "0"
+    },
+    "chi": {
+      "value": "10"
+    },
+    "kappa": {
+      "value": "0.01"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "n",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "lambda*n*c - beta_e*n*e - beta_n*n^2",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "e",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "kappa*sqrt((chi*n*c_x - D*c_x)^2 + (chi*n*c_y - D*c_y)^2)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "c",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "(x/L_x)^2",
+      "initialCondition": "(x/L_x)^2",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "(x/L_x)^2"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "(x/L_x)^2"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "(x/L_x)^2"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "(x/L_x)^2"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D",
+      "0",
+      "-n*chi"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "n"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "snail-trail",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported."
+  ]
+}

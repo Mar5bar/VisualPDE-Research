@@ -1,0 +1,84 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Korteweg–De Vries equation",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        40
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.25,
+    "webPoints": [
+      160
+    ]
+  },
+  "parameters": {},
+  "substitutions": {},
+  "species": [
+    {
+      "name": "phi",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-6*v*phi",
+      "initialCondition": "2/((cosh(x-L_x/4))^2)+2*(0.75)^2/((cosh(0.75*(x-0.4*L_x)))^2)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "algebraic",
+      "timescale": "1",
+      "reaction": "phi_x",
+      "initialCondition": "-4/((cosh(x-L_x/4))^3)*(sinh(x-L_x/4))-4*(0.75)^3/(cosh(0.75*(x-0.4*L_x))^3)*sinh(0.75*(x-0.4*L_x))",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0",
+      "-1"
+    ],
+    [
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "phi"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "KdV",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "midpoint",
+      "dt": 0.00002
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

@@ -1,0 +1,136 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Gierer–Meinhardt with stripes",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.5,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {
+    "K": {
+      "value": "0.0000",
+      "range": {
+        "min": 0,
+        "step": 0.001,
+        "max": 0.005
+      }
+    },
+    "a": {
+      "value": "0.5"
+    },
+    "b": {
+      "value": "1"
+    },
+    "c": {
+      "value": "6.1"
+    },
+    "uss": {
+      "value": "(a+c)/b"
+    },
+    "vss": {
+      "value": "uss^2/c"
+    },
+    "D": {
+      "value": "100.0",
+      "range": {
+        "min": 45,
+        "max": 100
+      }
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "a+u^2/(v*(1+K*u^2))-b*u",
+      "initialCondition": "uss*(1+0.01*RANDN+0.1*cos(20*pi*x/L_x))",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u^2-c*v",
+      "initialCondition": "vss",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "1",
+      "0"
+    ],
+    [
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "u"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "GiererMeinhardtStripeiframe",
+    "parent": "GiererMeinhardtStripes",
+    "web": {
+      "timesteppingScheme": "midpoint",
+      "dt": 0.0006
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

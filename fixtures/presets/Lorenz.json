@@ -1,0 +1,147 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Lorenz",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.35,
+    "webPoints": [
+      285,
+      285
+    ]
+  },
+  "parameters": {
+    "sigma": {
+      "value": "10"
+    },
+    "rho": {
+      "value": "30"
+    },
+    "beta": {
+      "value": "8/3"
+    },
+    "D": {
+      "value": "0.5"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "X",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "sigma*(Y-X)",
+      "initialCondition": "0.3*RANDN+1",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "Y",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "X*(rho-Z)-Y",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "Z",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "X*Y-beta*Z",
+      "initialCondition": "29",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "D",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "D",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "X"
+  },
+  "features": [
+    "randomInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "Lorenz",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.00025
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported.",
+    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
+  ]
+}

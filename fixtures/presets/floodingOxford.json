@@ -1,0 +1,193 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Flooding in Oxford (UK)",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        320
+      ],
+      [
+        0,
+        320
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.6,
+    "webPoints": [
+      533,
+      533
+    ]
+  },
+  "parameters": {
+    "F_max": {
+      "value": "20"
+    },
+    "r": {
+      "value": "0.01",
+      "range": {
+        "min": 0.01,
+        "step": 0.01,
+        "max": 2
+      }
+    },
+    "a": {
+      "value": "0.001",
+      "range": {
+        "min": 0.001,
+        "max": 0.02
+      }
+    }
+  },
+  "substitutions": {
+    "phi": "min(ind(h>0)*h^3,F_max)"
+  },
+  "species": [
+    {
+      "name": "h",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "r*ind(s>0) - a*h*ind(s<1)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "T",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "(T_xx + T_yy)*ind(T_xx^2 + T_yy^2 > 0.5)",
+      "initialCondition": "15*(1-I_TB)",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "s",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "ind(I_TB > 0.99)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "d",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "0",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "phi",
+      "phi",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0.01*ind(t<30)",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "ind(h<=0)*(ind(T>0)*0.1*T + ind(T<0)*0.05)"
+  },
+  "features": [
+    "imagesInInitialCondition"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "floodingOxford",
+    "parent": "WaterOnTopography",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.004
+    },
+    "exportedAt": null
+  },
+  "_warnings": [
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported.",
+    "Initial conditions use image sampling I_S/I_T, which the research spec does not yet define."
+  ]
+}

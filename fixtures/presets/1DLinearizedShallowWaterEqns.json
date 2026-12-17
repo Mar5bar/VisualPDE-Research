@@ -1,0 +1,100 @@
+{
+  "specVersion": "0.1.0",
+  "title": "Shallow water in a box",
+  "domain": {
+    "dimension": 1,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        1000
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 2,
+    "webPoints": [
+      500
+    ]
+  },
+  "parameters": {
+    "He": {
+      "value": "1"
+    },
+    "g": {
+      "value": "9.81"
+    },
+    "f": {
+      "value": "1"
+    },
+    "k": {
+      "value": "0.00"
+    },
+    "nu": {
+      "value": "0.5"
+    }
+  },
+  "substitutions": {},
+  "species": [
+    {
+      "name": "h",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "- (u_x)",
+      "initialCondition": "0.7*(0.2*1/cosh(0.05*(x-L_x/3))^2+0.05*1/cosh(0.05*(x-2*L_x/3))^2)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-g*h_x - k*u",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "nu"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "h"
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "1DLinearizedShallowWaterEqns",
+    "parent": "ShallowWaterEqns",
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.005
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}
