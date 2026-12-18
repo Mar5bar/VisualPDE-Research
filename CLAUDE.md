@@ -25,7 +25,7 @@ Read `docs/style.md` before writing code. The essentials:
 
 ## Commands
 ```bash
-cd python && uv run pytest && uv run ruff format --check && uv run ruff check && uv run pyright   # Python
+cd python && uv run pytest && uv run ruff format --check && uv run ruff check && uv run pyright   # Python (add -m "not matlab" to skip the slow Python–MATLAB comparison)
 matlab -batch "addpath('matlab'); runtests('matlab/tests')"                  # MATLAB (repo root)
 scripts/sync_fixtures.sh ../VisualPDECanary                                  # regenerate fixtures
 ```

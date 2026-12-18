@@ -37,6 +37,10 @@ cd python && uv sync && uv run pytest
 # MATLAB (from the repo root)
 matlab -batch "addpath('matlab'); runtests('matlab/tests')"
 
+# Solve a run directory (docs/decisions/0005-run-directory.md) with either backend
+uv run --directory python visualpde-research run <absolute path to dir>
+matlab -batch "addpath('matlab'); visualpdeResearch.run('<dir>')"
+
 # Regenerate fixtures from a VisualPDE checkout
 scripts/sync_fixtures.sh ../VisualPDE
 ```

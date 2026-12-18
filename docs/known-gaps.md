@@ -28,17 +28,20 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - The grid is vertex-centred and the web's is cell-centred, so the two sample different points. Like-for-like comparison with the browser (`provenance.web`) needs the web's own grid and explicit schemes.
 - `^` with a negative base and a non-integer exponent, and `sqrt` or `log` of a negative number, give NaN in both backends. The web's `safepow` instead extends the power by parity. `^` chains also associate differently: right to left in Python, left to right in MATLAB.
 - Boundary values can't use derivatives (`u_x`), and a Dirichlet value that depends on another species' Dirichlet value sees it before it is set.
-- No convergence tests yet beyond the unit tests (ADR 0001's `convergence_test`), and no test that runs both backends on the same spec; that comes with the run directory (ADR 0005).
+- No convergence tests yet beyond the unit tests (ADR 0001's `convergence_test`).
 - `atol = 0` works in Python but `ode15s` refuses it in MATLAB.
 
 ## MATLAB
 
-- No CI yet; add `matlab-actions/run-tests`.
+- CI runs the MATLAB tests, but the Python–MATLAB comparison (`test_python_and_matlab_agree`) runs only locally, where both are installed.
 - Species names become struct field names in `sol.fields`, so a name that isn't a valid MATLAB identifier (e.g. `end`) fails there.
 
 ## Run directory and hub (ADRs 0005 and 0006)
 
-- Neither backend implements `run(<dir>)` yet, and the Python package doesn't depend on `h5py` yet.
+- Renaming a file into place while a reader holds it open fails on Windows; neither backend retries, and Windows is untested.
+- `matlab -batch` cannot record its own cancellation (ADR 0005), and neither can Python on `SIGKILL`.
+- The CI MATLAB job is skipped while the repository is private (setup-matlab is licence-free only in public repositories), so MATLAB is tested only locally until then.
+- Progress is reported from the right-hand side's evaluation times, so implicit methods can report a time slightly ahead of the last accepted step.
 - The hub doesn't exist yet. Its launcher scripts must be tested on clean macOS, Windows and Linux machines.
 - The domain and boundary-condition editor waits on the spec's definition of boundary conditions on masks.
 

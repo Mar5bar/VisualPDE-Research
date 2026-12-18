@@ -12,7 +12,7 @@ arguments
     path (1,1) string
 end
 
-spec = jsondecode(fileread(path));
+spec = jsondecode(fileread(path, "Encoding", "UTF-8"));
 
 supported = visualpdeResearch.specVersion();
 majorMinor = @(v) join(subsref(split(string(v), "."), substruct("()", {1:2})), ".");

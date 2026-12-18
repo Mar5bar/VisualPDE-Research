@@ -1,0 +1,152 @@
+function run(directory)
+%RUN Solve the problem in a run directory and write the results there.
+%   visualpdeResearch.run(directory) reads spec.json and run.json (optional), and writes
+%   status.json, progress.jsonl and, on success, result.h5, as
+%   docs/decisions/0005-run-directory.md describes. If the run fails, the error is recorded
+%   in status.json and then rethrown.
+%
+%   From a shell:
+%       matlab -batch "addpath('<repo>/matlab'); visualpdeResearch.run('<dir>')"
+
+arguments
+    directory (1,1) string
+end
+
+for stale = ["progress.jsonl" "result.h5"]
+    if isfile(fullfile(directory, stale))
+        delete(fullfile(directory, stale));
+    end
+end
+writeJson(fullfile(directory, "status.json"), struct("state", "running"));
+try
+    solveIn(directory);
+catch err
+    % Record the failure for whoever started the run, then let it propagate.
+    message = string(err.message);
+    if ~isempty(err.identifier)
+        message = err.identifier + ": " + message;
+    end
+    writeJson(fullfile(directory, "status.json"), struct("state", "failed", "error", message));
+    rethrow(err);
+end
+writeJson(fullfile(directory, "status.json"), struct("state", "done"));
+end
+
+function solveIn(directory)
+start = tic;
+spec = visualpdeResearch.loadSpec(fullfile(directory, "spec.json"));
+options = readOptions(fullfile(directory, "run.json"));
+spacing = [];
+if isfield(options, "spacing")
+    spacing = options.spacing;
+end
+ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), spacing);
+tEnd = ode.tEnd;
+if isfield(options, "tEnd")
+    tEnd = options.tEnd;
+end
+progressPath = fullfile(directory, "progress.jsonl");
+furthest = ode.t0;
+lastReport = -Inf;
+rhs = ode.rhs;
+ode.rhs = @watched;
+args = {};
+for name = ["method" "tEnd" "outputTimes" "rtol" "atol" "dt"]
+    if isfield(options, name)
+        args = [args {name, options.(name)}]; %#ok<AGROW>
+    end
+end
+sol = visualpdeResearch.solve(ode, args{:});
+report(sol.t(end), true);
+writeResult(fullfile(directory, "result.h5"), sol, spec.specVersion, toc(start));
+
+    function dydt = watched(t, y)
+        report(t, false);
+        dydt = rhs(t, y);
+    end
+
+    function report(t, force)
+        % Append the furthest time reached, at most every quarter of a second.
+        furthest = max(furthest, t);
+        elapsed = toc(start);
+        if ~force && elapsed - lastReport < 0.25
+            return
+        end
+        lastReport = elapsed;
+        fraction = NaN; % jsonencode writes NaN as null
+        if ~isempty(tEnd) && tEnd > ode.t0
+            fraction = min(1, (furthest - ode.t0) / (tEnd - ode.t0));
+        end
+        line = jsonencode(struct("t", furthest, "fraction", fraction, "wallTime", elapsed));
+        fid = fopen(progressPath, "a");
+        fprintf(fid, "%s\n", line);
+        fclose(fid);
+    end
+end
+
+function options = readOptions(path)
+options = struct();
+if ~isfile(path)
+    return
+end
+options = jsondecode(fileread(path, "Encoding", "UTF-8"));
+% null, or an empty list, means absent: jsondecode cannot tell them apart.
+for name = string(fieldnames(options))'
+    if isempty(options.(name))
+        options = rmfield(options, name);
+    end
+end
+allowed = ["backend" "spacing" "method" "tEnd" "outputTimes" "rtol" "atol" "dt"];
+unknown = setdiff(string(fieldnames(options)), allowed);
+if ~isempty(unknown)
+    error("visualpdeResearch:run", "Unknown run.json options %s; expected %s.", ...
+        strjoin(unknown, ", "), strjoin(allowed, ", "));
+end
+end
+
+function writeResult(path, sol, specVersion, wallTime)
+% Write beside the target and rename, so that readers never see a partial file. MATLAB is
+% column-major, so a field of size [nx ny nt] reads as [nt ny nx] in row-major readers.
+partial = path + ".part";
+if isfile(partial)
+    delete(partial);
+end
+writeDataset(partial, "/t", sol.t);
+axisNames = ["x" "y"];
+for d = 1:sol.grid.dimension
+    writeDataset(partial, "/" + axisNames(d), sol.grid.axes{d});
+end
+for name = string(fieldnames(sol.fields))'
+    field = sol.fields.(name);
+    % Give the sizes explicitly: MATLAB drops a trailing singleton time dimension.
+    h5create(partial, "/species/" + name, [size(field, 1:sol.grid.dimension) numel(sol.t)]);
+    h5write(partial, "/species/" + name, field);
+end
+h5writeatt(partial, "/", "specVersion", char(specVersion));
+h5writeatt(partial, "/", "backend", 'matlab');
+h5writeatt(partial, "/", "backendVersion", ...
+    char(visualpdeResearch.packageVersion() + " (MATLAB " + version + ")"));
+h5writeatt(partial, "/", "wallTime", wallTime);
+for name = string(fieldnames(sol.options))'
+    value = sol.options.(name);
+    if isstring(value)
+        value = char(value);
+    end
+    h5writeatt(partial, "/", name, value);
+end
+movefile(partial, path, "f");
+end
+
+function writeDataset(path, name, values)
+% A one-dimensional dataset, so that row-major readers see a vector too.
+h5create(path, name, numel(values));
+h5write(path, name, values(:));
+end
+
+function writeJson(path, content)
+partial = path + ".part";
+fid = fopen(partial, "w");
+fwrite(fid, jsonencode(content));
+fclose(fid);
+movefile(partial, path, "f");
+end

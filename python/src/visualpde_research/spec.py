@@ -55,7 +55,7 @@ def schema_path() -> Path:
 
 @cache
 def _validator() -> Validator:
-    schema = json.loads(schema_path().read_text())
+    schema = json.loads(schema_path().read_text(encoding="utf-8"))
     cls = validators.validator_for(schema)
     cls.check_schema(schema)
     return cls(schema)
@@ -122,6 +122,6 @@ def load_spec(path: str | os.PathLike[str]) -> dict[str, Any]:
     SpecError
         If the spec is invalid (see `validate_spec`).
     """
-    spec = json.loads(Path(path).read_text())
+    spec = json.loads(Path(path).read_text(encoding="utf-8"))
     validate_spec(spec)
     return spec

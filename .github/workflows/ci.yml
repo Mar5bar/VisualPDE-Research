@@ -16,8 +16,18 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run ruff check
       - run: uv run pyright
-      # Validates spec/examples and every fixture against the schema, and parses every
-      # portable fixture into a Problem.
+      # Validates every fixture, solves the portable ones, and checks the run directory.
+      # The Python–MATLAB comparison is skipped here, as this job has no MATLAB.
       - run: uv run pytest -q
 
-  # MATLAB CI (matlab-actions/run-tests) to be added once there is solver code to test.
+  matlab:
+    # setup-matlab is licence-free only in public repositories; until then this job is skipped.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: matlab-actions/setup-matlab@v2
+      - uses: matlab-actions/run-tests@v2
+        with:
+          source-folder: matlab
+          select-by-folder: matlab/tests

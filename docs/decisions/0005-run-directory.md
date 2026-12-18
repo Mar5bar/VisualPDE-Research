@@ -20,7 +20,7 @@ The backend writes everything else.
 | File | Written by | Contents |
 | --- | --- | --- |
 | `spec.json` | caller | The problem, as in `spec/`. |
-| `run.json` | caller | `{"backend", "spacing"?, "method"?, "tEnd"?, "outputTimes"?, "rtol"?, "atol"?, "dt"?}`. Omitted keys fall back to the spec's hints, then the backend's defaults (ADR 0001: overrides win). The methods `BDF`, `RK45` and `forwardEuler` mean the same in every backend; other names are backend-specific. |
+| `run.json` | caller | `{"backend", "spacing"?, "method"?, "tEnd"?, "outputTimes"?, "rtol"?, "atol"?, "dt"?}`. Omitted keys, and keys whose value is `null` or `[]`, fall back to the spec's hints, then the backend's defaults (ADR 0001: overrides win). The methods `BDF`, `RK45` and `forwardEuler` mean the same in every backend; other names are backend-specific. |
 | `status.json` | backend | `{"state": "running" \| "done" \| "failed", "error"?: string}`. Written first as `running`, last as `done` or `failed`. |
 | `progress.jsonl` | backend | One JSON object per line, appended: `{"t", "fraction", "wallTime", "message"?}`, where `fraction` is $(t - t_0)/(t_\mathrm{end} - t_0)$. At most a few lines per second. |
 | `result.h5` | backend | The solution (below). Written only on success. |
@@ -30,11 +30,13 @@ The backend writes everything else.
 
 - `/t` of shape `[nt]`, and `/x`, `/y`, `/z` (as many as the dimension) of shape `[nx]`, `[ny]`, `[nz]`;
 - `/species/<name>` of shape `[nt, (nz,) (ny,) nx]`, one dataset per species;
-- root attributes `specVersion`, `backend`, `backendVersion`, `method`, `spacing`, `rtol`, `atol`, `dt` (those that apply) and `wallTime`.
+- root attributes `specVersion`, `backend`, `backendVersion`, `method`, `spacing`, `rtol`, `atol`, `dt` (those that apply) and `wallTime`. Strings and numbers; `spacing` has one entry per dimension. Readers must accept a number stored as an array of one element, which is how MATLAB writes them.
 
 MATLAB is column-major, so it writes `/species/<name>` as an array of size `[nx, ny, nt]`, which row-major readers see as `[nt, ny, nx]`.
 
-A backend exits with status 0 exactly when `status.json` says `done`.
+A backend exits with status 0 exactly when `status.json` says `done`. A backend that is killed cannot always record it, so a caller that sees the process end while `status.json` still says `running` treats the run as cancelled.
+
+Backends write each file beside its target and rename it into place, so a reader never sees a partial file. Readers open, read and close: on Windows a file held open cannot be replaced.
 
 ## Rationale
 

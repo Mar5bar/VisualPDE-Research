@@ -5,7 +5,9 @@ from .expressions import parse_expression
 from .grid import Grid
 from .integration import Solution, solve
 from .problem import Problem
+from .run_directory import read_result, run
 from .spec import SPEC_VERSION, SpecError, load_spec, validate_spec
+from .version import __version__
 
 __all__ = [
     "SPEC_VERSION",
@@ -14,9 +16,12 @@ __all__ = [
     "SemiDiscrete",
     "Solution",
     "SpecError",
+    "__version__",
     "discretise",
     "load_spec",
     "parse_expression",
+    "read_result",
+    "run",
     "solve",
     "validate_spec",
 ]
