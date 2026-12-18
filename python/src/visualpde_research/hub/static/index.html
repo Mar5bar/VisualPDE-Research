@@ -259,7 +259,6 @@
             <p class="soft small" id="convergence-cost"></p>
             <p class="small" id="convergence-state"></p>
             <div id="convergence-results" hidden>
-              <div id="convergence-verdict"></div>
               <fieldset id="convergence-norm" class="choices">
                 <legend>Measure changes by</legend>
                 <label
@@ -271,6 +270,7 @@
                   square, $\lVert \cdot \rVert_2 / \sqrt{N}$</label
                 >
               </fieldset>
+              <div id="convergence-verdict"></div>
               <div class="convergence-figures">
                 <svg id="convergence-plot" role="img" aria-label="The changes against the grid spacing, on log–log axes"></svg>
                 <div class="table-scroll">
@@ -338,6 +338,13 @@
                   root mean square stays small, so compare both.
                 </p>
               </details>
+            </div>
+            <div id="differences" hidden>
+              <label class="check"
+                ><input type="checkbox" id="show-differences" /> Show where
+                each grid differs from the finest</label
+              >
+              <p class="soft small" id="differences-key"></p>
             </div>
             <div id="convergence-snapshots" class="snapshots"></div>
           </div>

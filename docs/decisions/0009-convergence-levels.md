@@ -12,7 +12,7 @@ A check covers a range of **levels** $k$, with spacing $h / 2^k$, where $h$ is t
 
 `convergence.json` records `{"levels": {"<k>": "<run>"}, "range": [lo, hi]}`; the first form, `{"runs": [...]}`, is read as levels 0, 1 and 2. When every level is done, the comparison is cached there, with the largest and root-mean-square differences (`compare_solutions` computes both in each backend), their observed orders and each species' largest magnitude. The run list marks each check run with `checkOf` and `level`, and the page lists them under the run they check.
 
-The page shows the changes against $h$ on log–log axes beside lines of slope 1 and 2; a table of spacings, nodes, changes and orders; a verdict per species; the definitions and the assumptions behind them; and every level's solution at the shown time on the run's colour scale. Its numbers and symbols are typeset with MathJax. `convergence.json` is written whole, through a temporary file, and a comparison is saved only if the check didn't change while it was computed.
+The page shows the changes against $h$ on log–log axes beside lines of slope 1 and 2; a table of spacings, nodes, changes and orders; a verdict per species; the definitions and the assumptions behind them; and every level's solution at the shown time on the run's colour scale, optionally with its pointwise difference from the finest level laid over it in red, on one scale for every level. Its numbers and symbols are typeset with MathJax. `convergence.json` is written whole, through a temporary file, and a comparison is saved only if the check didn't change while it was computed.
 
 ## Rationale
 

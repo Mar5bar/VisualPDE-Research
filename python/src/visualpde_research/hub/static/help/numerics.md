@@ -39,7 +39,7 @@ All of this holds only in the **asymptotic regime**, where the $C h^p$ term domi
 
 The panel gives this run's error only when the changes shrink and the finest is well above the tolerance. When successive orders agree it states the error; with a single order, or orders that disagree, it calls the estimate rough.
 
-Models that form patterns can amplify small differences over time. A spot that moves by a node makes the largest difference big while the root mean square stays small, so compare both measures. The snapshots under the plot show every grid's solution at the time on the slider, on the same colour scale, which makes such differences easy to see.
+Models that form patterns can amplify small differences over time. A spot that moves by a node makes the largest difference big while the root mean square stays small, so compare both measures. The snapshots under the plot show every grid's solution at the time on the slider, on the same colour scale, which makes such differences easy to see. **Show where each grid differs from the finest** greys each solution and lays red over it in proportion to $\lvert u_h - u_{\text{finest}} \rvert$, with the finest solution interpolated linearly onto that grid's nodes, on one scale for every grid. A ring marks each grid's largest difference, and the caption gives its size.
 
 If a run in the check fails or is cancelled (for example by closing the hub), the check stops, and **Restart the check** starts again just the runs that didn't finish. Deleting one of a check's runs leaves a gap that restarting fills; deleting the run that was checked deletes its check's runs too.
 

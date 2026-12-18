@@ -215,12 +215,25 @@ h3 {
   grid-template-columns: 16rem minmax(0, 1fr);
   gap: 3rem;
   width: 100%;
-  max-width: 1200px;
   margin: 0 auto;
   padding: 2rem 30px 3rem;
 }
+/* Forms and help keep a readable width; a run's results use the window. */
 .layout > section {
   max-width: 52rem;
+}
+.layout > #run {
+  max-width: none;
+}
+#run p {
+  max-width: 60rem;
+}
+/* The state, buttons and time slider stay by the plot rather than spanning the window. */
+.run-status {
+  max-width: 52rem;
+}
+.controls {
+  max-width: max(var(--plot-width), 26rem);
 }
 
 .runs-panel {
@@ -798,14 +811,22 @@ input.invalid {
 #convergence-verdict p {
   margin: 0.5rem 0;
 }
+/* The plot and table side by side when there is room. */
 .convergence-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem 2rem;
   margin-top: 0.75rem;
+}
+.convergence-figures .table-scroll {
+  flex: 1 1 28rem;
+  max-width: 100%;
 }
 #convergence-plot {
   display: block;
-  width: 100%;
-  max-width: 34rem;
-  margin-bottom: 0.75rem;
+  flex: 0 1 34rem;
+  min-width: min(22rem, 100%);
   font-size: 12px;
   color: var(--text-color); /* MathJax draws in currentColor */
   fill: var(--text-color);
@@ -855,9 +876,22 @@ tr.this-run td {
 /* The solution on each grid in the check, side by side */
 .snapshots {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
   gap: 0.75rem;
   margin-top: 1rem;
+}
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+}
+label.check input {
+  margin: 0;
+  accent-color: var(--slider-fill-color);
+}
+#differences-key:empty {
+  display: none;
 }
 .snapshots:empty {
   display: none;

@@ -188,3 +188,103 @@ export function drawConvergence(target, spacings, series, { yLabel, maths, numbe
     );
   });
 }
+
+// Values on one rectilinear grid, interpolated linearly onto another's nodes. Nodes beyond the
+// first grid take its value at the nearest edge.
+export function interpolate(fromAxes, values, toAxes) {
+  const cells = fromAxes.map((from, d) => toAxes[d].map((x) => bracket(from, x)));
+  const out = new Float32Array(toAxes.reduce((n, axis) => n * axis.length, 1));
+  if (toAxes.length === 1) {
+    cells[0].forEach(([i, w], k) => {
+      out[k] = (1 - w) * values[i] + w * values[i + 1];
+    });
+    return out;
+  }
+  const [nx, tx] = [fromAxes[0].length, toAxes[0].length];
+  const at = (i, j) => values[j * nx + i];
+  cells[1].forEach(([j, wy], l) => {
+    cells[0].forEach(([i, wx], k) => {
+      const below = (1 - wx) * at(i, j) + wx * at(i + 1, j);
+      const above = (1 - wx) * at(i, j + 1) + wx * at(i + 1, j + 1);
+      out[l * tx + k] = (1 - wy) * below + wy * above;
+    });
+  });
+  return out;
+}
+
+// The cell of an increasing axis that holds x, and how far across it x lies, from 0 to 1.
+function bracket(axis, x) {
+  let [lo, hi] = [0, axis.length - 1];
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (axis[mid] <= x) lo = mid;
+    else hi = mid;
+  }
+  return [lo, Math.min(1, Math.max(0, (x - axis[lo]) / (axis[lo + 1] - axis[lo])))];
+}
+
+const RED = [226, 32, 64];
+
+// The index of the largest finite value.
+function largestAt(values) {
+  let best = -1;
+  values.forEach((v, k) => {
+    if (Number.isFinite(v) && (best < 0 || v > values[best])) best = k;
+  });
+  return best;
+}
+
+// A 2D field in grey, with red laid over it in proportion to `difference / largest`, and a ring
+// around the largest difference.
+export function drawDifference(canvas, [x, y], values, lo, hi, difference, largest) {
+  const [nx, ny] = [x.length, y.length];
+  canvas.width = nx;
+  canvas.height = ny;
+  const context = canvas.getContext("2d");
+  const image = context.createImageData(nx, ny);
+  const span = hi !== lo ? hi - lo : 1;
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      const pixel = 4 * ((ny - 1 - j) * nx + i); // y increases upwards
+      if (!Number.isFinite(values[k])) continue; // transparent, as in drawField
+      const grey = 50 + 150 * Math.min(1, Math.max(0, (values[k] - lo) / span));
+      const e = difference[k];
+      const a = largest > 0 && Number.isFinite(e) ? Math.min(1, e / largest) : 0;
+      for (let c = 0; c < 3; c++) image.data[pixel + c] = (1 - a) * grey + a * RED[c];
+      image.data[pixel + 3] = 255;
+    }
+  }
+  context.putImageData(image, 0, 0);
+  const peak = largestAt(difference);
+  if (peak < 0 || !(difference[peak] > 0)) return;
+  const radius = Math.max(3, 0.06 * Math.max(nx, ny));
+  context.lineWidth = Math.max(1, radius / 3);
+  context.strokeStyle = "#fff";
+  context.beginPath();
+  context.arc((peak % nx) + 0.5, ny - Math.floor(peak / nx) - 0.5, radius, 0, 2 * Math.PI);
+  context.stroke();
+}
+
+// A 1D solution, with the difference as a red line beneath it, scaled so that `largest` reaches
+// the top, and a dot at its largest value.
+export function drawLineDifference(canvas, axes, values, lo, hi, difference, largest) {
+  drawLine(canvas, axes, values, lo, hi);
+  const [x] = axes;
+  const ratio = window.devicePixelRatio || 1;
+  const pad = 10 * ratio;
+  const context = canvas.getContext("2d");
+  const px = (v) => pad + ((v - x[0]) / (x.at(-1) - x[0])) * (canvas.width - 2 * pad);
+  const py = (e) => canvas.height - pad - (largest > 0 ? e / largest : 0) * (canvas.height - 2 * pad);
+  context.strokeStyle = `rgb(${RED})`;
+  context.fillStyle = `rgb(${RED})`;
+  context.lineWidth = 1.5 * ratio;
+  context.beginPath();
+  difference.forEach((e, i) => (i ? context.lineTo(px(x[i]), py(e)) : context.moveTo(px(x[i]), py(e))));
+  context.stroke();
+  const peak = largestAt(difference);
+  if (peak < 0 || !(difference[peak] > 0)) return;
+  context.beginPath();
+  context.arc(px(x[peak]), py(difference[peak]), 3 * ratio, 0, 2 * Math.PI);
+  context.fill();
+}

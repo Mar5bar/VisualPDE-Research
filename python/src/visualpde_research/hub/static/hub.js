@@ -1,6 +1,13 @@
 // The hub's page: settings, new runs, progress and the results viewer (docs/decisions/0006-hub.md).
 import { getColours } from "./colourmaps.js";
-import { drawConvergence, drawField, drawLine } from "./plots.js";
+import {
+  drawConvergence,
+  drawDifference,
+  drawField,
+  drawLine,
+  drawLineDifference,
+  interpolate,
+} from "./plots.js";
 import { marked } from "./marked/marked.esm.js";
 import { CHANNEL, MAX_AGE, WAITING } from "./handoff.js";
 
@@ -870,6 +877,8 @@ let convergenceRequest = 0; // only the latest request may update the page
 let check = null; // the run's check, as /convergence describes it
 const snapshotOutlines = new Map(); // each check run's result outline, by run name
 const snapshotFrames = new Map(); // and its frames, by run, species and index
+let snapshotRequest = 0; // only the latest drawing may finish
+let snapshotsShown = null; // what the snapshots last showed, so that polling redraws nothing
 
 function resetConvergence() {
   clearTimeout(convergenceTimer);
@@ -882,6 +891,8 @@ function resetConvergence() {
   $("convergence-state").textContent = "";
   $("convergence-cost").textContent = "";
   $("convergence-snapshots").replaceChildren();
+  $("differences").hidden = true;
+  snapshotsShown = null;
 }
 
 const active = (run) => ["starting", "running"].includes(run.state);
@@ -1132,7 +1143,7 @@ function verdict(name, d, p, scale, levels, norm) {
 async function drawSnapshots() {
   const container = $("convergence-snapshots");
   if (!check?.levels.length || !viewer.shownRange) return container.replaceChildren();
-  const request = convergenceRequest;
+  const panel = convergenceRequest; // the panel these snapshots are for
   const species = $("species").value;
   const t = viewer.outline.t[Number($("time").value)];
   const figures = check.levels.map((level) => {
@@ -1145,10 +1156,10 @@ async function drawSnapshots() {
       figure.append(link, document.createElement("figcaption"));
     }
     figure.classList.toggle("this-run", level.level === 0);
-    const caption =
-      levelMaths(level) +
-      (level.level === 0 ? " (this run)" : level.run.state === "done" ? "" : `: ${describeState(level.run)}`);
-    setProse(figure.querySelector("figcaption"), caption);
+    // A finished level's caption is written once it is drawn, as it may give its difference.
+    const caption = figure.querySelector("figcaption");
+    if (level.run.state !== "done") setCaption(caption, `${levelMaths(level)}: ${describeState(level.run)}`);
+    else if (!caption.dataset.text) setCaption(caption, baseCaption(level));
     // A link to each other run that exists; this run's own is plain.
     const link = figure.querySelector("a");
     const name = level.level === 0 ? null : level.run.name;
@@ -1167,9 +1178,10 @@ async function drawSnapshots() {
     return figure;
   });
   container.replaceChildren(...figures);
-  await Promise.all(
-    check.levels.map(async (level, i) => {
-      if (level.run.state !== "done") return;
+  const request = ++snapshotRequest;
+  const frames = await Promise.all(
+    check.levels.map(async (level) => {
+      if (level.run.state !== "done") return null;
       const run = level.run.name;
       if (!snapshotOutlines.has(run)) {
         snapshotOutlines.set(run, await getJson(`runs/${encodeURIComponent(run)}/result`));
@@ -1189,17 +1201,79 @@ async function drawSnapshots() {
         // Fine grids' frames are large, so keep only the most recent.
         if (snapshotFrames.size > 40) snapshotFrames.delete(snapshotFrames.keys().next().value);
       }
-      const canvas = figures[i].querySelector("canvas");
-      const [lo, hi] = viewer.shownRange;
-      // Polling redraws the panel every second, so a snapshot is drawn only when it changes.
-      const drawn = `${key}/${lo}/${hi}`;
-      if (request !== convergenceRequest || canvas.dataset.drawn === drawn) return;
-      canvas.dataset.drawn = drawn;
-      const values = snapshotFrames.get(key);
-      if (outline.axes.length === 1) drawLine(canvas, outline.axes, values, lo, hi);
-      else drawField(canvas, outline.axes, values, lo, hi, viewer.colours);
+      return { axes: outline.axes, values: snapshotFrames.get(key), key };
     }),
   );
+  if (request !== snapshotRequest || panel !== convergenceRequest) return;
+  // Each grid's difference from the finest, at its own nodes, once the finest has finished.
+  const finest = frames.at(-1);
+  const comparable = finest !== null && frames.some((frame) => frame && frame !== finest);
+  $("differences").hidden = !comparable;
+  const showing = comparable && $("show-differences").checked;
+  const [lo, hi] = viewer.shownRange;
+  const shown = [...frames.map((frame) => frame?.key), showing, lo, hi].join("|");
+  if (shown === snapshotsShown) return;
+  const differences = frames.map((frame) => {
+    if (!showing || !frame || frame === finest) return null;
+    const reference = interpolate(finest.axes, finest.values, frame.axes);
+    return frame.values.map((v, k) => Math.abs(v - reference[k]));
+  });
+  const largest = Math.max(0, ...differences.flatMap((d) => (d ? [largestValue(d)] : [])));
+  const finestName = levelName(check.levels.at(-1).level);
+  setProse(
+    $("differences-key"),
+    showing
+      ? `Red shows $\\lvert ${species}_{\\text{grid}} - ${species}_{${finestName}} \\rvert$ at each grid's ` +
+          "nodes, with the finest solution interpolated linearly onto them, on one scale for " +
+          `every grid, up to the largest difference, $${texNumber(largest, 2)}$. A ring marks ` +
+          "each grid's largest."
+      : "",
+  );
+  snapshotsShown = shown;
+  frames.forEach((frame, i) => {
+    if (!frame) return;
+    const level = check.levels[i];
+    const difference = differences[i];
+    let caption = baseCaption(level);
+    if (showing && frame === finest) caption += ": the reference";
+    if (difference) {
+      const most = largestValue(difference);
+      caption +=
+        `: $\\max\\lvert ${species}_{${levelName(level.level)}} - ${species}_{${finestName}} ` +
+        `\\rvert = ${Number.isFinite(most) ? texNumber(most, 2) : "\\infty"}$`;
+    }
+    setCaption(figures[i].querySelector("figcaption"), caption);
+    const canvas = figures[i].querySelector("canvas");
+    // Polling redraws the panel every second, so a snapshot is drawn only when it changes.
+    const drawn = `${frame.key}/${lo}/${hi}/${difference ? largest : "plain"}`;
+    if (canvas.dataset.drawn === drawn) return;
+    canvas.dataset.drawn = drawn;
+    if (difference && frame.axes.length === 1) {
+      drawLineDifference(canvas, frame.axes, frame.values, lo, hi, difference, largest);
+    } else if (difference) {
+      drawDifference(canvas, frame.axes, frame.values, lo, hi, difference, largest);
+    } else if (frame.axes.length === 1) {
+      drawLine(canvas, frame.axes, frame.values, lo, hi);
+    } else {
+      drawField(canvas, frame.axes, frame.values, lo, hi, viewer.colours);
+    }
+  });
+}
+
+// The largest finite value, without spreading a large array into Math.max.
+function largestValue(values) {
+  let most = 0;
+  for (const v of values) if (Number.isFinite(v) && v > most) most = v;
+  return most;
+}
+
+const baseCaption = (level) => levelMaths(level) + (level.level === 0 ? " (this run)" : "");
+
+// Typesets a caption only when its text changes, as polling rewrites them every second.
+function setCaption(element, text) {
+  if (element.dataset.text === text) return;
+  element.dataset.text = text;
+  setProse(element, text);
 }
 
 // The numerical choices a result records, in words, with $...$ around the numbers.
@@ -1445,6 +1519,7 @@ $("check-convergence").addEventListener("click", () => {
 });
 for (const id of ["coarser", "finer"]) $(id).addEventListener("change", estimateCost);
 $("convergence-norm").addEventListener("change", () => check?.comparison && renderComparison());
+$("show-differences").addEventListener("change", drawSnapshots);
 $("species").addEventListener("change", async () => {
   drawColourbar();
   await draw();
