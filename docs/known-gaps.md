@@ -23,8 +23,8 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Solvers (both backends)
 
-- `discretise` refuses 3D and masked domains, algebraic species, a species that is periodic at only one end of an axis, and species that disagree on whether an axis is periodic (the duplicate node of a periodic species would then see non-periodic data). That leaves 79 of the 126 portable fixtures running (see the skips in `test_portable_fixtures_take_finite_steps_at_the_web_step`).
-- The grid is vertex-centred and the web's is cell-centred, so the two sample different points. Like-for-like comparison with the browser (`provenance.web`) needs the web's own grid and explicit schemes.
+- `discretise` refuses 3D and masked domains, algebraic species, a species that is periodic at only one end of an axis, and species that disagree on whether an axis is periodic (the duplicate node of a periodic species would then see non-periodic data). That leaves 79 of the 126 portable fixtures running (see the skips in `test_portable_fixtures_take_finite_steps_as_in_the_browser`).
+- The web grid and schemes (ADR 0007) haven't been compared with output from the browser itself, which would need a way to export the browser's fields. Differences remain in single-precision arithmetic, and in how the browser discretises variable and cross-diffusion coefficients. The number of cells, $\lfloor L/h \rfloor$, is taken from the evaluated bounds, which can round to one more cell than the browser's `floor(domainWidth / h)` when $L/h$ is within rounding of a whole number (as can the converter's `webPoints`). In 1D the browser's `L_min` is the smaller of `L_x` and the canvas height, but the backends' is `L_x`.
 - `^` with a negative base and a non-integer exponent, and `sqrt` or `log` of a negative number, give NaN in both backends. The web's `safepow` instead extends the power by parity. `^` chains also associate differently: right to left in Python, left to right in MATLAB.
 - Boundary values can't use derivatives (`u_x`), and a Dirichlet value that depends on another species' Dirichlet value sees it before it is set.
 - No convergence tests yet beyond the unit tests (ADR 0001's `convergence_test`).
@@ -52,7 +52,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - The hub's equations show the system only, not the initial and boundary conditions. Its checks use the Python backend, so an expression MATLAB can't handle is only found when MATLAB runs. Errors found by evaluating an expression (rather than parsing it) are shown for the spec as a whole, not beside their field.
 - The hub typesets names with SymPy, which reads suffixes as modifiers: `u__2` appears as $u^2$ and `xhat` as $\hat{x}$. Products written number-last show that way (`u 0.5`).
 - Cancelling a run on Windows uses `taskkill /T`; Windows is untested.
-- The hub chooses free ports from 8737; the website's handoff (phase 6) must try the same range.
+- The hub chooses free ports from 8737, but the website tries only the port it last learnt from `?hubPort=` (default 8737). A hub on another port needs its settings link opened once.
 - The domain and boundary-condition editor waits on the spec's definition of boundary conditions on masks.
 - The hub's editor keeps a problem's structure fixed. Adding, removing and renaming species and parameters, and changing the domain or its dimension, is planned for later.
 

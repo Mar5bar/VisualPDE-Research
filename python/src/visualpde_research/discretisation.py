@@ -1,6 +1,6 @@
 """Method-of-lines semi-discretisation of a problem by finite differences.
 
-Each species is a field on a vertex-centred grid (see `grid`). Its unknowns are the nodes
+Each species is a field on a grid of nodes (see `grid`). Its unknowns are the nodes
 it doesn't determine from boundary data: Dirichlet nodes take their boundary values, and on a
 periodic axis the last node copies the first. The right-hand side rebuilds the full fields,
 applies the operators in `operators`, and returns the time derivatives of the unknowns.
@@ -58,6 +58,8 @@ class SemiDiscrete:
         The problem that was discretised.
     grid : Grid
         The grid.
+    grid_type : str
+        ``"vertex"`` or ``"web"`` (see `discretise`).
     constants : dict
         The values of the parameters and the domain lengths (``L_x``, ``L``, ...).
     t0 : float
@@ -76,6 +78,7 @@ class SemiDiscrete:
 
     problem: Problem
     grid: Grid
+    grid_type: str
     constants: dict[str, float]
     t0: float
     t_end: float | None
@@ -85,7 +88,9 @@ class SemiDiscrete:
     jac_sparsity: scipy.sparse.csr_array
 
 
-def discretise(problem: Problem, spacing: float | None = None) -> SemiDiscrete:
+def discretise(
+    problem: Problem, spacing: float | None = None, grid_type: str = "vertex"
+) -> SemiDiscrete:
     """Semi-discretise a problem in space by second-order finite differences.
 
     Parameters
@@ -94,8 +99,12 @@ def discretise(problem: Problem, spacing: float | None = None) -> SemiDiscrete:
         The problem.
     spacing : float, optional
         The target grid spacing. Defaults to the spec's ``discretisation.spacing``, or a
-        hundredth of the shortest side. Each side is divided into a whole number of steps, so
-        the actual spacing (``grid.spacing``) may differ slightly.
+        hundredth of the shortest side.
+    grid_type : {"vertex", "web"}, default "vertex"
+        ``"vertex"`` divides each side into a whole number of steps, so the actual spacing
+        (``grid.spacing``) may differ slightly. ``"web"`` copies the browser's grid, which
+        keeps the spacing and shortens the sides instead, and so the side lengths ``L_x``
+        etc. (docs/decisions/0007).
 
     Returns
     -------
@@ -108,7 +117,8 @@ def discretise(problem: Problem, spacing: float | None = None) -> SemiDiscrete:
         For 3D or masked domains, algebraic species, a species that is periodic at only one
         end of an axis, or species that disagree on whether an axis is periodic.
     ValueError
-        If an expression uses a name that isn't defined, or the domain is invalid.
+        If an expression uses a name that isn't defined, the domain is invalid, or
+        ``grid_type`` is unknown.
     """
     spec = problem.spec
     _check_supported(problem)
@@ -118,7 +128,23 @@ def discretise(problem: Problem, spacing: float | None = None) -> SemiDiscrete:
         spacing = spec.get("discretisation", {}).get("spacing")
     if spacing is None:
         spacing = min(hi - lo for lo, hi in bounds) / 100
-    grid = Grid.from_bounds(bounds, spacing)
+    if grid_type == "vertex":
+        grid = Grid.from_bounds(bounds, spacing)
+    elif grid_type == "web":
+        periodic = [
+            problem.species[0].boundary_conditions[SIDES[d][0]]["type"] == "periodic"
+            for d in range(len(bounds))
+        ]
+        grid = Grid.from_web(bounds, spacing, periodic)
+        cells = [len(a) - p for a, p in zip(grid.axes, periodic, strict=True)]
+        constants = _with_parameters(problem, parse, _lengths([n * spacing for n in cells]))
+        # The browser evaluates the bounds with the shortened sides, which moves a lower bound
+        # such as -L_x/2.
+        lows = [_evaluate(parse(str(lo)), constants, "bound") for lo, _ in spec["domain"]["bounds"]]
+        shifted = [(a, a + hi - lo) for a, (lo, hi) in zip(lows, bounds, strict=True)]
+        grid = Grid.from_web(shifted, spacing, periodic)
+    else:
+        raise ValueError(f'The grid type must be "vertex" or "web", not {grid_type!r}')
     dims = range(grid.dimension)
     coords = grid.coordinates()
     # NumPy scalars, so that a negative number to a fractional power is NaN, not complex.
@@ -221,6 +247,7 @@ def discretise(problem: Problem, spacing: float | None = None) -> SemiDiscrete:
     return SemiDiscrete(
         problem=problem,
         grid=grid,
+        grid_type=grid_type,
         constants=constants,
         t0=t0,
         t_end=t_end,

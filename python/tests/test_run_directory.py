@@ -69,10 +69,13 @@ def test_a_new_run_removes_the_previous_results(tmp_path):
 
 
 def test_run_options_override_the_spec(tmp_path):
-    options = {"spacing": 0.1, "method": "forwardEuler", "dt": 1e-4, "tEnd": 0.02}
+    options = {"spacing": 0.1, "method": "rungeKutta4", "dt": 1e-4, "tEnd": 0.02}
+    options |= {"gridType": "web"}
     run(make_run(tmp_path, heat(), options))
     sol, _ = read_result(tmp_path / "result.h5")
     assert sol.t[-1] == pytest.approx(0.02) and sol.options["dt"] == 1e-4
+    assert sol.options["method"] == "rungeKutta4" and sol.options["gridType"] == "web"
+    assert sol.grid.axes[0][0] == pytest.approx(0.05)
 
 
 def test_failed_run_records_the_error(tmp_path):
@@ -128,10 +131,12 @@ def test_python_and_matlab_agree(tmp_path):
     for path in FIXTURES:
         spec = load(path)
         if supported(spec):
-            dt = spec["provenance"]["web"]["dt"]
+            web = spec["provenance"]["web"]
+            dt = web["dt"]
             # Two output times keep the files small: some fixtures have large grids.
             options = {
-                "method": "forwardEuler",
+                "gridType": "web",
+                "method": web["timesteppingScheme"],
                 "dt": dt,
                 "tEnd": 5 * dt,
                 "outputTimes": [0, 5 * dt],

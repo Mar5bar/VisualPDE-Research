@@ -59,6 +59,74 @@ classdef SolveTest < matlab.unittest.TestCase
             tc.verifyEqual(euler.options.dt, 1e-5);
         end
 
+        function webSchemesConvergeAtTheirOrder(tc)
+            % The steps don't divide the output intervals, so steps are shortened, which AB2
+            % must allow for.
+            exact = (cos(0.5) + sin(0.5) + exp(-0.5)) / 2;
+            schemes = ["forwardEuler" "adamsBashforth2" "midpoint" "rungeKutta4"];
+            expected = [1 2 2 4];
+            for k = 1:numel(schemes)
+                errors = arrayfun(@(dt) max(abs(forcedDecay(dt, schemes(k), linspace(0, 0.5, 8)) - exact)), ...
+                    [0.03 0.015 0.0075]);
+                tc.verifyEqual(log2(errors(end - 1) / errors(end)), expected(k), "AbsTol", 0.15, schemes(k));
+            end
+        end
+
+        function adamsBashforthTakesItsFirstMissingSlopeBeforeTheStart(tc)
+            % As in the browser: u1 = u0 + h (3/2 f(0, u0) - 1/2 f(-h, u0)), with f(t, u) = -u + cos t.
+            h = 0.1;
+            expected = 1 + h * (1.5 * (-1 + 1) - 0.5 * (-1 + cos(-h)));
+            tc.verifyEqual(forcedDecay(h, "adamsBashforth2", [0 h]), repmat(expected, 5, 1), "RelTol", 1e-14);
+        end
+
+        function webGridEvaluatesTheBoundsWithItsShortenedSides(tc)
+            neumann = struct("type", "neumann", "value", "0");
+            spec = spec1d("0", "1", "0", neumann, neumann);
+            spec.domain.bounds = {{'-L_x/2', '-L_x/2 + 1'}};
+            ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.3, gridType="web");
+            % L_x is 0.9 there, so the domain starts at -0.45, as in the browser.
+            tc.verifyEqual(ode.grid.axes{1}, [-0.3; 0; 0.3], "AbsTol", 1e-12);
+        end
+
+        function webGridPutsNodesAtCellCentresAndShortensTheSides(tc)
+            neumann = struct("type", "neumann", "value", "0");
+            spec = spec1d("0", "1", "0", neumann, neumann);
+            ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.3, gridType="web");
+            tc.verifyEqual(ode.grid.axes{1}, [0.15; 0.45; 0.75], "AbsTol", 1e-12);
+            tc.verifyEqual(ode.constants.L_x, 0.9, "AbsTol", 1e-12);
+            periodic = struct("type", "periodic");
+            spec.species.boundaryConditions = struct("left", periodic, "right", periodic);
+            ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.3, gridType="web");
+            tc.verifyEqual(ode.grid.axes{1}, [0.15; 0.45; 0.75; 1.05], "AbsTol", 1e-12);
+        end
+
+        function webGridConvergesAtSecondOrder(tc)
+            periodic = struct("type", "periodic");
+            spec = spec1d("0", "1", "cos(2*pi*x)", periodic, periodic);
+            spec.time.end = 0.01;
+            errors = zeros(1, 3);
+            spacings = [0.05 0.025 0.0125];
+            for k = 1:3
+                ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), spacings(k), gridType="web");
+                sol = visualpdeResearch.solve(ode, rtol=1e-11, atol=1e-13);
+                exact = exp(-4*pi^2 * sol.t(end)) * cos(2*pi * ode.grid.axes{1});
+                errors(k) = max(abs(sol.fields.u(:, end) - exact));
+            end
+            tc.verifyEqual(log2(errors(end - 1) / errors(end)), 2, "AbsTol", 0.1);
+        end
+
+        function anUnstableTimeStepIsReported(tc)
+            ode = tc.heat(0.05);
+            tc.verifyError(@() visualpdeResearch.solve(ode, method="forwardEuler", dt=0.01, tEnd=10), ...
+                "visualpdeResearch:solve");
+        end
+
+        function unknownGridTypesAreRefused(tc)
+            prob = visualpdeResearch.problem(tc.example("heat-1d"));
+            tc.verifyError(@() visualpdeResearch.discretise(prob, [], gridType="mystery"), ...
+                "MATLAB:validators:mustBeMember");
+        end
+
         function jacobianSparsityCoversTheJacobian(tc)
             spec = tc.example("gray-scott-2d");
             spec.domain.bounds = [0 1; 0 1.2];
@@ -187,8 +255,8 @@ classdef SolveTest < matlab.unittest.TestCase
                 "visualpdeResearch:expression");
         end
 
-        function portableFixturesTakeFiniteStepsAtTheWebStep(tc)
-            % ADR 0004: each portable fixture takes a few forward-Euler steps at the web's step.
+        function portableFixturesTakeFiniteStepsAsInTheBrowser(tc)
+            % ADR 0004: each portable fixture takes a few steps on the web's grid, scheme and step.
             files = dir(fullfile(tc.Root, "fixtures", "presets", "*.json"));
             tc.assumeNotEmpty(files, "Run scripts/sync_fixtures.sh first.");
             ran = 0;
@@ -198,17 +266,17 @@ classdef SolveTest < matlab.unittest.TestCase
                     continue
                 end
                 try
-                    ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec));
+                    ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), [], gridType="web");
                 catch err
                     if err.identifier == "visualpdeResearch:notImplemented"
                         continue
                     end
                     rethrow(err);
                 end
-                dt = spec.provenance.web.dt;
-                stop = ode.t0 + 3 * dt;
-                sol = visualpdeResearch.solve(ode, method="forwardEuler", dt=dt, tEnd=stop, ...
-                    outputTimes=[ode.t0 stop]);
+                web = spec.provenance.web;
+                stop = ode.t0 + 3 * web.dt;
+                sol = visualpdeResearch.solve(ode, method=web.timesteppingScheme, dt=web.dt, ...
+                    tEnd=stop, outputTimes=[ode.t0 stop]);
                 values = struct2cell(sol.fields);
                 tc.verifyTrue(all(cellfun(@(f) all(isfinite(f), "all"), values)), files(k).name);
                 ran = ran + 1;
@@ -234,6 +302,15 @@ species = struct("name", 'u', "kind", 'dynamic', "timescale", '1', "reaction", r
 spec = struct("specVersion", visualpdeResearch.specVersion(), ...
     "domain", struct("dimension", 1, "shape", "box", "bounds", [0 1]), ...
     "species", species, "diffusion", {{diffusion}}, "time", struct("start", 0, "end", 0.5));
+end
+
+function u = forcedDecay(dt, method, outputTimes)
+% Solve u' = -u + cos(t), u(0) = 1, which stays uniform in space, to the last time.
+neumann = struct("type", "neumann", "value", "0");
+spec = spec1d("-u + cos(t)", "1", "1", neumann, neumann);
+ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.25);
+sol = visualpdeResearch.solve(ode, method=method, dt=dt, outputTimes=outputTimes);
+u = sol.fields.u(:, end);
 end
 
 function e = maxError(spec, name, spacing, exact)

@@ -40,7 +40,11 @@ spacing = [];
 if isfield(options, "spacing")
     spacing = options.spacing;
 end
-ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), spacing);
+gridType = "vertex";
+if isfield(options, "gridType")
+    gridType = options.gridType;
+end
+ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), spacing, gridType=gridType);
 tEnd = ode.tEnd;
 if isfield(options, "tEnd")
     tEnd = options.tEnd;
@@ -96,7 +100,7 @@ for name = string(fieldnames(options))'
         options = rmfield(options, name);
     end
 end
-allowed = ["backend" "spacing" "method" "tEnd" "outputTimes" "rtol" "atol" "dt"];
+allowed = ["backend" "spacing" "gridType" "method" "tEnd" "outputTimes" "rtol" "atol" "dt"];
 unknown = setdiff(string(fieldnames(options)), allowed);
 if ~isempty(unknown)
     error("visualpdeResearch:run", "Unknown run.json options %s; expected %s.", ...

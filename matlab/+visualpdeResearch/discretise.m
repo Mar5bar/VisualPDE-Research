@@ -1,4 +1,4 @@
-function ode = discretise(prob, spacing)
+function ode = discretise(prob, spacing, options)
 %DISCRETISE Semi-discretise a problem in space by second-order finite differences.
 %   ode = visualpdeResearch.discretise(prob) builds the method-of-lines system
 %   dy/dt = ode.rhs(t, y) on a vertex-centred grid. Each species' unknowns are the nodes it
@@ -9,12 +9,18 @@ function ode = discretise(prob, spacing)
 %   ode = visualpdeResearch.discretise(prob, spacing) sets the target grid spacing. It
 %   defaults to the spec's discretisation.spacing, or a hundredth of the shortest side.
 %
-%   ode has fields grid, constants, t0, tEnd ([] if open-ended), y0, rhs, fields and
+%   ode = visualpdeResearch.discretise(prob, spacing, gridType="web") copies the browser's
+%   grid instead (gridFromWeb), which keeps the spacing and shortens the sides, and so the
+%   side lengths L_x etc. (docs/decisions/0007). The default, "vertex", divides each side
+%   into a whole number of steps, so the actual spacing may differ slightly.
+%
+%   ode has fields grid, gridType, constants, t0, tEnd ([] if open-ended), y0, rhs, fields and
 %   jacSparsity. ode.fields(t, y) returns each species' full field as a struct.
 
 arguments
     prob (1,1) struct
     spacing double {mustBeScalarOrEmpty} = []
+    options.gridType (1,1) string {mustBeMember(options.gridType, ["vertex" "web"])} = "vertex"
 end
 
 spec = prob.spec;
@@ -29,9 +35,25 @@ if isempty(spacing)
         spacing = min(diff(bounds, 1, 2)) / 100;
     end
 end
-grid = visualpdeResearch.gridFromBounds(bounds, spacing);
-dims = 1:grid.dimension;
 axisNames = ["x" "y"];
+if options.gridType == "vertex"
+    grid = visualpdeResearch.gridFromBounds(bounds, spacing);
+else
+    sides = ["left" "bottom"];
+    bc = spec.species(1).boundaryConditions;
+    periodic = arrayfun(@(d) string(bc.(sides(d)).type) == "periodic", 1:size(bounds, 1));
+    grid = visualpdeResearch.gridFromWeb(bounds, spacing, periodic);
+    cells = cellfun(@numel, grid.axes) - periodic;
+    constants = withParameters(spec, lengthConstants(cells * spacing, axisNames), subs);
+    % The browser evaluates the bounds with the shortened sides, which moves a lower bound
+    % such as -L_x/2.
+    texts = boundTexts(spec.domain.bounds);
+    for d = 1:size(bounds, 1)
+        bounds(d, :) = constantValue(texts(d, 1), constants, subs) + [0 diff(bounds(d, :))];
+    end
+    grid = visualpdeResearch.gridFromWeb(bounds, spacing, periodic);
+end
+dims = 1:grid.dimension;
 
 base = struct();
 for c = string(fieldnames(constants))'
@@ -184,6 +206,7 @@ end
 ode = struct( ...
     "problem", prob, ...
     "grid", grid, ...
+    "gridType", options.gridType, ...
     "constants", constants, ...
     "t0", t0, ...
     "tEnd", tEnd, ...

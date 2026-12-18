@@ -1,7 +1,9 @@
-"""Vertex-centred grids on box domains.
+"""Grids of nodes on box domains.
 
-Nodes include both ends of every side, so Dirichlet data sit exactly on boundary nodes. A
-periodic species treats the last node along that axis as a copy of the first.
+The vertex-centred grid has nodes at both ends of every side, so Dirichlet data sit exactly on
+boundary nodes. The web grid copies the browser's (docs/decisions/0007). On either, boundary
+conditions act on the outermost nodes, and a periodic species treats the last node along that
+axis as a copy of the first.
 
 Fields are arrays of shape ``grid.shape``, which lists the axes in reverse (``[ny, nx]`` in
 2D), matching the layout of results files (docs/decisions/0005-run-directory.md).
@@ -19,12 +21,12 @@ AXIS_NAMES = ("x", "y", "z")
 
 @dataclass(frozen=True)
 class Grid:
-    """Node coordinates of a vertex-centred grid.
+    """Node coordinates of a grid.
 
     Parameters
     ----------
     axes : tuple of numpy.ndarray
-        Node coordinates along x, then y, each including both ends.
+        Node coordinates along x, then y, equally spaced along each.
     """
 
     axes: tuple[np.ndarray, ...]
@@ -59,13 +61,50 @@ class Grid:
             axes.append(np.linspace(lo, hi, steps + 1))
         return cls(tuple(axes))
 
+    @classmethod
+    def from_web(
+        cls, bounds: list[tuple[float, float]], spacing: float, periodic: list[bool]
+    ) -> Grid:
+        """Build the browser's grid: nodes at the centres of ``floor(L / spacing)`` cells.
+
+        Parameters
+        ----------
+        bounds : list of (float, float)
+            ``(min, max)`` along x, then y.
+        spacing : float
+            The spacing, used exactly.
+        periodic : list of bool
+            Whether each axis is periodic, which adds the duplicate node one period on.
+
+        Returns
+        -------
+        Grid
+            The grid. Its sides, ``spacing`` times the number of cells, can be a little
+            shorter than ``bounds``.
+
+        Raises
+        ------
+        ValueError
+            If ``spacing`` isn't positive, or leaves a side fewer than three cells.
+        """
+        if spacing <= 0:
+            raise ValueError(f"The grid spacing must be positive, not {spacing}")
+        axes = []
+        for (lo, hi), p in zip(bounds, periodic, strict=True):
+            cells = math.floor((hi - lo) / spacing)
+            if cells < 3:
+                raise ValueError(f"A spacing of {spacing} leaves [{lo}, {hi}] {cells} cell(s)")
+            axes.append(lo + (np.arange(cells + p) + 0.5) * spacing)
+        return cls(tuple(axes))
+
     @property
     def dimension(self) -> int:
         return len(self.axes)
 
     @property
     def spacing(self) -> tuple[float, ...]:
-        return tuple(float(a[1] - a[0]) for a in self.axes)
+        # Over the whole axis, which rounds less than one step.
+        return tuple(float((a[-1] - a[0]) / (len(a) - 1)) for a in self.axes)
 
     @property
     def shape(self) -> tuple[int, ...]:

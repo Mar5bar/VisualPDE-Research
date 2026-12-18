@@ -13,6 +13,8 @@ from .grid import Grid
 
 # solve_ivp's implicit methods, which take a Jacobian sparsity pattern.
 _IMPLICIT = {"BDF", "Radau"}
+# The browser's schemes, which take a fixed step dt (docs/decisions/0007).
+FIXED_STEP = ("forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4")
 
 
 @dataclass(frozen=True)
@@ -28,8 +30,8 @@ class Solution:
     fields : dict
         Each species' field by name, of shape ``(len(t), *grid.shape)``.
     options : dict
-        The numerical choices that were used: ``method``, ``spacing`` and ``rtol``/``atol``
-        or ``dt``.
+        The numerical choices that were used: ``method``, ``gridType``, ``spacing`` and
+        ``rtol``/``atol`` or ``dt``.
     """
 
     t: np.ndarray
@@ -56,9 +58,10 @@ def solve(
     ode : SemiDiscrete
         The output of `discretise`.
     method : str, optional
-        ``"BDF"`` (the default), ``"RK45"`` or ``"forwardEuler"`` (as on the web), which mean
-        the same in every backend (docs/decisions/0005-run-directory.md), or any other
-        method of `scipy.integrate.solve_ivp`.
+        ``"BDF"`` (the default), ``"RK45"``, or one of the browser's fixed-step schemes
+        ``"forwardEuler"``, ``"adamsBashforth2"``, ``"midpoint"`` and ``"rungeKutta4"``,
+        which mean the same in every backend (docs/decisions/0005-run-directory.md and
+        0007), or any other method of `scipy.integrate.solve_ivp`.
     t_end : float, optional
         The end time. Required if the spec's ``time.end`` is null.
     output_times : array_like, optional
@@ -68,8 +71,9 @@ def solve(
     rtol, atol : float, optional
         Tolerances for adaptive methods. Default 1e-6 and 1e-9.
     dt : float, optional
-        The time step for forward Euler. Defaults to the spec's ``solver.dt``, then the
-        step the web used (``provenance.web.dt``).
+        The time step for the fixed-step schemes. Defaults to the spec's ``solver.dt``, then
+        the step the web used (``provenance.web.dt``). A step is shortened to land on each
+        output time.
 
     Returns
     -------
@@ -79,10 +83,10 @@ def solve(
     Raises
     ------
     ValueError
-        If there is no end time, the output times are invalid, or forward Euler has no time
-        step.
+        If there is no end time, the output times are invalid, or a fixed-step scheme has no
+        time step.
     RuntimeError
-        If the integrator fails.
+        If the integrator fails, or a fixed-step scheme's solution stops being finite.
     """
     spec = ode.problem.spec
     hints = spec.get("solver", {})
@@ -101,13 +105,17 @@ def solve(
             f"Output times must increase within [{ode.t0}, {t_end}], not {times.tolist()}"
         )
 
-    options: dict[str, Any] = {"method": chosen, "spacing": ode.grid.spacing}
-    if chosen == "forwardEuler":
+    options: dict[str, Any] = {
+        "method": chosen,
+        "gridType": ode.grid_type,
+        "spacing": ode.grid.spacing,
+    }
+    if chosen in FIXED_STEP:
         dt = _first(dt, hints.get("dt"), spec.get("provenance", {}).get("web", {}).get("dt"))
         if dt is None:
-            raise ValueError("forwardEuler needs a time step: pass dt")
+            raise ValueError(f"{chosen} needs a time step: pass dt")
         options["dt"] = dt
-        ys = _forward_euler(ode, times, dt)
+        ys = _fixed_step(ode, times, dt, chosen)
     else:
         rtol = _first(rtol, hints.get("rtol"), 1e-6)
         atol = _first(atol, hints.get("atol"), 1e-9)
@@ -131,15 +139,39 @@ def solve(
     return Solution(times, ode.grid, fields, options)
 
 
-def _forward_euler(ode: SemiDiscrete, times: np.ndarray, dt: float) -> list[np.ndarray]:
+def _fixed_step(ode: SemiDiscrete, times: np.ndarray, dt: float, scheme: str) -> list[np.ndarray]:
+    f = ode.rhs
     t, y = ode.t0, ode.y0.copy()
+    previous: tuple[np.ndarray, float] | None = None  # AB2's slope and step from the last step
     out = []
     for target in times:
         # Shorten the last step before each output time to land on it exactly.
         while target - t > 1e-12 * max(1.0, abs(target)):
-            step = min(dt, target - t)
-            y = y + step * ode.rhs(t, y)
-            t += step
+            h = min(dt, target - t)
+            k1 = f(t, y)
+            match scheme:
+                case "forwardEuler":
+                    y = y + h * k1
+                case "adamsBashforth2":
+                    # Variable-step AB2. For the first step, the browser takes the missing slope
+                    # at t - h from the initial state.
+                    k0, h0 = previous or (f(t - h, y), h)
+                    r = h / (2 * h0)
+                    y = y + h * ((1 + r) * k1 - r * k0)
+                    previous = (k1, h)
+                case "midpoint":
+                    y = y + h * f(t + h / 2, y + h / 2 * k1)
+                case "rungeKutta4":
+                    k2 = f(t + h / 2, y + h / 2 * k1)
+                    k3 = f(t + h / 2, y + h / 2 * k2)
+                    k4 = f(t + h, y + h * k3)
+                    y = y + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+            t += h
+            if not np.isfinite(y).all():
+                raise RuntimeError(
+                    f"{scheme} blew up at t = {t:g}: dt = {dt:g} may be too large to be stable"
+                )
+        t = target  # so that rounding doesn't build up over many steps
         out.append(y.copy())
     return out
 

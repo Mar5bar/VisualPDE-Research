@@ -55,14 +55,15 @@ classdef RunTest < matlab.unittest.TestCase
 
         function readResultMatchesTheSolve(tc)
             tc.writeText("spec.json", tc.heat());
-            tc.write("run.json", struct("spacing", 0.1, "method", "forwardEuler", "dt", 1e-3, ...
-                "tEnd", 0.02, "outputTimes", []));
+            tc.write("run.json", struct("spacing", 0.1, "gridType", "web", "method", "rungeKutta4", ...
+                "dt", 1e-3, "tEnd", 0.02, "outputTimes", []));
             visualpdeResearch.run(tc.Directory);
             [sol, meta] = visualpdeResearch.readResult(fullfile(tc.Directory, "result.h5"));
             tc.verifyEqual(sol.t(end), 0.02, "AbsTol", 1e-12);
-            tc.verifySize(sol.fields.T, [11 101]);
-            tc.verifyEqual(sol.grid.axes{1}, (0:0.1:1)', "AbsTol", 1e-12);
-            tc.verifyEqual(sol.options.method, "forwardEuler");
+            tc.verifySize(sol.fields.T, [10 101]);
+            tc.verifyEqual(sol.grid.axes{1}, (0.05:0.1:0.95)', "AbsTol", 1e-12);
+            tc.verifyEqual(sol.options.method, "rungeKutta4");
+            tc.verifyEqual(sol.options.gridType, "web");
             tc.verifyEqual(sol.options.dt, 1e-3);
             tc.verifyEqual(meta.backend, "matlab");
             tc.verifyEqual(meta.specVersion, visualpdeResearch.specVersion());

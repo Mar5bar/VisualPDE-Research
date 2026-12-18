@@ -18,6 +18,9 @@ if (token) sessionStorage.setItem("hub-token", token);
 history.replaceState(null, "", location.pathname);
 const $ = (id) => document.getElementById(id);
 
+// The browser's schemes, which take a time step (docs/decisions/0007).
+const FIXED_STEP = ["forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4"];
+
 let state = null; // from /api/state
 let spec = null; // the spec chosen for a new run
 let current = null; // the name of the run on show
@@ -109,7 +112,8 @@ async function startRun() {
   const options = { backend: $("backend").value };
   const numbers = { tEnd: "t-end", spacing: "spacing" };
   if ($("method").value) options.method = $("method").value;
-  if (options.method === "forwardEuler") numbers.dt = "dt";
+  if ($("grid-type").value) options.gridType = $("grid-type").value;
+  if (FIXED_STEP.includes(options.method)) numbers.dt = "dt";
   for (const [key, id] of Object.entries(numbers)) {
     if ($(id).value !== "") options[key] = Number($(id).value);
   }
@@ -165,8 +169,9 @@ async function openEditor(source, options) {
   $("t-end").value = options.tEnd ?? spec.time?.end ?? "";
   $("spacing").value = options.spacing ?? spec.discretisation?.spacing ?? "";
   $("method").value = options.method ?? "";
+  $("grid-type").value = options.gridType ?? "";
   $("dt").value = options.dt ?? spec.provenance?.web?.dt ?? "";
-  $("dt-label").hidden = $("method").value !== "forwardEuler";
+  $("dt-label").hidden = !FIXED_STEP.includes($("method").value);
   $("editor").hidden = false;
   checkSpec();
 }
@@ -568,9 +573,14 @@ async function showResult(name, run) {
   $("time").max = outline.t.length - 1;
   $("time").value = outline.t.length - 1;
   const { attributes } = outline;
-  const used = ["method", "spacing", "rtol", "atol", "dt"]
+  // Spacings come from node coordinates, so round away their last digits.
+  const shown = (v) => (typeof v === "number" ? Number(v.toPrecision(6)) : v);
+  const used = ["method", "gridType", "spacing", "rtol", "atol", "dt"]
     .filter((key) => key in attributes)
-    .map((key) => `${key} ${[].concat(attributes[key]).join(" × ")}`);
+    .map(
+      (key) =>
+        `${key === "gridType" ? "grid" : key} ${[].concat(attributes[key]).map(shown).join(" × ")}`,
+    );
   $("numerics").textContent =
     `Solved by the ${attributes.backend} backend ${attributes.backendVersion} ` +
     `with ${used.join(", ")} in ${attributes.wallTime.toFixed(2)} s.`;
@@ -764,7 +774,7 @@ $("spec-file").addEventListener(
 );
 $("method").addEventListener(
   "change",
-  () => ($("dt-label").hidden = $("method").value !== "forwardEuler"),
+  () => ($("dt-label").hidden = !FIXED_STEP.includes($("method").value)),
 );
 $("start").addEventListener("click", startRun);
 $("cancel").addEventListener("click", async () => {

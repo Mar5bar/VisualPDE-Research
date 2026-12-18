@@ -22,8 +22,18 @@ from .problem import Problem
 from .spec import load_spec
 from .version import __version__
 
-RUN_OPTIONS = {"backend", "spacing", "method", "tEnd", "outputTimes", "rtol", "atol", "dt"}
-NUMERICAL_ATTRIBUTES = ("method", "spacing", "rtol", "atol", "dt")
+RUN_OPTIONS = {
+    "backend",
+    "spacing",
+    "gridType",
+    "method",
+    "tEnd",
+    "outputTimes",
+    "rtol",
+    "atol",
+    "dt",
+}
+NUMERICAL_ATTRIBUTES = ("method", "gridType", "spacing", "rtol", "atol", "dt")
 REPORT_INTERVAL = 0.25  # seconds between progress lines
 
 
@@ -101,7 +111,9 @@ def _solve(directory: Path) -> None:
     start = time.monotonic()
     spec = load_spec(directory / "spec.json")
     options = _read_options(directory / "run.json")
-    ode = discretise(Problem(spec), spacing=options.get("spacing"))
+    ode = discretise(
+        Problem(spec), spacing=options.get("spacing"), grid_type=options.get("gridType", "vertex")
+    )
     t_end = options.get("tEnd")
     progress = _Progress(
         directory / "progress.jsonl", ode.t0, ode.t_end if t_end is None else t_end, start

@@ -8,7 +8,8 @@ arguments
 end
 grid.axes = axes;
 grid.dimension = numel(axes);
-grid.spacing = cellfun(@(a) a(2) - a(1), axes);
+% Over the whole axis, which rounds less than one step.
+grid.spacing = cellfun(@(a) (a(end) - a(1)) / (numel(a) - 1), axes);
 if grid.dimension == 1
     grid.shape = [numel(axes{1}) 1];
     grid.coordinates = struct("x", axes{1});

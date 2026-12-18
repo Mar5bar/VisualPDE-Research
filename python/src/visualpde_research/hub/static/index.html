@@ -92,12 +92,24 @@
             >Grid spacing <input id="spacing" type="number" step="any" min="0"
           /></label>
           <label
+            >Grid
+            <select id="grid-type">
+              <option value="">default (vertex-centred)</option>
+              <option value="web">as in the browser</option>
+            </select>
+          </label>
+          <label
             >Method
             <select id="method">
               <option value="">default (BDF)</option>
               <option>BDF</option>
               <option>RK45</option>
-              <option value="forwardEuler">forward Euler</option>
+              <optgroup label="As in the browser">
+                <option value="forwardEuler">forward Euler</option>
+                <option value="adamsBashforth2">Adams–Bashforth 2</option>
+                <option value="midpoint">midpoint</option>
+                <option value="rungeKutta4">Runge–Kutta 4</option>
+              </optgroup>
             </select>
           </label>
           <label id="dt-label" hidden

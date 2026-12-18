@@ -241,16 +241,17 @@ PORTABLE = [p for p in FIXTURES if not load(p)["features"]]
 
 
 @pytest.mark.parametrize("path", PORTABLE, ids=lambda p: p.stem)
-def test_portable_fixtures_take_finite_steps_at_the_web_step(path):
-    """ADR 0004: each portable fixture takes a few forward-Euler steps at the web's step."""
+def test_portable_fixtures_take_finite_steps_as_in_the_browser(path):
+    """ADR 0004: each portable fixture takes a few steps on the web's grid, scheme and step."""
     spec = load(path)
     try:
-        ode = discretise(Problem(copy.deepcopy(spec)))
+        ode = discretise(Problem(copy.deepcopy(spec)), grid_type="web")
     except NotImplementedError as exc:
         pytest.skip(str(exc))
-    dt = spec["provenance"]["web"]["dt"]
-    end = ode.t0 + 3 * dt
-    sol = solve(ode, method="forwardEuler", dt=dt, t_end=end, output_times=[ode.t0, end])
+    web = spec["provenance"]["web"]
+    end = ode.t0 + 3 * web["dt"]
+    method = web["timesteppingScheme"]
+    sol = solve(ode, method=method, dt=web["dt"], t_end=end, output_times=[ode.t0, end])
     assert all(np.isfinite(f).all() for f in sol.fields.values())
 
 
@@ -263,3 +264,101 @@ def test_most_portable_fixtures_are_supported():
             continue
         supported += 1
     assert supported >= 70
+
+
+def forced_decay(dt: float, method: str, output_times: list[float] | np.ndarray) -> np.ndarray:
+    """Solve u' = -u + cos(t), u(0) = 1, which stays uniform in space, to the last time."""
+    spec = spec_1d(
+        reaction="-u + cos(t)",
+        diffusion="1",
+        ic="1",
+        left={"type": "neumann", "value": "0"},
+        right={"type": "neumann", "value": "0"},
+    )
+    ode = discretise(Problem(spec), spacing=0.25)
+    return solve(ode, method=method, dt=dt, output_times=output_times).fields["u"][-1]
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [("forwardEuler", 1), ("adamsBashforth2", 2), ("midpoint", 2), ("rungeKutta4", 4)],
+)
+def test_web_schemes_converge_at_their_order(method, expected):
+    # The steps don't divide the output intervals, so steps are shortened, which AB2 must
+    # allow for.
+    exact = (np.cos(0.5) + np.sin(0.5) + np.exp(-0.5)) / 2
+    times = np.linspace(0, 0.5, 8)
+    errors = [
+        float(np.abs(forced_decay(dt, method, times) - exact).max()) for dt in (0.03, 0.015, 0.0075)
+    ]
+    assert order(errors) == pytest.approx(expected, abs=0.15)
+
+
+def test_adams_bashforth_takes_its_first_missing_slope_before_the_start():
+    # As in the browser: u1 = u0 + h (3/2 f(0, u0) - 1/2 f(-h, u0)), with f(t, u) = -u + cos t.
+    h = 0.1
+    expected = 1 + h * (1.5 * (-1 + 1) - 0.5 * (-1 + np.cos(-h)))
+    np.testing.assert_allclose(forced_decay(h, "adamsBashforth2", [0, h]), expected, rtol=1e-14)
+
+
+def test_web_grid_puts_nodes_at_cell_centres_and_shortens_the_sides():
+    spec = spec_1d(
+        reaction="0",
+        diffusion="1",
+        ic="0",
+        left={"type": "neumann", "value": "0"},
+        right={"type": "neumann", "value": "0"},
+    )
+    ode = discretise(Problem(spec), spacing=0.3, grid_type="web")
+    np.testing.assert_allclose(ode.grid.axes[0], [0.15, 0.45, 0.75])
+    assert ode.constants["L_x"] == pytest.approx(0.9)
+    assert ode.grid.spacing == pytest.approx((0.3,))
+    for side in ("left", "right"):
+        spec["species"][0]["boundaryConditions"][side] = {"type": "periodic"}
+    periodic = discretise(Problem(spec), spacing=0.3, grid_type="web")
+    np.testing.assert_allclose(periodic.grid.axes[0], [0.15, 0.45, 0.75, 1.05])
+
+
+def test_web_grid_evaluates_the_bounds_with_its_shortened_sides():
+    spec = spec_1d(
+        reaction="0",
+        diffusion="1",
+        ic="0",
+        left={"type": "neumann", "value": "0"},
+        right={"type": "neumann", "value": "0"},
+    )
+    spec["domain"]["bounds"] = [["-L_x/2", "-L_x/2 + 1"]]
+    ode = discretise(Problem(spec), spacing=0.3, grid_type="web")
+    # L_x is 0.9 there, so the domain starts at -0.45, as in the browser.
+    np.testing.assert_allclose(ode.grid.axes[0], [-0.3, 0.0, 0.3], atol=1e-12)
+
+
+def test_web_grid_converges_at_second_order():
+    spec = spec_1d(
+        reaction="0",
+        diffusion="1",
+        ic="cos(2*pi*x)",
+        left={"type": "periodic"},
+        right={"type": "periodic"},
+    )
+    spec["time"]["end"] = 0.01
+
+    def error(h: float) -> float:
+        ode = discretise(Problem(spec), spacing=h, grid_type="web")
+        sol = solve(ode, rtol=1e-11, atol=1e-13)
+        x = ode.grid.axes[0]
+        exact = np.exp(-4 * np.pi**2 * sol.t[-1]) * np.cos(2 * np.pi * x)
+        return float(np.abs(sol.fields["u"][-1] - exact).max())
+
+    assert order([error(h) for h in (0.05, 0.025, 0.0125)]) == pytest.approx(2, abs=0.1)
+
+
+def test_unknown_grid_types_are_refused():
+    with pytest.raises(ValueError, match="mystery"):
+        discretise(Problem(by_name("heat-1d")), grid_type="mystery")
+
+
+def test_an_unstable_time_step_is_reported():
+    ode = discretise(Problem(by_name("heat-1d")), spacing=0.05)
+    with pytest.raises(RuntimeError, match="too large to be stable"):
+        solve(ode, method="forwardEuler", dt=0.01, t_end=10)
