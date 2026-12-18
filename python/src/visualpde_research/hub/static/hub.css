@@ -324,3 +324,38 @@ input.invalid {
 .matrix input {
   margin: 0;
 }
+
+.help-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.help-body {
+  max-width: 48rem;
+  line-height: 1.55;
+}
+.help-body table {
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+.help-body th,
+.help-body td {
+  border: 1px solid var(--tile-border-color);
+  padding: 0.3rem 0.6rem;
+  text-align: left;
+}
+.help-body code {
+  font: inherit;
+  background: rgba(127, 127, 127, 0.18); /* readable in light and dark */
+  border-radius: 3px;
+  padding: 0 0.2em;
+}
+
+.help-pages button {
+  margin: 0;
+}
+
+.nowrap {
+  white-space: nowrap;
+}

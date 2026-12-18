@@ -1,0 +1,41 @@
+# Getting started
+
+The hub is a page in your browser, served by a small program on your own computer. It runs models exported from [VisualPDE](https://visualpde.com) with any of the research backends, shows their progress, and plots the results. Your models and results stay on your computer.
+
+## Opening the hub
+
+From a copy of the repository, run the launch script:
+
+- **macOS and Linux:** `scripts/launch.sh`
+- **Windows:** right-click `scripts\launch.ps1` and choose *Run with PowerShell*, or type `powershell -ExecutionPolicy Bypass -File scripts\launch.ps1` (Windows blocks scripts run by name)
+
+The script installs [uv](https://docs.astral.sh/uv/) if you agree, which brings its own Python, so the Python on your computer doesn't matter. It then opens the hub in your browser. Keep the terminal open while you use the hub; closing it, or pressing Ctrl-C, stops the hub and any runs still going.
+
+If you already use uv, you can also run `uv run --project python visualpde-research hub`.
+
+The first time, the hub asks where to keep your runs. The default is a folder called *VisualPDE Research* in your home folder.
+
+## Making a run
+
+1. On VisualPDE, export the model as a spec (a `.json` file). Until the website has an export button, every preset is in the repository's `fixtures/presets` folder.
+2. In the hub, press **New run** and choose that file.
+3. Change anything you like: parameters, reactions, initial and boundary conditions, diffusion, and the numerical settings. The equations update as you type, and mistakes are pointed out as you go, mostly beside the field they are in.
+4. Choose a backend and press **Start**.
+
+The run's page shows its progress, and then the solution, which you can play or scrub through in time. **Edit and rerun** opens a copy of a run's model and settings; starting it makes a new run, so earlier results are never changed.
+
+## What a run leaves behind
+
+Each run is a folder in your runs folder, named after the time it started and the model. It holds everything needed to reproduce or reanalyse it:
+
+| File | What it holds |
+| --- | --- |
+| `spec.json` | The model, exactly as it was solved |
+| `run.json` | The numerical choices: backend, spacing, method, end time |
+| `result.h5` | The solution, in HDF5, with the grid, the times and the settings used |
+| `progress.jsonl`, `status.json` | How far the run got, and whether it finished |
+| `log.txt` | Everything the backend printed |
+
+You can open `result.h5` in Python (`visualpde_research.read_result`), MATLAB (`visualpdeResearch.readResult`) or any HDF5 tool.
+
+The hub isn't needed to solve a run folder: `visualpde-research run <folder>` does it in Python, and `visualpdeResearch.run(folder)` in MATLAB. This is handy on a cluster.

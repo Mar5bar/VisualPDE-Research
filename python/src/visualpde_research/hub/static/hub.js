@@ -1,5 +1,6 @@
 // The hub's page: settings, new runs, progress and the results viewer (docs/decisions/0006-hub.md).
 import { getColours } from "./colourmaps.js";
+import { marked } from "./marked/marked.esm.js";
 
 // The token arrives in the address's fragment, which browsers never send to a server, and is
 // kept for this tab only (docs/decisions/0006-hub.md).
@@ -33,7 +34,7 @@ async function api(path, { method = "GET", body } = {}) {
 const getJson = async (path) => (await api(path)).json();
 
 function show(id) {
-  for (const section of ["settings", "new-run", "run"])
+  for (const section of ["settings", "new-run", "run", "help"])
     $(section).hidden = section !== id;
 }
 
@@ -349,6 +350,7 @@ function loadMathJax() {
         pd: ["\\frac{\\partial #1}{\\partial #2}", 2],
         vnabla: "\\boldsymbol{\\nabla}",
       },
+      inlineMath: [["$", "$"]],
     },
     svg: { fontCache: "local" }, // each equation is converted on its own
     startup: { typeset: false },
@@ -377,6 +379,76 @@ async function typeset(tex) {
     return error.message;
   }
   return window.MathJax.tex2svgPromise(tex, { display: true });
+}
+
+// Help: Markdown pages in /help, which are also readable in the repository.
+
+const HELP = {
+  "getting-started": "Getting started",
+  backends: "Finding the backends",
+  numerics: "Numerical choices",
+  troubleshooting: "Troubleshooting",
+};
+
+let helpShown = 0; // the latest page asked for, so that older ones are ignored
+
+async function openHelp(page) {
+  show("help");
+  $("help-pages").replaceChildren(
+    ...Object.entries(HELP).map(([name, title]) => {
+      const button = document.createElement("button");
+      button.textContent = title;
+      button.classList.toggle("primary", name === page);
+      button.addEventListener("click", () => openHelp(name));
+      return button;
+    }),
+  );
+  const ticket = ++helpShown;
+  const response = await fetch(`/help/${page}.md`);
+  const text = response.ok
+    ? await response.text()
+    : `There is no help page called ${page}.`;
+  if (ticket !== helpShown) return; // another page was chosen meanwhile
+  // Markdown would read the underscores and asterisks in maths as emphasis, so set the maths
+  // aside, marked by private-use characters that no page contains. Code is left alone.
+  const maths = [];
+  const markdown = text.replace(/(`+)[\s\S]*?\1|\$[^$\n]+\$/g, (m, code) =>
+    code ? m : `\uE000${maths.push(m) - 1}\uE001`,
+  );
+  const body = $("help-body");
+  if (window.MathJax?.typesetClear) window.MathJax.typesetClear([body]);
+  // The pages are part of the hub itself, so their HTML is trusted.
+  body.innerHTML = marked
+    .parse(markdown)
+    // Keep punctuation on the same line as the maths before it.
+    .replace(
+      /\uE000(\d+)\uE001([,.;:)]?)/g,
+      (_, i, after) =>
+        `<span class="nowrap">${escapeHtml(maths[i])}${after}</span>`,
+    );
+  for (const link of body.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href");
+    if (/^[a-z]+:/i.test(href)) {
+      Object.assign(link, { target: "_blank", rel: "noopener" });
+    } else if (href.endsWith(".md")) {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        openHelp(href.slice(0, -3));
+      });
+    }
+  }
+  window.scrollTo(0, 0);
+  mathjax ??= loadMathJax();
+  await mathjax.then(
+    () => window.MathJax.typesetPromise([body]),
+    () => {},
+  );
+}
+
+function escapeHtml(text) {
+  const span = document.createElement("span");
+  span.textContent = text;
+  return span.innerHTML;
 }
 
 // The list of runs
@@ -655,6 +727,13 @@ async function play() {
 // Wiring
 
 $("settings-button").addEventListener("click", () => show("settings"));
+$("help-button").addEventListener("click", () => openHelp("getting-started"));
+for (const link of document.querySelectorAll("[data-help]")) {
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    openHelp(link.dataset.help);
+  });
+}
 $("save-settings").addEventListener("click", saveSettings);
 $("new-run-button").addEventListener("click", () => {
   resetEditor();

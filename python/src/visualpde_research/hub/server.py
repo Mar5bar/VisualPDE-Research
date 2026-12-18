@@ -6,6 +6,7 @@ import errno
 import json
 import mimetypes
 import secrets
+import signal
 import time
 import webbrowser
 from http import HTTPStatus
@@ -62,6 +63,10 @@ def serve(port: int | None = None, open_browser: bool = True) -> None:
     print(f"VisualPDE Research hub at {hub.url} (Ctrl-C to stop)", flush=True)
     if open_browser:
         webbrowser.open(hub.url)
+    # Closing the terminal sends SIGHUP, which would end the hub without stopping its runs.
+    for name in ("SIGHUP", "SIGTERM"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), signal.default_int_handler)
     try:
         hub.serve_forever()
     except KeyboardInterrupt:
@@ -223,7 +228,9 @@ class Handler(BaseHTTPRequestHandler):
         content = path.read_bytes()
         kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         if kind == "text/javascript" or path.suffix == ".js":
-            kind = "text/javascript; charset=utf-8"
+            kind = "text/javascript"
+        if kind.startswith("text/"):
+            kind += "; charset=utf-8"
         self._send(HTTPStatus.OK, kind, content)
 
     def _body(self) -> dict[str, Any]:

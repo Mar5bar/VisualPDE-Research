@@ -13,6 +13,7 @@
       <nav>
         <button id="new-run-button" class="primary">New run</button>
         <button id="settings-button">Settings</button>
+        <button id="help-button">Help</button>
       </nav>
     </header>
     <main>
@@ -42,6 +43,10 @@
             placeholder="found automatically if left empty"
         /></label>
         <p id="backends" class="soft"></p>
+        <p class="soft">
+          Backend not found? See
+          <a href="#" data-help="backends">Finding the backends</a>.
+        </p>
         <button id="save-settings" class="primary">Save</button>
         <p class="error" id="settings-error"></p>
       </section>
@@ -94,6 +99,11 @@
         </div>
         <button id="start" class="primary" disabled>Start</button>
         <p class="error" id="new-run-error"></p>
+      </section>
+
+      <section id="help" hidden>
+        <nav id="help-pages" class="help-pages"></nav>
+        <article id="help-body" class="help-body"></article>
       </section>
 
       <section id="run" hidden>

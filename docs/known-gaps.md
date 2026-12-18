@@ -48,7 +48,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - The hub's viewer shows species only: it can't yet evaluate `outputs.plot` when that is an expression, so it shows the first species instead. Its 1D plot has no axes beyond the value range, and a very tall domain overflows the page.
 - The hub stops its runs when it exits normally. If it is killed, its runs carry on and a new hub shows them as cancelled until they finish.
 - The hub runs MATLAB only from a checkout of this repository (it adds `matlab/` to MATLAB's path); a packaged install has no MATLAB code yet.
-- The hub has no help pages yet (phase 5), and no launcher scripts. Those must be tested on clean macOS, Windows and Linux machines.
+- The launch scripts run the hub from a checkout of this repository, as the package isn't published. They have been tried on macOS only: `launch.ps1` (including how PowerShell passes `--port`) and Linux are untested, as is installing uv on a clean machine. On Windows, closing the hub's window may not stop its runs, as only Ctrl-C is handled there.
 - The hub's equations show the system only, not the initial and boundary conditions. Its checks use the Python backend, so an expression MATLAB can't handle is only found when MATLAB runs. Errors found by evaluating an expression (rather than parsing it) are shown for the spec as a whole, not beside their field.
 - The hub typesets names with SymPy, which reads suffixes as modifiers: `u__2` appears as $u^2$ and `xhat` as $\hat{x}$. Products written number-last show that way (`u 0.5`).
 - Cancelling a run on Windows uses `taskkill /T`; Windows is untested.
@@ -58,6 +58,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## CI
 
+- There is no CI budget, so jobs that cost minutes while the repository is private wait until it is public: MATLAB, and the hub's smoke test on macOS and Windows. Until then these are checked locally.
 - `ci.yml` runs on both `push` and `pull_request`, so PR branches run twice.
 
 ## Environment

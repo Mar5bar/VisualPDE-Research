@@ -1,5 +1,6 @@
 import http.client
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -8,7 +9,7 @@ import pytest
 from conftest import EXAMPLES, FIXTURES, REPO, load
 
 from visualpde_research.hub import backends, editor
-from visualpde_research.hub.server import Hub
+from visualpde_research.hub.server import STATIC, Hub
 
 
 class Client:
@@ -232,3 +233,19 @@ def test_equations_bracket_sums_and_simplify_unit_coefficients():
     assert r"\pd{T}{t} &=" in editor.check(spec)["tex"]
     spec["diffusion"] = [["1.0"]]
     assert r"&= \nabla^2 T" in editor.check(spec)["tex"]
+
+
+def test_help_pages_are_served_and_link_to_each_other(client):
+    pages = sorted((STATIC / "help").glob("*.md"))
+    names = {page.stem for page in pages}
+    for page in pages:
+        status, body = client.request("GET", f"/help/{page.name}")
+        assert status == 200
+        for target in re.findall(r"\]\(([\w-]+)\.md\)", body.decode()):
+            assert target in names, f"{page.name} links to a missing page {target}"
+    listed = re.search(r"const HELP = \{(.*?)\};", (STATIC / "hub.js").read_text(), re.S)
+    assert listed is not None
+    assert set(re.findall(r'^\s*"?([\w-]+)"?:', listed.group(1), re.M)) == names
+    assert set(re.findall(r'data-help="([\w-]+)"', (STATIC / "index.html").read_text())) <= names
+    status, _ = client.request("GET", "/help/getting-started.md", token=False)
+    assert status == 200  # help needs no token, so it can be read before the hub is set up
