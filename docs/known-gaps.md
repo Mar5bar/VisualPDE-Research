@@ -48,10 +48,13 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - The hub's viewer shows species only: it can't yet evaluate `outputs.plot` when that is an expression, so it shows the first species instead. Its 1D plot has no axes beyond the value range, and a very tall domain overflows the page.
 - The hub stops its runs when it exits normally. If it is killed, its runs carry on and a new hub shows them as cancelled until they finish.
 - The hub runs MATLAB only from a checkout of this repository (it adds `matlab/` to MATLAB's path); a packaged install has no MATLAB code yet.
-- The hub has no equations, editor or help pages yet (phases 4 and 5), and no launcher scripts. Those must be tested on clean macOS, Windows and Linux machines.
+- The hub has no help pages yet (phase 5), and no launcher scripts. Those must be tested on clean macOS, Windows and Linux machines.
+- The hub's equations show the system only, not the initial and boundary conditions. Its checks use the Python backend, so an expression MATLAB can't handle is only found when MATLAB runs. Errors found by evaluating an expression (rather than parsing it) are shown for the spec as a whole, not beside their field.
+- The hub typesets names with SymPy, which reads suffixes as modifiers: `u__2` appears as $u^2$ and `xhat` as $\hat{x}$. Products written number-last show that way (`u 0.5`).
 - Cancelling a run on Windows uses `taskkill /T`; Windows is untested.
 - The hub chooses free ports from 8737; the website's handoff (phase 6) must try the same range.
 - The domain and boundary-condition editor waits on the spec's definition of boundary conditions on masks.
+- The hub's editor keeps a problem's structure fixed. Adding, removing and renaming species and parameters, and changing the domain or its dimension, is planned for later.
 
 ## CI
 

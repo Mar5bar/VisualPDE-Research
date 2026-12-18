@@ -80,20 +80,16 @@ async function saveSettings() {
 // New runs
 
 async function chooseSpec(file) {
-  $("new-run-error").textContent = "";
+  let source;
   try {
-    spec = JSON.parse(await file.text());
+    source = JSON.parse(await file.text());
   } catch (error) {
-    spec = null;
+    resetEditor();
     $("new-run-error").textContent =
       `${file.name} is not JSON: ${error.message}`;
+    return;
   }
-  $("start").disabled = spec === null;
-  if (spec === null) return;
-  $("spec-title").textContent = spec.title ?? file.name;
-  $("t-end").value = spec.time?.end ?? "";
-  $("spacing").value = spec.discretisation?.spacing ?? "";
-  $("dt").value = spec.provenance?.web?.dt ?? "";
+  await openEditor(source, {});
 }
 
 async function startRun() {
@@ -114,6 +110,273 @@ async function startRun() {
   } catch (error) {
     $("new-run-error").textContent = error.message;
   }
+}
+
+// The editor: a copy of a spec whose values and expressions can change, but not its structure
+
+const SIDES = { 1: ["left", "right"], 2: ["left", "right", "bottom", "top"] };
+const BOUNDARY_TYPES = ["periodic", "dirichlet", "neumann", "robin"];
+let checking = 0; // the latest check, so that older answers are ignored
+let checkTimer = null;
+
+// Clear the editor, and make sure no check still under way can change it.
+function resetEditor() {
+  clearTimeout(checkTimer);
+  checking++;
+  spec = null;
+  $("editor").hidden = true;
+  $("start").disabled = true;
+  $("equations").replaceChildren();
+  $("spec-error").textContent = "";
+  $("new-run-error").textContent = "";
+}
+
+async function openEditor(source, options) {
+  resetEditor();
+  show("new-run");
+  try {
+    spec = structuredClone(source);
+    renderEditor();
+  } catch {
+    // The file is not a spec the editor can lay out: let the server say why.
+    const errors = await postCheck(source).then(
+      (result) => result.errors.map((e) => e.message),
+      (error) => [error.message],
+    );
+    spec = null;
+    $("new-run-error").textContent =
+      errors.join("\n") || "This file is not a VisualPDE Research spec.";
+    return;
+  }
+  $("spec-title").textContent = spec.title ?? "Untitled";
+  $("backend").value = options.backend ?? $("backend").value;
+  $("t-end").value = options.tEnd ?? spec.time?.end ?? "";
+  $("spacing").value = options.spacing ?? spec.discretisation?.spacing ?? "";
+  $("method").value = options.method ?? "";
+  $("dt").value = options.dt ?? spec.provenance?.web?.dt ?? "";
+  $("dt-label").hidden = $("method").value !== "forwardEuler";
+  $("editor").hidden = false;
+  checkSpec();
+}
+
+function renderEditor() {
+  const parameters = Object.entries(spec.parameters ?? {});
+  $("parameters").replaceChildren(
+    ...parameters.map(([name, p]) => parameterField(name, p)),
+  );
+  if (parameters.length === 0) $("parameters").textContent = "None.";
+  const substitutions = Object.entries(spec.substitutions ?? {});
+  $("substitutions-part").hidden = substitutions.length === 0;
+  $("substitutions").replaceChildren(
+    ...substitutions.map(([name]) => field(name, ["substitutions", name])),
+  );
+  $("species-fields").replaceChildren(...spec.species.map(speciesCard));
+  const names = spec.species.map((s) => s.name);
+  $("diffusion").style.gridTemplateColumns = `repeat(${names.length}, 1fr)`;
+  $("diffusion").replaceChildren(
+    ...spec.diffusion.flatMap((row, i) =>
+      row.map((entry, j) => {
+        const cell = document.createElement("div");
+        const label = `${names[i]} from ${names[j]}`;
+        const paths = Array.isArray(entry)
+          ? entry.map((_, k) => ["diffusion", i, j, k])
+          : [["diffusion", i, j]];
+        cell.append(
+          ...paths.map((path, k) =>
+            field(paths.length > 1 ? `${label} (${"xyz"[k]})` : label, path),
+          ),
+        );
+        return cell;
+      }),
+    ),
+  );
+}
+
+function parameterField(name, parameter) {
+  const row = field(name, ["parameters", name, "value"]);
+  const range = parameter.range;
+  const numeric = (x) => x != null && Number.isFinite(Number(x));
+  // A slider would replace an expression with a number, so only numbers get one.
+  if (range && [parameter.value, range.min, range.max].every(numeric)) {
+    const slider = document.createElement("input");
+    Object.assign(slider, {
+      type: "range",
+      min: range.min,
+      max: range.max,
+      step: range.step ?? (range.max - range.min) / 100,
+      value: Number(parameter.value),
+    });
+    const text = row.querySelector("input");
+    slider.addEventListener("input", () => {
+      text.value = slider.value;
+      text.dispatchEvent(new Event("input"));
+    });
+    text.addEventListener("input", () => {
+      if (Number.isFinite(Number(text.value))) slider.value = text.value;
+    });
+    text.after(slider);
+  }
+  return row;
+}
+
+function speciesCard(species, i) {
+  const card = document.createElement("div");
+  card.className = "species-card";
+  const heading = document.createElement("h4");
+  heading.textContent =
+    species.kind === "algebraic" ? `${species.name} (algebraic)` : species.name;
+  card.append(
+    heading,
+    field("Reaction", ["species", i, "reaction"]),
+    field("Initial condition", ["species", i, "initialCondition"]),
+    field("Timescale", ["species", i, "timescale"], "1"),
+    ...(SIDES[spec.domain.dimension] ?? []).map((side) =>
+      boundaryField(species, i, side),
+    ),
+  );
+  return card;
+}
+
+function boundaryField(species, i, side) {
+  const path = ["species", i, "boundaryConditions", side, "value"];
+  const row = field(`${side[0].toUpperCase()}${side.slice(1)} boundary`, path);
+  const condition = species.boundaryConditions[side];
+  const kind = document.createElement("select");
+  const types = BOUNDARY_TYPES.includes(condition.type)
+    ? BOUNDARY_TYPES
+    : [...BOUNDARY_TYPES, condition.type];
+  kind.append(...types.map((t) => new Option(t, t)));
+  kind.value = condition.type;
+  const value = row.querySelector("input");
+  value.hidden = condition.type === "periodic";
+  kind.addEventListener("change", () => {
+    condition.type = kind.value;
+    value.hidden = kind.value === "periodic";
+    if (value.hidden) {
+      delete condition.value;
+      value.value = "";
+    } else if (condition.value == null) {
+      condition.value = value.value = "0";
+    }
+    checkSpec();
+  });
+  value.before(kind);
+  return row;
+}
+
+// A labelled text input bound to the spec at path, with a place for its error.
+function field(label, path, fallback = "") {
+  const row = document.createElement("div");
+  row.className = "field";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.spellcheck = false;
+  input.dataset.path = path.join(".");
+  input.value = valueAt(path) ?? fallback;
+  input.addEventListener("input", () => {
+    setAt(path, input.value);
+    checkSpec();
+  });
+  const error = document.createElement("span");
+  error.className = "field-error error";
+  error.dataset.for = path.join(".");
+  row.append(name, input, error);
+  return row;
+}
+
+function valueAt(path) {
+  return path.reduce((node, key) => node?.[key], spec);
+}
+
+function setAt(path, value) {
+  const parent = valueAt(path.slice(0, -1));
+  parent[path.at(-1)] = value;
+}
+
+async function postCheck(source) {
+  return (
+    await api("check", { method: "POST", body: { spec: source } })
+  ).json();
+}
+
+function checkSpec() {
+  $("start").disabled = true;
+  clearTimeout(checkTimer);
+  const ticket = ++checking;
+  checkTimer = setTimeout(async () => {
+    let result;
+    try {
+      result = await postCheck(spec);
+    } catch (error) {
+      if (ticket === checking) $("spec-error").textContent = error.message;
+      return;
+    }
+    if (ticket !== checking) return;
+    for (const element of document.querySelectorAll("#editor .field-error")) {
+      element.textContent = "";
+    }
+    for (const input of document.querySelectorAll("#editor input.invalid")) {
+      input.classList.remove("invalid");
+    }
+    const general = [];
+    for (const { path, message } of result.errors) {
+      const place = path && document.querySelector(`[data-for="${path}"]`);
+      if (place) {
+        place.textContent = message;
+        document
+          .querySelector(`[data-path="${path}"]`)
+          .classList.add("invalid");
+      } else {
+        general.push(message);
+      }
+    }
+    $("spec-error").textContent = general.join("\n");
+    $("start").disabled = result.errors.length > 0;
+    const equation = result.tex ? await typeset(result.tex) : "";
+    if (ticket === checking) $("equations").replaceChildren(equation);
+  }, 300);
+}
+
+// MathJax is loaded on first use, with VisualPDE's macros.
+let mathjax = null;
+
+function loadMathJax() {
+  window.MathJax = {
+    tex: {
+      macros: {
+        pd: ["\\frac{\\partial #1}{\\partial #2}", 2],
+        vnabla: "\\boldsymbol{\\nabla}",
+      },
+    },
+    svg: { fontCache: "local" }, // each equation is converted on its own
+    startup: { typeset: false },
+  };
+  const script = document.createElement("script");
+  script.src = "/mathjax/tex-svg.js";
+  document.head.append(script);
+  return new Promise((resolve, reject) => {
+    script.onerror = () => reject(new Error("MathJax could not be loaded."));
+    script.onload = async () => {
+      await window.MathJax.startup.promise;
+      // The styles that typesetting a page would add, which hide the copy for screen readers.
+      document.head.append(window.MathJax.svgStylesheet());
+      resolve();
+    };
+  });
+}
+
+// The typeset equations, or a note saying why there are none.
+async function typeset(tex) {
+  mathjax ??= loadMathJax();
+  try {
+    await mathjax;
+  } catch (error) {
+    mathjax = null; // try again next time
+    return error.message;
+  }
+  return window.MathJax.tex2svgPromise(tex, { display: true });
 }
 
 // The list of runs
@@ -393,7 +656,17 @@ async function play() {
 
 $("settings-button").addEventListener("click", () => show("settings"));
 $("save-settings").addEventListener("click", saveSettings);
-$("new-run-button").addEventListener("click", () => show("new-run"));
+$("new-run-button").addEventListener("click", () => {
+  resetEditor();
+  $("spec-file").value = "";
+  $("spec-title").textContent =
+    "Choose a spec exported from VisualPDE, or edit a run you have made.";
+  show("new-run");
+});
+$("edit-run").addEventListener("click", async () => {
+  const run = await getJson(`runs/${encodeURIComponent(current)}`);
+  openEditor(run.spec, run.options);
+});
 $("spec-file").addEventListener(
   "change",
   (e) => e.target.files[0] && chooseSpec(e.target.files[0]),

@@ -34,6 +34,16 @@ for k = 1:numel(sp)
     end
     sp{k} = orderfields(sp{k}, ["name" "kind" "timescale" "reaction" "initialCondition" "boundaryConditions"]);
 end
+sides = ["left" "right" "bottom" "top" "front" "back"];
+sides = sort(sides(1:2*spec.domain.dimension));
+for k = 1:numel(sp)
+    given = sort(string(fieldnames(sp{k}.boundaryConditions)))';
+    if ~isequal(given, sides)
+        error("visualpdeResearch:sides", ...
+            "Species %s needs a boundary condition on each of %s, not %s", ...
+            sp{k}.name, strjoin(sides, ", "), strjoin(given, ", "));
+    end
+end
 spec.species = [sp{:}];
 n = numel(spec.species);
 names = string({spec.species.name});

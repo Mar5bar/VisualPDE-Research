@@ -53,30 +53,45 @@
           <input id="spec-file" type="file" accept=".json,application/json"
         /></label>
         <p id="spec-title" class="soft">
-          Choose a spec exported from VisualPDE.
+          Choose a spec exported from VisualPDE, or edit a run you have made.
         </p>
-        <label
-          >Backend
-          <select id="backend"></select
-        ></label>
-        <label
-          >End time <input id="t-end" type="number" step="any" min="0"
-        /></label>
-        <label
-          >Grid spacing <input id="spacing" type="number" step="any" min="0"
-        /></label>
-        <label
-          >Method
-          <select id="method">
-            <option value="">default (BDF)</option>
-            <option>BDF</option>
-            <option>RK45</option>
-            <option value="forwardEuler">forward Euler</option>
-          </select>
-        </label>
-        <label id="dt-label" hidden
-          >Time step <input id="dt" type="number" step="any" min="0"
-        /></label>
+        <div id="editor" hidden>
+          <div id="equations" class="equations"></div>
+          <p class="error" id="spec-error"></p>
+          <h3>Parameters</h3>
+          <div id="parameters"></div>
+          <div id="substitutions-part">
+            <h3>Substitutions</h3>
+            <div id="substitutions"></div>
+          </div>
+          <h3>Species</h3>
+          <div id="species-fields"></div>
+          <h3>Diffusion</h3>
+          <div id="diffusion" class="matrix"></div>
+          <h3>Numerics</h3>
+          <label
+            >Backend
+            <select id="backend"></select
+          ></label>
+          <label
+            >End time <input id="t-end" type="number" step="any" min="0"
+          /></label>
+          <label
+            >Grid spacing <input id="spacing" type="number" step="any" min="0"
+          /></label>
+          <label
+            >Method
+            <select id="method">
+              <option value="">default (BDF)</option>
+              <option>BDF</option>
+              <option>RK45</option>
+              <option value="forwardEuler">forward Euler</option>
+            </select>
+          </label>
+          <label id="dt-label" hidden
+            >Time step <input id="dt" type="number" step="any" min="0"
+          /></label>
+        </div>
         <button id="start" class="primary" disabled>Start</button>
         <p class="error" id="new-run-error"></p>
       </section>
@@ -87,6 +102,7 @@
         <div class="progress"><div id="progress-bar"></div></div>
         <p id="run-state"></p>
         <button id="cancel" hidden>Cancel</button>
+        <button id="edit-run">Edit and rerun</button>
         <p class="error" id="run-error"></p>
         <div id="viewer" hidden>
           <div class="controls">

@@ -14,8 +14,18 @@ from jsonschema.protocols import Validator
 SPEC_VERSION = "0.1.1"
 
 
+SIDES = ("left", "right", "bottom", "top", "front", "back")
+
+
 class SpecError(ValueError):
-    """Raised when a spec is invalid or uses a version this code doesn't support."""
+    """Raised when a spec is invalid or uses a version this code doesn't support.
+
+    ``path`` names the part of the spec at fault (``species.0.reaction``), or is empty.
+    """
+
+    def __init__(self, message: str, path: str = "") -> None:
+        super().__init__(message)
+        self.path = path
 
 
 def schema_path() -> Path:
@@ -86,7 +96,8 @@ def validate_spec(spec: dict[str, Any]) -> None:
         e = exceptions.best_match(errors)
         where = "/".join(str(p) for p in e.absolute_path) or "<root>"
         raise SpecError(
-            f"{where}: {e.message}" + (f" (+{len(errors) - 1} more)" if len(errors) > 1 else "")
+            f"{where}: {e.message}" + (f" (+{len(errors) - 1} more)" if len(errors) > 1 else ""),
+            ".".join(str(p) for p in e.absolute_path),
         )
 
     n = len(spec["species"])
@@ -102,6 +113,14 @@ def validate_spec(spec: dict[str, Any]) -> None:
         raise SpecError(f"species, parameter and substitution names must differ: {repeated}")
     if len(spec["domain"]["bounds"]) != spec["domain"]["dimension"]:
         raise SpecError("domain.bounds must have one [min, max] pair per dimension")
+    sides = set(SIDES[: 2 * spec["domain"]["dimension"]])
+    for i, species in enumerate(spec["species"]):
+        if set(species["boundaryConditions"]) != sides:
+            raise SpecError(
+                f"Species {species['name']} needs a boundary condition on each of {sorted(sides)}, "
+                f"not {sorted(species['boundaryConditions'])}",
+                f"species.{i}.boundaryConditions",
+            )
 
 
 def load_spec(path: str | os.PathLike[str]) -> dict[str, Any]:

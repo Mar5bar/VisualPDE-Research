@@ -45,10 +45,10 @@ It is built in thin slices alongside the WP1 solvers, with minimal Python and MA
 1. Minimal solvers in both languages (1D/2D boxes, finite differences, built-in ODE integrators).
 2. The run directory (ADR 0005) and a command-line entry point in both, with a cross-backend comparison test.
 3. The hub skeleton: server, runs, backend discovery, progress and the result viewer.
-4. The configuration editor.
+4. The configuration editor: parameters, expressions, and initial and boundary conditions, with the problem's structure fixed. Editing a run opens a copy, and starting it makes a new run, so each result keeps the spec that produced it.
 5. The launcher scripts and the help pages.
 6. The website's export button, with a handoff to a running hub.
-7. Growth: the web's explicit schemes, convergence tests, more spec features, sweeps, Julia, and the domain editor.
+7. Growth: the web's explicit schemes, convergence tests, more spec features, sweeps, Julia, the domain editor, and **structural editing** in the hub (adding, removing and renaming species and parameters, and changing the domain and its dimension).
 
 ## Design principles to keep in view
 

@@ -69,6 +69,15 @@ classdef LoadSpecTest < matlab.unittest.TestCase
             fid = fopen(f, 'w'); fwrite(fid, strrep(txt, '"0.1.1"', '"0.3.0"')); fclose(fid);
             tc.verifyError(@() visualpdeResearch.loadSpec(f), "visualpdeResearch:version");
         end
+
+        function rejectsMissingSide(tc)
+            f = [tempname '.json'];
+            cleanup = onCleanup(@() delete(f));
+            spec = jsondecode(fileread(fullfile(tc.Root, "spec", "examples", "heat-1d.json")));
+            spec.species.boundaryConditions = rmfield(spec.species.boundaryConditions, "right");
+            fid = fopen(f, 'w'); fwrite(fid, jsonencode(spec)); fclose(fid);
+            tc.verifyError(@() visualpdeResearch.loadSpec(f), "visualpdeResearch:sides");
+        end
     end
 end
 

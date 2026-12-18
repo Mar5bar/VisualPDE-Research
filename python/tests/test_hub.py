@@ -5,9 +5,9 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import EXAMPLES, load
+from conftest import EXAMPLES, FIXTURES, REPO, load
 
-from visualpde_research.hub import backends
+from visualpde_research.hub import backends, editor
 from visualpde_research.hub.server import Hub
 
 
@@ -54,6 +54,9 @@ def client(tmp_path):
         hub.runs.cancel(name)
     hub.shutdown()
     hub.server_close()
+
+
+PORTABLE = [p for p in FIXTURES if not load(p)["features"]]
 
 
 def example(stem: str) -> dict:
@@ -170,3 +173,62 @@ def test_matlab_is_found_in_the_newest_standard_install(tmp_path, monkeypatch):
 def test_matlab_commands_quote_paths():
     script = backends.command("matlab", "matlab", Path("/runs/it's here"))[-1]
     assert "visualpdeResearch.run('/runs/it''s here')" in script
+
+
+def test_checks_name_the_field_at_fault(client):
+    spec = example("heat-1d")
+    assert client.json("POST", "/api/check", {"spec": spec})["errors"] == []
+    spec["species"][0]["reaction"] = "T +* 2"
+    spec["species"][0]["boundaryConditions"]["left"]["value"] = "__import__('os')"
+    result = client.json("POST", "/api/check", {"spec": spec})
+    paths = {e["path"] for e in result["errors"]}
+    assert paths == {"species.0.reaction", "species.0.boundaryConditions.left.value"}
+    assert result["tex"] is None
+
+
+def test_checks_report_problems_with_the_whole_spec(client):
+    spec = example("heat-1d")
+    spec["species"][0]["reaction"] = "T * mystery"
+    [error] = client.json("POST", "/api/check", {"spec": spec})["errors"]
+    assert error["path"] == "" and "mystery" in error["message"]
+
+
+def test_equations_are_typeset_in_the_order_written():
+    spec = load(REPO / "fixtures" / "presets" / "crossDiffusionSchnakenberg.json")
+    tex = editor.check(spec)["tex"]
+    assert tex.startswith(r"\begin{aligned}\pd{u}{t} &= \nabla^2 u + \vnabla \cdot")
+    assert r"\\ \pd{v}{t}" in tex
+    gray_scott = editor.check(example("gray-scott-2d"))["tex"]
+    assert r"&= \vnabla \cdot \left(0.04 \vnabla u\right) - u v^{2} + a" in gray_scott
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [("initialCondition", "1/0"), ("initialCondition", "H(x, 1, 2)"), ("reaction", "H(T, 1, 2)")],
+)
+def test_checks_report_expressions_that_fail_when_evaluated(client, field, text):
+    spec = example("heat-1d")
+    spec["species"][0][field] = text
+    [error] = client.json("POST", "/api/check", {"spec": spec})["errors"]
+    assert error["message"]
+
+
+def test_checks_put_schema_errors_beside_their_field():
+    spec = example("heat-1d")
+    spec["species"][0]["reaction"] = ""
+    assert [e["path"] for e in editor.check(spec)["errors"]] == ["species.0.reaction"]
+
+
+@pytest.mark.parametrize("path", PORTABLE, ids=lambda p: p.stem)
+def test_every_portable_preset_is_typeset(path):
+    assert editor.check(load(path))["tex"].startswith(r"\begin{aligned}")
+
+
+def test_equations_bracket_sums_and_simplify_unit_coefficients():
+    spec = example("heat-1d")
+    spec["diffusion"] = [["1 + T"]]
+    spec["species"][0]["timescale"] = "1.0"
+    assert r"\vnabla \cdot \left(\left(1 + T\right) \vnabla T\right)" in editor.check(spec)["tex"]
+    assert r"\pd{T}{t} &=" in editor.check(spec)["tex"]
+    spec["diffusion"] = [["1.0"]]
+    assert r"&= \nabla^2 T" in editor.check(spec)["tex"]

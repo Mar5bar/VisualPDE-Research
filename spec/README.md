@@ -38,7 +38,7 @@ that may depend on space, time, the species and the parameters. Algebraic specie
 | `parameters` | `name → {value, range?}`. `value` is a constant expression, which may refer to earlier parameters. `range` (`min`, `max`, optional `step`) suggests a range for exploration and sweeps. |
 | `substitutions` | `name → expression` macros, expanded textually. Unlike parameters, these may depend on `x`, `t` and the species. |
 | `species[]` | `name`, `kind` (`dynamic`/`algebraic`), `timescale` (default `"1"`), `reaction`, `initialCondition`, `boundaryConditions`. |
-| `species[].boundaryConditions` | Keyed by side: `left`/`right` (x), `bottom`/`top` (y), `front`/`back` (z). Each is `{type, value}` with `type` one of `periodic`, `dirichlet` ($u = g$), `neumann` ($\partial u/\partial n = g$), `robin` ($\partial u/\partial n = g(u)$) or `ghost` (web-only, not portable). |
+| `species[].boundaryConditions` | One per side of the domain, keyed by side: `left`/`right` (x), `bottom`/`top` (y), `front`/`back` (z). Each is `{type, value}` with `type` one of `periodic`, `dirichlet` ($u = g$), `neumann` ($\partial u/\partial n = g$), `robin` ($\partial u/\partial n = g(u)$) or `ghost` (web-only, not portable). |
 | `diffusion` | An $N\times N$ matrix of expressions. In 2D or 3D, an entry can also be a list of one expression per dimension (diagonal anisotropy). |
 | `time` | `start`, `end` (or `null` for open-ended) and optional `outputTimes`. |
 | `solver` | Optional hints: `method`, `dt`, `rtol`, `atol`. |

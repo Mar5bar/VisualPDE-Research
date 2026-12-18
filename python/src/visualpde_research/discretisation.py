@@ -272,6 +272,8 @@ def _parser(problem: Problem, dimension: int) -> Callable[[sp.Expr | str], sp.Ba
         substitutions = expanded
     else:
         raise ValueError(f"The substitutions refer to each other in a cycle: {list(substitutions)}")
+    if any(v.has(*substitutions) for v in substitutions.values()):
+        raise ValueError(f"The substitutions refer to each other in a cycle: {list(substitutions)}")
 
     def parse(expr: sp.Expr | str) -> sp.Basic:
         parsed = parse_expression(expr, names) if isinstance(expr, str) else expr

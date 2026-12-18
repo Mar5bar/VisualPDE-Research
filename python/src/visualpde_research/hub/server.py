@@ -23,6 +23,7 @@ from ..run_directory import read_outline
 from ..spec import SpecError
 from . import settings as hub_settings
 from .backends import executables
+from .editor import check
 from .runs import Runs
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -121,6 +122,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self._state())
             case "POST", ["settings"]:
                 self._save_settings(self._body())
+            case "POST", ["check"]:
+                spec = self._body().get("spec")
+                if not isinstance(spec, dict):
+                    raise ValueError("Expected a spec, as a JSON object")
+                self._json(check(spec))
             case "GET", ["runs"]:
                 self._json([runs.summary(name) for name in runs.names()])
             case "POST", ["runs"]:

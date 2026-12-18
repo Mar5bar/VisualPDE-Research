@@ -214,6 +214,10 @@ def numpy_function(expr: sp.Basic, args: list[str]) -> Callable[..., np.ndarray]
         A function of the named arguments that works elementwise on arrays.
     """
     flat = expr.replace(sp.Min, _MinN).replace(sp.Max, _MaxN)
+    # Python evaluates integer powers exactly, so 9^9^9 would never finish; floats overflow.
+    flat = flat.xreplace({n: sp.Float(n) for n in flat.atoms(sp.Integer)})
+    if flat.has(sp.zoo, sp.nan):
+        raise ValueError(f"The expression {expr} divides by zero")
     return sp.lambdify([sp.Symbol(a) for a in args], flat, modules=[_NUMPY, "numpy"])
 
 

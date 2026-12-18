@@ -52,6 +52,29 @@ def test_rejects_bc_without_value():
         validate_spec(spec)
 
 
+def test_schema_errors_name_the_field():
+    spec = load(EXAMPLES[0])
+    spec["species"][0]["reaction"] = ""
+    with pytest.raises(SpecError) as error:
+        validate_spec(spec)
+    assert error.value.path == "species.0.reaction"
+
+
+def test_rejects_missing_or_extra_sides():
+    [path] = [p for p in EXAMPLES if p.stem == "heat-1d"]
+    spec = load(path)
+    del spec["species"][0]["boundaryConditions"]["right"]
+    with pytest.raises(SpecError, match="each of") as error:
+        validate_spec(spec)
+    assert error.value.path == "species.0.boundaryConditions"
+    spec["species"][0]["boundaryConditions"] |= {
+        "right": {"type": "neumann", "value": "0"},
+        "top": {"type": "neumann", "value": "0"},
+    }
+    with pytest.raises(SpecError, match="each of"):
+        validate_spec(spec)
+
+
 def test_problem_refuses_unsupported_features():
     spec = load(EXAMPLES[0])
     spec["features"] = ["integral"]

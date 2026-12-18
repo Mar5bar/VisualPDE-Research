@@ -90,3 +90,13 @@ def test_text_outside_the_web_syntax_is_refused_before_parsing(text):
 
 def test_the_web_syntax_is_accepted():
     parse_expression("ind(u_x > 0.5) * ind(v != 1.5e-3) + .5*H(t, 2)^2 - min(a, b, c)")
+
+
+def test_huge_powers_overflow_rather_than_run_for_ever():
+    with np.errstate(over="ignore"):
+        assert evaluate("9^9^9") == np.inf
+
+
+def test_division_by_zero_is_refused():
+    with pytest.raises(ValueError, match="divides by zero"):
+        numpy_function(parse_expression("1/0"), [])
