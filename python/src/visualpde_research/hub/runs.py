@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -18,13 +19,17 @@ import h5py
 import numpy as np
 
 from ..convergence import base_spacing, compare_solutions
+from ..grid import Grid
 from ..integration import Solution
 from ..run_directory import read_outline
 from ..spec import validate_spec
 from .backends import command, environment
 
 CANCEL_GRACE = 10  # seconds a backend has to stop before it is killed
-REFINEMENTS = (2, 4)  # a convergence check's runs divide the spacing by these (ADR 0007)
+# A convergence check's runs have spacing h / 2**level for levels from -MAX_COARSER to
+# MAX_FINER, the run itself being level 0 (ADR 0009).
+MAX_COARSER = 2
+MAX_FINER = 3
 
 
 class Runs:
@@ -34,6 +39,7 @@ class Runs:
         self.workspace = workspace
         self.processes: dict[str, subprocess.Popen[bytes]] = {}
         self.lock = threading.Lock()
+        self.refinable: dict[str, tuple[float, int]] = {}  # see refinement()
 
     def create(self, spec: dict[str, Any], options: dict[str, Any]) -> str:
         """Write a new run directory and return its name."""
@@ -67,65 +73,147 @@ class Runs:
                 creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),  # Windows
             )
 
-    def check_convergence(self, name: str, executable: Callable[[], str]) -> None:
+    def refinement(self, name: str) -> tuple[float, int]:
+        """Give the spacing a finished run's check halves and doubles, and how often it may double.
+
+        On the vertex grid a coarser grid must have half the steps along every side, so that
+        the grids nest, and at least four. On the web grid it must have at least four cells.
+        """
+        if name not in self.refinable:
+            if self.summary(name)["state"] != "done":
+                raise ValueError("Only a finished run's convergence can be checked")
+            directory = self.directory(name)
+            spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+            options = self.options(name)
+            grid_type = options.get("gridType", "vertex")
+            _, grid, _, _ = read_outline(directory / "result.h5")
+            spacing = base_spacing(spec, grid, grid_type, options.get("spacing"))
+            # The grid's own bounds, as the spec's may be expressions.
+            bounds = [(float(a[0]), float(a[-1])) for a in grid.axes]
+            steps = [len(axis) - 1 for axis in grid.axes]
+            coarsest = 0
+            for level in range(1, MAX_COARSER + 1):
+                if grid_type == "web":
+                    # floor(L / 2h) = floor(floor(L / h) / 2), and the web grid has a node per cell.
+                    coarse = [len(a) // 2**level for a in grid.axes]
+                    nested = True
+                else:
+                    h = spacing * 2**level
+                    coarse = [len(a) - 1 for a in Grid.from_bounds(bounds, h).axes]
+                    nested = [n * 2**level for n in coarse] == steps
+                if not nested or min(coarse) < 4:
+                    break
+                coarsest = level
+            self.refinable[name] = (spacing, coarsest)
+        return self.refinable[name]
+
+    def check_convergence(
+        self, name: str, coarser: int, finer: int, executable: Callable[[], str]
+    ) -> None:
         """Start the runs that check a finished run's convergence, or restart any that stopped.
 
+        The check compares the run with ``coarser`` runs at twice, four times... its spacing
+        and ``finer`` at half, a quarter... of it. Runs it already has are kept.
         ``executable`` gives the backend's executable, and is called only if a run starts.
         """
         # One request at a time, so that two tabs pressing the button start one check.
         with self.lock:
             directory = self.directory(name)
-            if self.summary(name)["state"] != "done":
-                raise ValueError("Only a finished run's convergence can be checked")
-            path = directory / "convergence.json"
-            names = json.loads(path.read_text(encoding="utf-8"))["runs"] if path.exists() else []
-            names += [None] * (1 + len(REFINEMENTS) - len(names))
-            names[0] = name
+            spacing, coarsest = self.refinement(name)
+            if not 0 <= coarser <= coarsest:
+                raise ValueError(f"This run's grid can be coarsened at most {coarsest} times")
+            if not 0 <= finer <= MAX_FINER:
+                raise ValueError(f"A check can refine the grid at most {MAX_FINER} times")
+            if coarser + finer < 2:
+                raise ValueError("A check needs at least three spacings to estimate an order")
             spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
             options = self.options(name)
-            _, grid, used, _ = read_outline(directory / "result.h5")
-            spacing = base_spacing(
-                spec, grid, options.get("gridType", "vertex"), options.get("spacing")
-            )
+            _, _, used, _ = read_outline(directory / "result.h5")
+            path = directory / "convergence.json"
+            levels = _levels(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else {}
+            levels[0] = name
             restart = ("new", "failed", "cancelled")
             fresh = []
-            for i, k in enumerate(REFINEMENTS, start=1):
-                if names[i] is not None and self.summary(names[i])["state"] not in restart:
+            for level in range(-coarser, finer + 1):
+                kept = level in levels and self.exists(levels[level])
+                if kept and self.summary(levels[level])["state"] not in restart:
                     continue
-                refined = options | {"spacing": spacing / k}
+                refined = options | {"spacing": spacing / 2**level}
                 if "dt" in used:
-                    refined["dt"] = used["dt"] / k**2  # keeps a fixed-step scheme stable
-                names[i] = self.create(spec, refined)
-                fresh.append(names[i])
+                    # Finer grids need a smaller step to stay stable. Coarser ones keep the run's,
+                    # as a larger one could break a stability limit set by the reactions.
+                    refined["dt"] = used["dt"] / 4 ** max(level, 0)
+                levels[level] = self.create(spec, refined)
+                fresh.append(levels[level])
             # Written before any run starts, so that a failed start can be retried.
-            path.write_text(json.dumps({"runs": names}), encoding="utf-8")
+            check = {"levels": {str(k): v for k, v in sorted(levels.items())}}
+            _write_json(path, check | {"range": [-coarser, finer]})
             if fresh:
                 path_to_backend = executable()
-                for refined_name in fresh:
-                    self.start(refined_name, path_to_backend)
+                for run_name in fresh:
+                    self.start(run_name, path_to_backend)
 
-    def convergence(self, name: str) -> dict[str, Any] | None:
-        """Describe a run's convergence check, if any: its runs, then their comparison."""
-        path = self.directory(name) / "convergence.json"
+    def convergence(self, name: str) -> dict[str, Any]:
+        """Describe a run's convergence check: its levels, then their comparison when done."""
+        directory = self.directory(name)
+        spacing, coarsest = self.refinement(name)
+        described: dict[str, Any] = {"spacing": spacing, "coarsest": coarsest, "finest": MAX_FINER}
+        path = directory / "convergence.json"
         if not path.exists():
-            return None
+            return described | {"levels": [], "comparison": None}
         check = json.loads(path.read_text(encoding="utf-8"))
-        runs = [self.summary(n) for n in check["runs"]]
-        if any(run["state"] != "done" for run in runs):
-            return {"runs": runs, "comparison": None}
-        if "comparison" not in check:
-            result = compare_solutions([_final(self.directory(n)) for n in check["runs"]])
-            check["comparison"] = {
+        levels = _levels(check)
+        lo, hi = check.get("range", [min(levels), max(levels)])
+        # A deleted run reads as stopped, so that checking again makes it afresh.
+        missing = {"name": None, "state": "deleted"}
+        shown = [
+            {
+                "level": k,
+                "spacing": spacing / 2**k,
+                "run": self.summary(levels[k]) if self.exists(levels.get(k)) else missing,
+            }
+            for k in range(lo, hi + 1)
+        ]
+        described |= {"levels": shown, "comparison": None}
+        if any(level["run"]["state"] != "done" for level in shown):
+            return described
+        names = [levels[k] for k in range(lo, hi + 1)]
+        if check.get("comparison", {}).get("runs") != names:
+            finals = [_final(self.directory(n)) for n in names]
+            result = compare_solutions(finals)
+            comparison = {
+                "runs": names,
                 "spacings": result.spacings.tolist(),
-                "differences": {k: v.tolist() for k, v in result.differences.items()},
-                # JSON has no infinity or NaN: an undefined order is null.
-                "orders": {
-                    k: [float(x) if np.isfinite(x) else None for x in v]
-                    for k, v in result.orders.items()
+                "nodes": [int(np.prod(s.grid.shape)) for s in finals],
+                "differences": _listed(result.differences),
+                "orders": _listed(result.orders),
+                "rmsDifferences": _listed(result.rms_differences),
+                "rmsOrders": _listed(result.rms_orders),
+                # The size of each species, against which to read its differences.
+                "scales": {
+                    k: _finite(np.nanmax(np.abs(v[-1]))) for k, v in finals[-1].fields.items()
                 },
             }
-            path.write_text(json.dumps(check), encoding="utf-8")
-        return {"runs": runs, "comparison": check["comparison"]}
+            # Kept only if the check didn't change, or its folder go, while comparing.
+            with self.lock:
+                if (
+                    path.exists()
+                    and _levels(json.loads(path.read_text(encoding="utf-8"))) == levels
+                ):
+                    _write_json(path, check | {"comparison": comparison})
+            return described | {"comparison": comparison}
+        return described | {"comparison": check["comparison"]}
+
+    def checks(self) -> dict[str, dict[str, Any]]:
+        """Map each run made for another's convergence check to that run, and its level."""
+        found = {}
+        for name in self.names():
+            path = self.workspace / name / "convergence.json"
+            if path.exists():
+                for level, run in _levels(json.loads(path.read_text(encoding="utf-8"))).items():
+                    if run != name:
+                        found[run] = {"checkOf": name, "level": level}
+        return found
 
     def cancel(self, name: str) -> None:
         process = self.processes.get(name)
@@ -145,6 +233,26 @@ class Runs:
         except (ProcessLookupError, PermissionError):
             # It ended just before the signal; macOS reports EPERM for an exited group.
             process.wait()
+
+    def delete(self, name: str) -> list[str]:
+        """Delete a run's folder, and those of its convergence check's runs; list them."""
+        with self.lock:
+            path = self.directory(name) / "convergence.json"
+            check = _levels(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else {}
+            names = [name, *(n for n in check.values() if n != name and self.exists(n))]
+            if any(self.summary(n)["state"] in ("starting", "running") for n in names):
+                raise ValueError("Stop the run, and its convergence check, before deleting it")
+            for n in names:
+                shutil.rmtree(self.directory(n))
+                self.processes.pop(n, None)
+                self.refinable.pop(n, None)
+            return names
+
+    def exists(self, name: str | None) -> bool:
+        try:
+            return name is not None and self.directory(name).is_dir()
+        except KeyError:
+            return False
 
     def names(self) -> list[str]:
         """List the runs in the workspace, newest first."""
@@ -185,6 +293,29 @@ class Runs:
         if recorded == "running":
             return "cancelled"  # the backend was stopped before it could say (ADR 0005)
         return recorded or ("failed" if process is not None else "new")
+
+
+def _levels(check: dict[str, Any]) -> dict[int, str]:
+    """Read the runs in a check by level, from either form of convergence.json."""
+    if "levels" in check:
+        return {int(k): v for k, v in check["levels"].items()}
+    return dict(enumerate(check["runs"]))  # the run, then half and a quarter of its spacing
+
+
+def _finite(x: float) -> float | None:
+    # JSON has no infinity or NaN: an undefined value is null.
+    return float(x) if np.isfinite(x) else None
+
+
+def _listed(values: dict[str, np.ndarray]) -> dict[str, list[float | None]]:
+    return {k: [_finite(x) for x in v] for k, v in values.items()}
+
+
+def _write_json(path: Path, data: dict[str, Any]) -> None:
+    # Replaced whole, so that a reader never sees half a file.
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(data), encoding="utf-8")
+    os.replace(partial, path)
 
 
 def last_progress(directory: Path) -> dict[str, Any] | None:

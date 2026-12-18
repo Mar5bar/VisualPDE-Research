@@ -6,14 +6,42 @@ The website solves each model fast enough to watch, so it uses a fixed grid and 
 
 Space is divided into a grid of points this far apart, and derivatives are replaced by second-order finite differences. Halving the spacing makes the error about four times smaller, but it doubles the number of points along each side (four times as many in 2D), and the solve takes longer still.
 
-**To check a result,** press **Check convergence** below it. The hub solves the model again at half and a quarter of the spacing, with the same settings, and compares the three solutions at the end time:
+**To check a result,** use **Check convergence** below it. The hub solves the model again on coarser and finer grids, doubling or halving the spacing each time, with the same settings otherwise, and compares the solutions at the end time. Choose how many of each:
 
-- **Change** is the largest difference between a solution and the coarser one before it. If the finest change is smaller than the accuracy you need, the original run is good enough. If not, refine further.
-- **Order** is how fast the changes shrink: 2 means that halving the spacing makes them four times smaller, as it should with these finite differences. An order well below 2 means the grid is still too coarse to resolve the solution, or the problem has a feature (such as a sharp front or a discontinuity) that limits the accuracy. On the browser's grid the domain changes slightly with the spacing, so expect an order nearer 1.
+- **Finer grids** test the run directly, but they are expensive. In 2D, each halving gives four times the nodes, and an explicit method such as RK45 also needs about four times the steps, so each finer grid takes about 16 times as long as the one before. The panel estimates the time before you start.
+- **Coarser grids** are cheap, at most a quarter of the time each in 2D (half in 1D), and still show how the changes shrink. They keep the run's time step, as a larger one could break a stability limit set by the reactions. On the default grid they are offered only while every side's number of steps can be halved exactly, so that the grids nest, and on either grid only while at least four steps remain.
 
-With one of the browser's methods, the time step is divided by four at each halving, which keeps the method stable and its error in time the same size as its error in space. That makes the finest run take about 64 times as long as the original in 1D, and 256 times in 2D. RK45 and BDF keep their tolerances, so once the changes reach about the tolerance they stop shrinking. RK45's steps are usually limited by stability, which shrinks them in the same way, so its check costs about as much; BDF's steps don't shrink, but each one costs more on a finer grid.
+At least three spacings are needed in all, to estimate an order. A check can be extended later, and keeps the runs it has.
 
-If a run in the check fails or is cancelled (for example by closing the hub), the check stops, and **Retry the convergence check** restarts just the runs that didn't finish.
+### What the numbers mean
+
+Write $u_h$ for the solution with spacing $h$ at the end time, and $\mathcal{G}$ for the nodes of the coarsest grid in the check. The **change** between successive spacings is
+
+$$d_h = \max_{x \in \mathcal{G}} \lvert u_h(x) - u_{h/2}(x) \rvert \quad\text{or}\quad d_h = \Big( \frac{1}{\lvert \mathcal{G} \rvert} \sum_{x \in \mathcal{G}} \lvert u_h(x) - u_{h/2}(x) \rvert^2 \Big)^{1/2},$$
+
+the largest or the root-mean-square difference: the discrete norms $\lVert u_h - u_{h/2} \rVert_\infty$ and $\lVert u_h - u_{h/2} \rVert_2 / \sqrt{N}$ on $\mathcal{G}$, with $N = \lvert \mathcal{G} \rvert$ nodes. The second approximates $\lVert u_h - u_{h/2} \rVert_{L^2} / \lvert \Omega \rvert^{1/2}$ on the domain $\Omega$. On the default grid, when the spacing divides every side, the finer grids contain every node of the coarser ones, so values are compared at the same points. Otherwise, and on the browser's grids, which never nest, the finer solutions are interpolated linearly onto $\mathcal{G}$.
+
+If the error behaves like $u_h - u \approx C h^p$ as $h \to 0$, with $C$ independent of $h$, then $d_h \approx (1 - 2^{-p}) \lVert C \rVert h^p$, so each halving divides the change by $2^p$. From three successive spacings, the **observed order** is
+
+$$p = \log_2 \frac{d_h}{d_{h/2}}.$$
+
+The finite differences here are second order, so expect $p \approx 2$. On the browser's grid the domain changes slightly with the spacing, so expect an order nearer 1. On the panel's log–log plot, the changes then lie along a line of slope $p$, beside dashed lines of slope 1 and 2.
+
+The **error of the run** then follows by Richardson extrapolation: $\lVert u_h - u \rVert \approx d_h / (1 - 2^{-p})$ from the change to the next finer run, or $d_{2h} / (2^p - 1)$ from the next coarser one if there is no finer run.
+
+### When to trust them
+
+All of this holds only in the **asymptotic regime**, where the $C h^p$ term dominates the error. The panel checks the signs, and says what it finds:
+
+- The changes must shrink as $h$ does. If they don't, the grids are too coarse to resolve the solution, and no order or error can be estimated.
+- Successive orders should agree; the panel asks for agreement to within 0.25. With only three spacings there is a single order and nothing to compare it with, so add a level to be sure.
+- The error in time must be negligible. RK45 and BDF control it only to their tolerances, so changes below about $\mathrm{rtol} \max \lvert u \rvert + \mathrm{atol}$ show the time stepping rather than the grid. The panel says when the finest change is within ten times this, and then gives no error. With one of the browser's methods, the time step is divided by four at each halving, which keeps the method stable and its error in time about the size of its error in space.
+
+The panel gives this run's error only when the changes shrink and the finest is well above the tolerance. When successive orders agree it states the error; with a single order, or orders that disagree, it calls the estimate rough.
+
+Models that form patterns can amplify small differences over time. A spot that moves by a node makes the largest difference big while the root mean square stays small, so compare both measures. The snapshots under the plot show every grid's solution at the time on the slider, on the same colour scale, which makes such differences easy to see.
+
+If a run in the check fails or is cancelled (for example by closing the hub), the check stops, and **Restart the check** starts again just the runs that didn't finish. Deleting one of a check's runs leaves a gap that restarting fills; deleting the run that was checked deletes its check's runs too.
 
 ## Grid
 

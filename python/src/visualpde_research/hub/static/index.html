@@ -45,8 +45,10 @@
           Runs you start appear here.
         </p>
         <p class="soft small">
-          Saved in <span id="workspace" class="path"></span>
+          Saved in
+          <a href="#" id="workspace" class="path" title="Open this folder"></a>
         </p>
+        <p class="error small" id="workspace-error"></p>
       </aside>
 
       <section id="settings" hidden>
@@ -189,12 +191,30 @@
       <section id="run" hidden>
         <h1 id="run-title"></h1>
         <p class="soft small" id="run-details"></p>
+        <p class="soft small" id="run-check" hidden>
+          A run at spacing <span id="run-check-level"></span> for the
+          convergence check of <a href="#" id="run-check-of"></a>.
+        </p>
         <div class="run-status">
           <span id="run-state"></span>
           <div class="progress"><div id="progress-bar"></div></div>
           <button id="cancel" hidden>Cancel</button>
           <button id="edit-run">Edit and rerun</button>
+          <button id="delete-run" hidden>Delete</button>
         </div>
+        <dialog id="delete-dialog" aria-labelledby="delete-heading">
+          <form method="dialog">
+            <h2 id="delete-heading">Delete this run?</h2>
+            <p id="delete-message"></p>
+            <p class="error" id="delete-error"></p>
+            <div class="dialog-actions">
+              <button value="keep" autofocus>Keep it</button>
+              <button value="delete" class="danger" id="confirm-delete">
+                Delete
+              </button>
+            </div>
+          </form>
+        </dialog>
         <p class="error" id="run-error"></p>
         <div id="viewer" hidden>
           <div class="controls">
@@ -212,22 +232,114 @@
             ><span id="colour-max"></span>
           </div>
           <p class="soft small" id="numerics"></p>
-          <div id="convergence" class="panel">
+          <div id="convergence" class="panel" hidden>
             <h3>
               Convergence
               <a class="help-link" href="#" data-help="numerics"
-                >How to read it</a
+                >More about convergence</a
               >
             </h3>
             <p class="soft small">
-              Solves again at half and a quarter of the spacing, and compares
-              the final times. Each halving multiplies the number of grid points
-              by 2 in 1D and 4 in 2D, so the check can take much longer than
-              this run did.
+              Solves the model again on coarser and finer grids, doubling or
+              halving the spacing each time, and compares the solutions at the
+              end time. The way the changes shrink shows whether the grid is
+              fine enough, and estimates this run's error.
             </p>
-            <button id="check-convergence" hidden>Check convergence</button>
-            <p id="convergence-state"></p>
-            <table id="convergence-table" hidden></table>
+            <div class="convergence-setup">
+              <label
+                >Coarser grids
+                <select id="coarser"></select>
+              </label>
+              <label
+                >Finer grids
+                <select id="finer"></select>
+              </label>
+              <button id="check-convergence">Check convergence</button>
+            </div>
+            <p class="soft small" id="convergence-cost"></p>
+            <p class="small" id="convergence-state"></p>
+            <div id="convergence-results" hidden>
+              <div id="convergence-verdict"></div>
+              <fieldset id="convergence-norm" class="choices">
+                <legend>Measure changes by</legend>
+                <label
+                  ><input type="radio" name="norm" value="max" checked /> the
+                  largest difference, $\lVert \cdot \rVert_\infty$</label
+                >
+                <label
+                  ><input type="radio" name="norm" value="rms" /> the root mean
+                  square, $\lVert \cdot \rVert_2 / \sqrt{N}$</label
+                >
+              </fieldset>
+              <div class="convergence-figures">
+                <svg id="convergence-plot" role="img" aria-label="The changes against the grid spacing, on log–log axes"></svg>
+                <div class="table-scroll">
+                  <table id="convergence-table"></table>
+                </div>
+              </div>
+              <details id="convergence-maths">
+                <summary>What these numbers mean</summary>
+                <p>
+                  Write $u_h$ for the solution with grid spacing $h$ at the end
+                  time, and $\mathcal{G}$ for the nodes of the coarsest grid in
+                  the check. The <b>change</b> between successive spacings is
+                </p>
+                <p>
+                  $$d_h = \max_{x \in \mathcal{G}} \lvert u_h(x) - u_{h/2}(x)
+                  \rvert \quad\text{or}\quad d_h = \Big( \frac{1}{\lvert
+                  \mathcal{G} \rvert} \sum_{x \in \mathcal{G}} \lvert u_h(x) -
+                  u_{h/2}(x) \rvert^2 \Big)^{1/2},$$
+                </p>
+                <p>
+                  the largest or the root-mean-square difference: the discrete
+                  norms $\lVert u_h - u_{h/2} \rVert_\infty$ and
+                  $\lVert u_h - u_{h/2} \rVert_2 / \sqrt{N}$ on $\mathcal{G}$,
+                  with $N = \lvert \mathcal{G} \rvert$ nodes. The second
+                  approximates $\lVert u_h - u_{h/2} \rVert_{L^2} /
+                  \lvert \Omega \rvert^{1/2}$ on the domain $\Omega$. On the default
+                  grid, when the spacing divides every side, the finer grids
+                  contain every node of the coarser ones, so values are compared
+                  at the same points. Otherwise, and on the browser's grids,
+                  which never nest, the finer solutions are interpolated
+                  linearly onto $\mathcal{G}$.
+                </p>
+                <p>
+                  If the error behaves like $u_h - u \approx C h^p$ as
+                  $h \to 0$, with $C$ independent of $h$, then
+                  $d_h \approx (1 - 2^{-p}) \lVert C \rVert h^p$: each halving
+                  divides the change by $2^p$. From three successive spacings,
+                  the <b>observed order</b> is
+                </p>
+                <p>$$p = \log_2 \frac{d_h}{d_{h/2}}.$$</p>
+                <p>
+                  These finite differences are second order, so expect
+                  $p \approx 2$, or nearer 1 on the browser's grid, whose domain
+                  changes slightly with the spacing. On the log–log plot, the
+                  changes then lie along a line of slope $p$.
+                </p>
+                <p>
+                  The error of this run follows by Richardson extrapolation:
+                  $\lVert u_h - u \rVert \approx d_h / (1 - 2^{-p})$ from the
+                  change to the next finer run, or
+                  $d_{2h} / (2^p - 1)$ from the next coarser one if there is no
+                  finer run.
+                </p>
+                <p>
+                  All of this holds only in the <b>asymptotic regime</b>, where
+                  the $C h^p$ term dominates the error. The signs are that the
+                  changes shrink as $h$ does and that successive orders agree.
+                  It also assumes that the error in time is negligible. RK45 and
+                  BDF control it only to their tolerances, so changes below
+                  about $\mathrm{rtol} \max \lvert u \rvert + \mathrm{atol}$
+                  show the time stepping rather than the grid, and the panel then
+                  gives no error. Finally, models
+                  that form patterns can amplify small differences: a spot that
+                  moves by a node makes the largest difference big while the
+                  root mean square stays small, so compare both.
+                </p>
+              </details>
+            </div>
+            <div id="convergence-snapshots" class="snapshots"></div>
           </div>
         </div>
         <details id="log-details">

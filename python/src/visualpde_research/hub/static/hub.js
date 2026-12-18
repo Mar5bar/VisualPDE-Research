@@ -1,5 +1,6 @@
 // The hub's page: settings, new runs, progress and the results viewer (docs/decisions/0006-hub.md).
 import { getColours } from "./colourmaps.js";
+import { drawConvergence, drawField, drawLine } from "./plots.js";
 import { marked } from "./marked/marked.esm.js";
 import { CHANNEL, MAX_AGE, WAITING } from "./handoff.js";
 
@@ -486,13 +487,61 @@ function loadMathJax() {
   });
 }
 
+let mathsReady = false;
+
+// MathJax, loaded once; a failed load is tried again next time.
+function whenMaths() {
+  mathjax ??= loadMathJax().then(() => {
+    mathsReady = true;
+  });
+  return mathjax.catch((error) => {
+    mathjax = null;
+    throw error;
+  });
+}
+
+// Inline maths, typeset at once if MathJax has loaded, and otherwise shown as TeX until it has.
+function maths(tex) {
+  const span = document.createElement("span");
+  span.className = "maths";
+  const typeset = () => span.replaceChildren(window.MathJax.tex2svg(tex, { display: false }));
+  if (mathsReady) {
+    typeset();
+  } else {
+    span.textContent = tex;
+    whenMaths().then(typeset, () => {});
+  }
+  return span;
+}
+
+// Text with $...$ around its maths, as nodes. Only for text the hub writes: a user's title may
+// contain dollars.
+const prose = (text) => text.split(/\$([^$]+)\$/).map((part, i) => (i % 2 ? maths(part) : part));
+const setProse = (element, text) => element.replaceChildren(...prose(text));
+
+// MathJax's SVG for maths in a plot, or null without MathJax.
+const plotMaths = (tex) =>
+  mathsReady ? window.MathJax.tex2svg(tex, { display: false }).querySelector("svg") : null;
+
+// A number in TeX: plain if moderate, otherwise in scientific notation. Trailing zeros are
+// dropped unless `fixed`, as a table's columns keep them.
+function texNumber(v, digits = 4, fixed = false) {
+  if (v === 0) return "0";
+  const k = Math.floor(Math.log10(Math.abs(v)));
+  if (fixed && k >= -3 && k < digits) return v.toPrecision(digits);
+  if (k >= -3 && k <= 4) return String(Number(v.toPrecision(digits)));
+  const m = Number((v / 10 ** k).toPrecision(digits));
+  return m === 1 ? `10^{${k}}` : `${m} \\times 10^{${k}}`;
+}
+
+// A count in TeX, with thousands separated by commas.
+const texCount = (n) => n.toLocaleString("en-GB").replaceAll(",", "{,}");
+
 // The typeset equations, or a note saying why there are none.
 async function typeset(tex) {
-  mathjax ??= loadMathJax();
   try {
-    await mathjax;
+    await whenMaths();
   } catch (error) {
-    mathjax = null; // try again next time
     return error.message;
   }
   return window.MathJax.tex2svgPromise(tex, { display: true });
@@ -529,7 +578,7 @@ async function openHelp(page, replace = false) {
   // Markdown would read the underscores and asterisks in maths as emphasis, so set the maths
   // aside, marked by private-use characters that no page contains. Code is left alone.
   const maths = [];
-  const markdown = text.replace(/(`+)[\s\S]*?\1|\$[^$\n]+\$/g, (m, code) =>
+  const markdown = text.replace(/(`+)[\s\S]*?\1|\$\$[\s\S]+?\$\$|\$[^$\n]+\$/g, (m, code) =>
     code ? m : `\uE000${maths.push(m) - 1}\uE001`,
   );
   const body = $("help-body");
@@ -541,7 +590,9 @@ async function openHelp(page, replace = false) {
     .replace(
       /\uE000(\d+)\uE001([,.;:)]?)/g,
       (_, i, after) =>
-        `<span class="nowrap">${escapeHtml(maths[i])}${after}</span>`,
+        maths[i].startsWith("$$")
+          ? escapeHtml(maths[i]) + after
+          : `<span class="nowrap">${escapeHtml(maths[i])}${after}</span>`,
     );
   for (const link of body.querySelectorAll("a[href]")) {
     const href = link.getAttribute("href");
@@ -555,8 +606,7 @@ async function openHelp(page, replace = false) {
     }
   }
   window.scrollTo(0, 0);
-  mathjax ??= loadMathJax();
-  await mathjax.then(
+  await whenMaths().then(
     () => window.MathJax.typesetPromise([body]),
     () => {},
   );
@@ -570,40 +620,74 @@ function escapeHtml(text) {
 
 // The list of runs
 
+let listed = []; // the runs last listed
+
 async function refreshRuns() {
   const runs = await getJson("runs");
+  listed = runs;
   // The list is rebuilt during runs, several times a second, so keep the keyboard's place in it.
   const focused = document.activeElement?.closest("#runs a")?.dataset.name;
+  // A convergence check's runs are listed under the run they check, coarsest first.
+  const names = new Set(runs.map((run) => run.name));
+  const checked = new Map();
+  for (const run of runs.filter((run) => names.has(run.checkOf))) {
+    checked.set(run.checkOf, [...(checked.get(run.checkOf) ?? []), run]);
+  }
   $("runs").replaceChildren(
-    ...runs.map((run) => {
-      const link = document.createElement("a");
-      link.href = `#run/${run.name}`;
-      link.dataset.name = run.name;
-      link.classList.toggle("selected", run.name === current);
-      const title = document.createElement("div");
-      title.className = "title";
-      title.textContent = run.title;
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      const badge = document.createElement("span");
-      badge.className = `state state-${run.state}`;
-      badge.textContent = describeState(run);
-      meta.append(
-        badge,
-        ` · ${BACKEND_NAMES[run.backend] ?? run.backend} · ${started(run.name)}`,
-      );
-      link.append(title, meta);
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
-        openRun(run.name);
-      });
-      const item = document.createElement("li");
-      item.append(link);
-      return item;
-    }),
+    ...runs
+      .filter((run) => !names.has(run.checkOf))
+      .map((run) => {
+        const item = document.createElement("li");
+        item.append(runLink(run, [run.title]));
+        const check = checked.get(run.name);
+        if (check) {
+          const list = document.createElement("ul");
+          list.className = "check-runs";
+          list.setAttribute("aria-label", "Its convergence check");
+          check.sort((a, b) => a.level - b.level);
+          for (const refined of check) {
+            const child = document.createElement("li");
+            child.append(runLink(refined, prose(`Spacing $${levelName(refined.level)}$`)));
+            list.append(child);
+          }
+          item.append(list);
+        }
+        return item;
+      }),
   );
   if (focused) $("runs").querySelector(`[data-name="${focused}"]`)?.focus();
   $("runs-empty").hidden = runs.length > 0;
+}
+
+function runLink(run, content) {
+  const link = document.createElement("a");
+  link.href = `#run/${run.name}`;
+  link.dataset.name = run.name;
+  link.classList.toggle("selected", run.name === current);
+  const title = document.createElement("div");
+  title.className = "title";
+  title.append(...content);
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  const badge = document.createElement("span");
+  badge.className = `state state-${run.state}`;
+  badge.textContent = describeState(run);
+  meta.append(badge);
+  if (!run.checkOf) {
+    meta.append(` · ${BACKEND_NAMES[run.backend] ?? run.backend} · ${started(run.name)}`);
+  }
+  link.append(title, meta);
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    openRun(run.name);
+  });
+  return link;
+}
+
+// A convergence check's spacing as a multiple of the run's own, h: 4h, 2h, h, h/2, ...
+function levelName(level) {
+  if (level === 0) return "h";
+  return level < 0 ? `${2 ** -level}h` : `h/${2 ** level}`;
 }
 
 // When a run started, from its folder's name (Runs.create in runs.py).
@@ -632,6 +716,7 @@ const OPTION_NAMES = {
 
 const STATE_NAMES = {
   new: "Not started",
+  deleted: "Deleted",
   starting: "Starting",
   running: "Running",
   done: "Finished",
@@ -639,10 +724,12 @@ const STATE_NAMES = {
   cancelled: "Cancelled",
 };
 
+// An option in words, with $...$ around a number.
 function describeOption(key, value) {
   if (key === "method") return METHOD_NAMES[value] ?? value;
   if (key === "gridType") return value === "web" ? "the browser's grid" : `${value} grid`;
-  return `${OPTION_NAMES[key]} ${value}`;
+  const number = Number(value);
+  return `${OPTION_NAMES[key]} ${Number.isFinite(number) ? `$${texNumber(number, 6)}$` : value}`;
 }
 
 function describeState(run) {
@@ -652,10 +739,10 @@ function describeState(run) {
   return `Running, ${(100 * fraction).toFixed(fraction < 0.1 ? 1 : 0)}%`;
 }
 
-// The state, and the time reached.
+// The state, and the time reached, with $...$ around the maths.
 function describeProgress(run) {
   const t = run.progress?.t;
-  return describeState(run) + (t != null ? ` (t = ${t.toPrecision(4)})` : "");
+  return describeState(run) + (t != null ? ` ($t = ${texNumber(t)}$)` : "");
 }
 
 // One run
@@ -673,6 +760,7 @@ async function openRun(name, replace = false) {
   }
   $("run-state").className = "";
   $("cancel").hidden = true;
+  $("delete-run").hidden = true;
   document.querySelector(".progress").hidden = true;
   let run;
   try {
@@ -688,12 +776,22 @@ async function openRun(name, replace = false) {
   const options = Object.entries(run.options)
     .filter(([key]) => key in OPTION_NAMES)
     .map(([key, value]) => describeOption(key, value));
-  $("run-details").textContent = [
+  setProse($("run-details"), [
     BACKEND_NAMES[run.options.backend] ?? run.options.backend,
     `started ${started(name)}`,
     ...options,
-  ].join(" · ");
+  ].join(" · "));
   $("run-details").title = `Folder: ${name}`;
+  $("run-check").hidden = !run.checkOf;
+  if (run.checkOf) {
+    setProse($("run-check-level"), `$${levelName(run.level)}$`);
+    $("run-check-of").href = `#run/${run.checkOf}`;
+    $("run-check-of").textContent = `the run started ${started(run.checkOf)}`;
+    $("run-check-of").onclick = (event) => {
+      event.preventDefault();
+      openRun(run.checkOf);
+    };
+  }
   updateRun(run);
   refreshRuns();
   if (run.state === "starting" || run.state === "running") {
@@ -720,9 +818,10 @@ function updateRun(run) {
   const fraction = run.state === "done" ? 1 : (run.progress?.fraction ?? 0);
   $("progress-bar").style.width = `${100 * fraction}%`;
   $("run-state").className = `state state-${run.state}`;
-  $("run-state").textContent = describeProgress(run);
+  setProse($("run-state"), describeProgress(run));
   const active = ["starting", "running"].includes(run.state);
   $("cancel").hidden = !active;
+  $("delete-run").hidden = active;
   document.querySelector(".progress").hidden = !active;
   $("run-error").textContent = run.error ?? "";
   if (run.state === "failed" || run.state === "cancelled") loadLog(run.name);
@@ -748,6 +847,7 @@ async function showResult(name, run) {
     plot: outputs.plot,
     range: run.colourRange,
     frames: new Map(),
+    shownRange: null,
     colours: colourTable(outputs.colourmap, outputs.flipColourmap),
   });
   const names = outline.species;
@@ -755,113 +855,364 @@ async function showResult(name, run) {
   $("species").value = names.includes(outputs.plot) ? outputs.plot : names[0];
   $("time").max = outline.t.length - 1;
   $("time").value = outline.t.length - 1;
-  $("numerics").textContent = describeNumerics(outline.attributes);
+  setProse($("numerics"), describeNumerics(outline.attributes));
   $("viewer").hidden = false;
-  showConvergence(name);
   document.querySelector(".colourbar").hidden = outline.axes.length === 1;
   drawColourbar();
   await draw();
+  if (current === name && !run.checkOf) showConvergence(name);
 }
 
-// Convergence checks (ADR 0007)
+// Convergence checks (ADR 0009)
 
 let convergenceTimer = null;
 let convergenceRequest = 0; // only the latest request may update the page
+let check = null; // the run's check, as /convergence describes it
+const snapshotOutlines = new Map(); // each check run's result outline, by run name
+const snapshotFrames = new Map(); // and its frames, by run, species and index
 
 function resetConvergence() {
   clearTimeout(convergenceTimer);
   convergenceRequest++;
-  $("check-convergence").hidden = true;
-  $("check-convergence").disabled = false;
-  $("convergence-table").hidden = true;
+  check = null;
+  snapshotOutlines.clear();
+  snapshotFrames.clear();
+  $("convergence").hidden = true;
+  $("convergence-results").hidden = true;
   $("convergence-state").textContent = "";
+  $("convergence-cost").textContent = "";
+  $("convergence-snapshots").replaceChildren();
 }
 
-// The check's runs after the first, at these fractions of its spacing (REFINEMENTS in runs.py).
-const REFINED = ["Half the spacing", "A quarter of the spacing"];
+const active = (run) => ["starting", "running"].includes(run.state);
+const stoppedRun = (run) => run.state !== "done" && !active(run);
 
 // Polling replaces what is shown only once the answer arrives, so the panel doesn't flicker.
-async function showConvergence(name, start = false) {
+// With levels, starts or extends the check first.
+async function showConvergence(name, levels = null) {
   clearTimeout(convergenceTimer);
   const request = ++convergenceRequest;
-  let check;
+  const first = check === null;
+  let described;
   try {
     const path = `runs/${encodeURIComponent(name)}/convergence`;
-    check = await (await api(path, start ? { method: "POST" } : {})).json();
+    described = await (await api(path, levels ? { method: "POST", body: levels } : {})).json();
   } catch (error) {
     if (request !== convergenceRequest) return;
-    $("check-convergence").hidden = false;
+    $("convergence").hidden = false;
+    $("check-convergence").disabled = false;
     $("convergence-state").textContent = error.message;
     return;
   }
   if (request !== convergenceRequest) return;
-  const button = $("check-convergence");
-  button.textContent = "Check convergence";
-  button.disabled = false;
-  button.hidden = check !== null;
-  $("convergence-table").hidden = !check?.comparison;
-  $("convergence-state").textContent = "";
-  if (!check) return;
-  refreshRuns(); // the check's runs are listed with the others
-  const active = (run) => ["starting", "running"].includes(run.state);
-  if (check.comparison) {
-    renderConvergence(check.comparison);
-  } else if (check.runs.some(active)) {
-    $("convergence-state").textContent = check.runs
-      .slice(1)
-      .map((run, i) => `${REFINED[i]}: ${describeProgress(run)}.`)
+  check = described;
+  $("convergence").hidden = false;
+  if (first || levels) chooseLevels();
+  if (check.levels.length) refreshRuns(); // the check's runs are listed with the others
+  const running = check.levels.some((level) => active(level.run));
+  let state = "";
+  if (running) {
+    state = check.levels
+      .filter((level) => level.level !== 0)
+      .map((level) => `Spacing ${levelMaths(level)}: ${describeProgress(level.run)}.`)
       .join("\n");
-    convergenceTimer = setTimeout(() => showConvergence(name), 1000);
-  } else {
-    // Retrying restarts only the runs that stopped.
-    button.textContent = "Retry the convergence check";
-    button.hidden = false;
-    $("convergence-state").textContent =
-      "The convergence check stopped before its runs finished. Open them from the list to see why.";
+  } else if (check.levels.some((level) => level.run.state === "deleted")) {
+    state = "A run in this check was deleted. Restart the check to make it again.";
+  } else if (check.levels.some((level) => stoppedRun(level.run))) {
+    state =
+      "The check stopped before its runs finished. Open them from the list to see why, or " +
+      "restart the check.";
+  }
+  setProse($("convergence-state"), state);
+  $("convergence-results").hidden = !check.comparison;
+  if (check.comparison) renderComparison();
+  estimateCost();
+  drawSnapshots();
+  if (running) convergenceTimer = setTimeout(() => showConvergence(name), 1000);
+}
+
+// A level's spacing, as maths: $h/2 = 0.25$.
+const levelMaths = (level) => `$${levelName(level.level)} = ${texNumber(level.spacing)}$`;
+
+// The level menus, set to the check's levels, or one coarser and one finer grid by default.
+function chooseLevels() {
+  const fill = (select, most) =>
+    select.replaceChildren(...Array.from({ length: most + 1 }, (_, k) => new Option(k, k)));
+  fill($("coarser"), check.coarsest);
+  fill($("finer"), check.finest);
+  const levels = check.levels.map((level) => level.level);
+  const coarser = levels.length ? -levels[0] : Math.min(1, check.coarsest);
+  $("coarser").value = coarser;
+  $("finer").value = levels.length ? levels.at(-1) : 2 - coarser;
+}
+
+// Roughly how long the chosen runs not yet done will take, from this run's time: each halving
+// multiplies the nodes by 2^d, and an explicit method's steps by 4, as stability requires.
+function estimateCost() {
+  if (!check || !viewer.outline) return;
+  const [coarser, finer] = [Number($("coarser").value), Number($("finer").value)];
+  const { attributes, axes } = viewer.outline;
+  const done = new Set(check.levels.filter((l) => l.run.state === "done").map((l) => l.level));
+  const implicit = ["BDF", "Radau"].includes(attributes.method);
+  const nodes = 2 ** axes.length;
+  let seconds = 0;
+  for (let level = -coarser; level <= finer; level++) {
+    // Coarser grids keep the run's step, so only their nodes shrink.
+    const growth = level > 0 && !implicit ? 4 * nodes : nodes;
+    if (!done.has(level)) seconds += attributes.wallTime * growth ** level;
+  }
+  const enough = coarser + finer >= 2;
+  const ranged = check.levels.length
+    ? -check.levels[0].level === coarser && check.levels.at(-1).level === finer
+    : false;
+  const stopped = check.levels.some((l) => stoppedRun(l.run));
+  $("check-convergence").disabled = !enough || (ranged && !stopped);
+  $("check-convergence").textContent = !check.levels.length
+    ? "Check convergence"
+    : ranged && stopped
+      ? "Restart the check"
+      : "Update the check";
+  let cost = "";
+  if (!enough) {
+    cost = "Choose at least three spacings in all, to estimate an order.";
+  } else if (seconds > 0 && !$("check-convergence").disabled) {
+    const each = implicit
+      ? `at least ${nodes} times as long, as it has ${nodes} times the nodes`
+      : `about ${4 * nodes} times as long: ${nodes} times the nodes, and 4 times the steps ` +
+        "for stability";
+    cost =
+      `${implicit ? "At least" : "About"} ${duration(seconds)} more, from this run's ` +
+      `${duration(attributes.wallTime)}. Each finer grid takes ${each}.`;
+  }
+  $("convergence-cost").textContent = cost;
+}
+
+function duration(seconds) {
+  if (seconds < 1) return "under a second";
+  if (seconds < 90) return `${Math.round(seconds)} s`;
+  if (seconds < 5400) return `${Math.round(seconds / 60)} minutes`;
+  return `${(seconds / 3600).toFixed(1)} hours`;
+}
+
+const SERIES_COLOURS = ["var(--link-color)", "#e8710a", "#12a4b4", "#d13b8a", "#7a8c00"];
+
+async function renderComparison() {
+  const { comparison } = check;
+  // The plot's labels are typeset, so wait for MathJax, or its failure.
+  await whenMaths().catch(() => {});
+  if (check?.comparison !== comparison) return;
+  const rms = document.querySelector('input[name="norm"]:checked').value === "rms";
+  const differences = rms ? comparison.rmsDifferences : comparison.differences;
+  const orders = rms ? comparison.rmsOrders : comparison.orders;
+  const names = Object.keys(differences);
+  const levels = check.levels.map((level) => level.level);
+  const shown = (v, digits) => (v == null ? "–" : `$${texNumber(v, digits, true)}$`);
+  const cell = (tag, text) => {
+    const element = document.createElement(tag);
+    element.append(...prose(text));
+    return element;
+  };
+  const header = document.createElement("tr");
+  header.append(
+    cell("th", "Spacing $h$"),
+    cell("th", "Nodes"),
+    ...names.flatMap((n) => [cell("th", `Change $d_h$ in $${n}$`), cell("th", "Order $p$")]),
+  );
+  const rows = comparison.spacings.map((h, k) => {
+    const row = document.createElement("tr");
+    row.classList.toggle("this-run", levels[k] === 0);
+    row.append(
+      cell("td", `$${levelName(levels[k])} = ${texNumber(h)}$`),
+      cell("td", `$${texCount(comparison.nodes[k])}$`),
+      ...names.flatMap((n) => [
+        cell("td", k === 0 ? "" : shown(differences[n][k - 1], 3)),
+        cell("td", k < 2 ? "" : shown(orders[n][k - 2], 3)),
+      ]),
+    );
+    return row;
+  });
+  $("convergence-table").replaceChildren(header, ...rows);
+  // Each change is plotted at the coarser of its two spacings.
+  drawConvergence(
+    $("convergence-plot"),
+    comparison.spacings,
+    names.map((n, i) => ({ label: n, values: differences[n], colour: SERIES_COLOURS[i % 5] })),
+    {
+      yLabel: rms
+        ? "d_h = \\lVert u_h - u_{h/2} \\rVert_2 / \\sqrt{N}"
+        : "d_h = \\lVert u_h - u_{h/2} \\rVert_\\infty",
+      maths: plotMaths,
+      number: (v) => texNumber(v, 2),
+    },
+  );
+  // Species with the same verdict share a paragraph.
+  const verdicts = new Map();
+  for (const n of names) {
+    const norm = rms ? "_2 / \\sqrt{N}" : "_\\infty";
+    const text = verdict(n, differences[n], orders[n], comparison.scales[n], levels, norm);
+    verdicts.set(text, [...(verdicts.get(text) ?? []), n]);
+  }
+  $("convergence-verdict").replaceChildren(
+    ...[...verdicts].map(([text, species]) => {
+      const p = document.createElement("p");
+      const strong = document.createElement("strong");
+      strong.append(...prose(`${species.map((n) => `$${n}$`).join(", ")}: `));
+      p.append(strong, ...prose(text));
+      return p;
+    }),
+  );
+  const explanation = $("convergence-maths");
+  if (window.MathJax?.typesetPromise && !explanation.querySelector("mjx-container")) {
+    window.MathJax.typesetPromise([explanation, $("convergence-norm")]);
   }
 }
 
-function renderConvergence({ spacings, differences, orders }) {
-  const names = Object.keys(differences);
-  const cell = (tag, text) => {
-    const element = document.createElement(tag);
-    element.textContent = text;
-    return element;
-  };
-  const row = (tag, texts) => {
-    const tr = document.createElement("tr");
-    tr.append(...texts.map((text) => cell(tag, text)));
-    return tr;
-  };
-  const shown = (v, digits) => (v == null ? "–" : v.toPrecision(digits));
-  const header = ["Spacing", ...names.flatMap((n) => [`Change in ${n}`, "Order"])];
-  const body = spacings.map((h, k) => [
-    shown(h, 4),
-    ...names.flatMap((n) => [
-      k === 0 ? "" : shown(differences[n][k - 1], 3),
-      k < 2 ? "" : shown(orders[n][k - 2], 3),
-    ]),
-  ]);
-  $("convergence-table").replaceChildren(
-    row("th", header),
-    ...body.map((texts) => row("td", texts)),
+// What the changes in one species say, with the conditions that make the estimates sound
+// (the explanation under "What these numbers mean").
+function verdict(name, d, p, scale, levels, norm) {
+  const { rtol, atol } = viewer.outline.attributes;
+  // Adaptive methods leave an error in time of about this size, which no grid removes.
+  const floor = rtol != null && scale != null ? rtol * scale + (atol ?? 0) : 0;
+  const tolerance =
+    "the time-stepping tolerance, " +
+    `$\\mathrm{rtol} \\max\\lvert ${name} \\rvert + \\mathrm{atol} \\approx ${texNumber(floor, 2)}$`;
+  if (d.some((v) => v == null)) return "The changes could not be measured.";
+  if (d.every((v) => v <= 1e-12 * Math.max(scale ?? 0, 1))) {
+    return "The solutions agree to rounding error, so the discretisation is exact here.";
+  }
+  const nearFloor = floor > 0 && d.at(-1) < 10 * floor;
+  if (d.some((v, k) => k > 0 && v >= d[k - 1])) {
+    if (nearFloor) {
+      return (
+        `The changes stop shrinking near ${tolerance}, so they show the error of the time ` +
+        "stepping, not of the grid. Lower rtol and atol to see the grid's error."
+      );
+    }
+    return (
+      "The changes don't shrink as the grid is refined, so these grids are not yet in the " +
+      "asymptotic regime, and no order or error can be estimated. The grids may be too coarse " +
+      "to resolve the solution, or small differences may have grown over time, as they can in " +
+      "models that form patterns."
+    );
+  }
+  if (p.some((v) => v == null)) return "A change is exactly zero, so no order can be computed.";
+  const last = p.at(-1);
+  const agree = p.length > 1 && Math.abs(last - p.at(-2)) <= 0.25;
+  let text = `The changes shrink with observed order $p = ${last.toFixed(2)}$`;
+  if (p.length === 1) {
+    text += ", from a single pair of changes. Add a coarser or finer grid to see whether it holds.";
+  } else if (agree) {
+    text +=
+      `, consistent with the order before it, $${p.at(-2).toFixed(2)}$, so the grids appear ` +
+      "to be in the asymptotic regime.";
+  } else {
+    text +=
+      `, but the order before it was $${p.at(-2).toFixed(2)}$, so the grids are not yet in ` +
+      "the asymptotic regime.";
+  }
+  if (nearFloor) {
+    return (
+      text +
+      ` The finest change is within ten times ${tolerance}, so it may show the time stepping ` +
+      "rather than the grid, and no error is estimated."
+    );
+  }
+  // Richardson extrapolation for this run, from the change to the next finer run if there is one.
+  const k0 = levels.indexOf(0);
+  const error = k0 < d.length ? d[k0] / (1 - 2 ** -last) : d[k0 - 1] / (2 ** last - 1);
+  const share = scale > 0 ? `, or $${texNumber((100 * error) / scale, 2)}\\%$ of $\\max\\lvert ${name} \\rvert$` : "";
+  const estimate = `$\\lVert ${name}_h - ${name} \\rVert${norm} \\approx ${texNumber(error, 2)}$${share}`;
+  return agree
+    ? `${text} This run's error is about ${estimate}.`
+    : `${text} If that order holds, this run's error is about ${estimate}, but treat this as rough.`;
+}
+
+// The solution at the shown time and species on every grid in the check, on this run's colour
+// scale. Each frame is fetched as needed, so this follows the slider when it is let go.
+async function drawSnapshots() {
+  const container = $("convergence-snapshots");
+  if (!check?.levels.length || !viewer.shownRange) return container.replaceChildren();
+  const request = convergenceRequest;
+  const species = $("species").value;
+  const t = viewer.outline.t[Number($("time").value)];
+  const figures = check.levels.map((level) => {
+    let figure = container.querySelector(`[data-level="${level.level}"]`);
+    if (!figure) {
+      figure = document.createElement("figure");
+      figure.dataset.level = level.level;
+      const link = document.createElement("a");
+      link.append(document.createElement("canvas"));
+      figure.append(link, document.createElement("figcaption"));
+    }
+    figure.classList.toggle("this-run", level.level === 0);
+    const caption =
+      levelMaths(level) +
+      (level.level === 0 ? " (this run)" : level.run.state === "done" ? "" : `: ${describeState(level.run)}`);
+    setProse(figure.querySelector("figcaption"), caption);
+    // A link to each other run that exists; this run's own is plain.
+    const link = figure.querySelector("a");
+    const name = level.level === 0 ? null : level.run.name;
+    if (name) {
+      link.href = `#run/${name}`;
+      link.setAttribute("aria-label", `Open the run at spacing ${levelName(level.level)}`);
+      link.onclick = (event) => {
+        event.preventDefault();
+        openRun(name);
+      };
+    } else {
+      link.removeAttribute("href");
+      link.removeAttribute("aria-label");
+      link.onclick = null;
+    }
+    return figure;
+  });
+  container.replaceChildren(...figures);
+  await Promise.all(
+    check.levels.map(async (level, i) => {
+      if (level.run.state !== "done") return;
+      const run = level.run.name;
+      if (!snapshotOutlines.has(run)) {
+        snapshotOutlines.set(run, await getJson(`runs/${encodeURIComponent(run)}/result`));
+      }
+      const outline = snapshotOutlines.get(run);
+      // The frame nearest the shown time, as the runs may save different times.
+      const index = outline.t.reduce(
+        (best, s, k) => (Math.abs(s - t) < Math.abs(outline.t[best] - t) ? k : best),
+        0,
+      );
+      const key = `${run}/${species}/${index}`;
+      if (!snapshotFrames.has(key)) {
+        const path =
+          `runs/${encodeURIComponent(run)}/frame` +
+          `?species=${encodeURIComponent(species)}&index=${index}`;
+        snapshotFrames.set(key, new Float32Array(await (await api(path)).arrayBuffer()));
+        // Fine grids' frames are large, so keep only the most recent.
+        if (snapshotFrames.size > 40) snapshotFrames.delete(snapshotFrames.keys().next().value);
+      }
+      const canvas = figures[i].querySelector("canvas");
+      const [lo, hi] = viewer.shownRange;
+      // Polling redraws the panel every second, so a snapshot is drawn only when it changes.
+      const drawn = `${key}/${lo}/${hi}`;
+      if (request !== convergenceRequest || canvas.dataset.drawn === drawn) return;
+      canvas.dataset.drawn = drawn;
+      const values = snapshotFrames.get(key);
+      if (outline.axes.length === 1) drawLine(canvas, outline.axes, values, lo, hi);
+      else drawField(canvas, outline.axes, values, lo, hi, viewer.colours);
+    }),
   );
 }
 
-// The numerical choices a result records, in words.
+// The numerical choices a result records, in words, with $...$ around the numbers.
 function describeNumerics(attributes) {
   // Spacings come from node coordinates, so round away their last digits.
-  const shown = (v) => Number(v.toPrecision(6));
-  const spacings = [].concat(attributes.spacing ?? []).map(shown);
+  const spacings = [...new Set([].concat(attributes.spacing ?? []).map((v) => texNumber(v, 6)))];
   const parts = [
     METHOD_NAMES[attributes.method] ?? attributes.method,
     attributes.gridType === "web" ? "the browser's grid" : "a vertex-centred grid",
-    spacings.length
-      ? `spacing ${new Set(spacings).size === 1 ? spacings[0] : spacings.join(" × ")}`
-      : null,
-    attributes.dt != null ? `time step ${shown(attributes.dt)}` : null,
-    attributes.rtol != null ? `rtol ${attributes.rtol}` : null,
-    attributes.atol != null ? `atol ${attributes.atol}` : null,
+    spacings.length ? `spacing $${spacings.join(" \\times ")}$` : null,
+    attributes.dt != null ? `time step $${texNumber(attributes.dt, 6)}$` : null,
+    attributes.rtol != null ? `rtol $${texNumber(attributes.rtol)}$` : null,
+    attributes.atol != null ? `atol $${texNumber(attributes.atol)}$` : null,
   ].filter(Boolean);
   const backend = BACKEND_NAMES[attributes.backend] ?? attributes.backend;
   return (
@@ -931,72 +1282,16 @@ async function draw() {
   const values = await frame(species, index);
   if (viewer.name !== name) return;
   const [lo, hi] = colourRange(species, values);
-  $("colour-min").textContent = lo.toPrecision(3);
-  $("colour-max").textContent = hi.toPrecision(3);
-  $("time-label").textContent = `t = ${viewer.outline.t[index].toPrecision(4)}`;
-  if (viewer.outline.axes.length === 1) drawLine(values, lo, hi);
-  else drawField(values, lo, hi);
-}
-
-function drawField(values, lo, hi) {
-  const [x, y] = viewer.outline.axes;
-  const canvas = $("plot");
-  canvas.width = x.length;
-  canvas.height = y.length;
-  $("viewer").style.setProperty("--aspect", (x.at(-1) - x[0]) / (y.at(-1) - y[0]));
-  canvas.style.imageRendering = "auto";
-  const context = canvas.getContext("2d");
-  const image = context.createImageData(x.length, y.length);
-  // As in VisualPDE's shader: a range of zero width shows the middle colour, and min > max
-  // reverses the map.
-  const scale = hi !== lo ? 255 / (hi - lo) : 0;
-  const offset = hi !== lo ? 0 : 127.5;
-  for (let j = 0; j < y.length; j++) {
-    const row = y.length - 1 - j; // y increases upwards
-    for (let i = 0; i < x.length; i++) {
-      const value = values[j * x.length + i];
-      const pixel = 4 * (row * x.length + i);
-      if (!Number.isFinite(value)) {
-        image.data[pixel + 3] = 0;
-        continue;
-      }
-      const c =
-        3 *
-        Math.round(Math.min(255, Math.max(0, offset + (value - lo) * scale)));
-      image.data.set(viewer.colours.subarray(c, c + 3), pixel);
-      image.data[pixel + 3] = 255;
-    }
-  }
-  context.putImageData(image, 0, 0);
-}
-
-function drawLine(values, lo, hi) {
-  const [x] = viewer.outline.axes;
-  const canvas = $("plot");
-  const ratio = window.devicePixelRatio || 1;
-  $("viewer").style.setProperty("--aspect", 2);
-  canvas.width = canvas.clientWidth * ratio;
-  canvas.height = (canvas.clientWidth / 2) * ratio;
-  const context = canvas.getContext("2d");
-  const style = getComputedStyle(document.body);
-  const pad = 10 * ratio;
-  const px = (v) =>
-    pad + ((v - x[0]) / (x.at(-1) - x[0])) * (canvas.width - 2 * pad);
-  const span = hi !== lo ? hi - lo : 1;
-  const py = (v) =>
-    canvas.height - pad - ((v - lo) / span) * (canvas.height - 2 * pad);
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.lineWidth = 2 * ratio;
-  context.strokeStyle = style.getPropertyValue("--link-color");
-  context.beginPath();
-  values.forEach((v, i) =>
-    i ? context.lineTo(px(x[i]), py(v)) : context.moveTo(px(x[i]), py(v)),
-  );
-  context.stroke();
-  context.fillStyle = style.getPropertyValue("--soft-text-color");
-  context.font = `${12 * ratio}px ${style.fontFamily}`;
-  context.fillText(hi.toPrecision(3), pad, pad + 12 * ratio);
-  context.fillText(lo.toPrecision(3), pad, canvas.height - pad - 4 * ratio);
+  setProse($("colour-min"), `$${texNumber(lo, 3)}$`);
+  setProse($("colour-max"), `$${texNumber(hi, 3)}$`);
+  setProse($("time-label"), `$t = ${texNumber(viewer.outline.t[index])}$`);
+  viewer.shownRange = [lo, hi];
+  const { axes } = viewer.outline;
+  const [x, y] = axes;
+  const aspect = axes.length === 1 ? 2 : (x.at(-1) - x[0]) / (y.at(-1) - y[0]);
+  $("viewer").style.setProperty("--aspect", aspect);
+  if (axes.length === 1) drawLine($("plot"), axes, values, lo, hi);
+  else drawField($("plot"), axes, values, lo, hi, viewer.colours);
 }
 
 function drawColourbar() {
@@ -1015,6 +1310,7 @@ function drawColourbar() {
 let playing = false;
 
 function stopPlaying() {
+  if (playing) drawSnapshots();
   playing = false;
   $("play").textContent = "Play";
 }
@@ -1044,6 +1340,14 @@ for (const link of document.querySelectorAll("[data-help]")) {
   });
 }
 $("save-settings").addEventListener("click", saveSettings);
+$("workspace").addEventListener("click", (event) => {
+  event.preventDefault();
+  // Without a file manager (on a server, say), the path is still there to copy.
+  $("workspace-error").textContent = "";
+  api("workspace/show", { method: "POST" }).catch((error) => {
+    $("workspace-error").textContent = error.message;
+  });
+});
 $("new-run-button").addEventListener("click", () => {
   resetEditor();
   show("new-run");
@@ -1100,19 +1404,57 @@ $("start").addEventListener("click", startRun);
 for (const id of ["t-end", "spacing", "dt"]) {
   $(id).addEventListener("input", () => $(id).classList.remove("invalid"));
 }
+$("delete-run").addEventListener("click", () => {
+  const checks = listed.filter((run) => run.checkOf === current).length;
+  const name = current;
+  const ofCheck = listed.find((run) => run.name === name)?.checkOf;
+  $("delete-message").textContent =
+    `This deletes its folder, ${name}, with its results and log` +
+    (checks === 1 ? ", and the other run of its convergence check" : "") +
+    (checks > 1 ? `, and the ${checks} other runs of its convergence check` : "") +
+    ". This can't be undone." +
+    (ofCheck ? " Its convergence check will show a gap, which restarting the check fills." : "");
+  $("delete-error").textContent = "";
+  $("delete-dialog").returnValue = "";
+  $("delete-dialog").onclose = async () => {
+    if ($("delete-dialog").returnValue !== "delete") return;
+    try {
+      await api(`runs/${encodeURIComponent(name)}/delete`, { method: "POST" });
+    } catch (error) {
+      $("delete-error").textContent = error.message;
+      return $("delete-dialog").showModal();
+    }
+    await refreshRuns();
+    if (current === name) {
+      resetEditor();
+      show("new-run", "new-run", true);
+    } else if (current) {
+      openRun(current, true); // its convergence check may have lost a run
+    }
+  };
+  $("delete-dialog").showModal();
+});
 $("cancel").addEventListener("click", async () => {
   await api(`runs/${encodeURIComponent(current)}/cancel`, { method: "POST" });
   await openRun(current);
 });
 $("check-convergence").addEventListener("click", () => {
   $("check-convergence").disabled = true;
-  showConvergence(current, true);
+  const levels = { coarser: Number($("coarser").value), finer: Number($("finer").value) };
+  showConvergence(current, levels);
 });
-$("species").addEventListener("change", () => {
+for (const id of ["coarser", "finer"]) $(id).addEventListener("change", estimateCost);
+$("convergence-norm").addEventListener("change", () => check?.comparison && renderComparison());
+$("species").addEventListener("change", async () => {
   drawColourbar();
-  draw();
+  await draw();
+  drawSnapshots();
 });
 $("time").addEventListener("input", draw);
+$("time").addEventListener("change", async () => {
+  await draw();
+  drawSnapshots();
+});
 $("play").addEventListener("click", () => (playing ? stopPlaying() : play()));
 $("log-details").addEventListener(
   "toggle",
@@ -1134,6 +1476,8 @@ function route(address) {
   else show("new-run", "new-run", true);
 }
 
+// Loaded at once, as the page typesets numbers throughout.
+whenMaths().catch(() => {});
 await loadState();
 await refreshRuns();
 if (state.needsSetup) {

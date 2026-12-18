@@ -16,7 +16,9 @@ function result = convergenceTest(prob, spacings, options)
 %   Each solution at the final time is interpolated linearly onto the coarsest grid, so the
 %   grids needn't nest. differences holds the largest difference between successive
 %   solutions there, and orders the observed order of convergence from successive
-%   differences, which assumes the spacings shrink by a constant ratio.
+%   differences, log(d(k)/d(k+1)) / log(h(k)/h(k+1)), which assumes the spacings shrink by
+%   a constant ratio. rmsDifferences and rmsOrders do the same with the root mean square of
+%   the differences over the coarsest grid's nodes in place of the largest.
 
 arguments
     prob (1,1) struct

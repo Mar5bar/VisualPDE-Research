@@ -15,19 +15,29 @@ coarse = solutions{1}.grid;
 names = string(fieldnames(solutions{1}.fields))';
 differences = struct();
 orders = struct();
+rmsDifferences = struct();
+rmsOrders = struct();
 for name = names
     finals = cellfun(@(s) interpolate(s.grid, final(s, name), coarse), solutions, ...
         "UniformOutput", false);
-    d = zeros(1, numel(solutions) - 1);
+    [d, r] = deal(zeros(1, numel(solutions) - 1));
     for k = 1:numel(d)
-        d(k) = max(abs(finals{k} - finals{k + 1}), [], "all");
+        change = finals{k} - finals{k + 1};
+        d(k) = max(abs(change), [], "all");
+        r(k) = sqrt(mean(change .^ 2, "all"));
     end
     differences.(name) = d;
-    % A difference of zero (an exact solution) gives an infinite or undefined order.
-    orders.(name) = log(d(1:end - 1) ./ d(2:end)) ./ log(h(1:end - 2) ./ h(2:end - 1));
+    orders.(name) = observedOrders(d, h);
+    rmsDifferences.(name) = r;
+    rmsOrders.(name) = observedOrders(r, h);
 end
 result = struct("spacings", h, "solutions", {solutions}, "differences", differences, ...
-    "orders", orders);
+    "orders", orders, "rmsDifferences", rmsDifferences, "rmsOrders", rmsOrders);
+end
+
+function p = observedOrders(d, h)
+% A difference of zero (an exact solution) gives an infinite or undefined order.
+p = log(d(1:end - 1) ./ d(2:end)) ./ log(h(1:end - 2) ./ h(2:end - 1));
 end
 
 function values = final(sol, name)

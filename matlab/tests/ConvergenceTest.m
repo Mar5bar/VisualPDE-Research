@@ -17,6 +17,8 @@ classdef ConvergenceTest < matlab.unittest.TestCase
                 rtol=1e-11, atol=1e-13);
             tc.verifySize(result.differences.T, [1 2]);
             tc.verifyEqual(result.orders.T, 2, "AbsTol", 0.1);
+            tc.verifyLessThanOrEqual(result.rmsDifferences.T, result.differences.T);
+            tc.verifyEqual(result.rmsOrders.T, 2, "AbsTol", 0.1);
         end
 
         function gridsNeedntNest(tc)

@@ -7,6 +7,8 @@ import json
 import mimetypes
 import secrets
 import signal
+import subprocess
+import sys
 import time
 import webbrowser
 from http import HTTPStatus
@@ -30,6 +32,14 @@ from .runs import Runs
 STATIC = Path(__file__).resolve().parent / "static"
 PORTS = range(8737, 8747)
 EVENT_INTERVAL = 0.25  # seconds between checks for progress
+
+
+def show_folder(folder: Path) -> None:
+    """Open a folder in the system's file manager, as the hub runs on the user's computer."""
+    if not folder.is_dir():
+        raise ValueError(f"The folder {folder} doesn't exist yet")
+    opener = {"darwin": "open", "win32": "explorer"}.get(sys.platform, "xdg-open")
+    subprocess.Popen([opener, str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 class Hub(ThreadingHTTPServer):
@@ -127,13 +137,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self._state())
             case "POST", ["settings"]:
                 self._save_settings(self._body())
+            case "POST", ["workspace", "show"]:
+                show_folder(self.server.runs.workspace)
+                self._json({})
             case "POST", ["check"]:
                 spec = self._body().get("spec")
                 if not isinstance(spec, dict):
                     raise ValueError("Expected a spec, as a JSON object")
                 self._json(check(spec))
             case "GET", ["runs"]:
-                self._json([runs.summary(name) for name in runs.names()])
+                checks = runs.checks()
+                self._json([runs.summary(n) | checks.get(n, {}) for n in runs.names()])
             case "POST", ["runs"]:
                 self._json({"name": self._create_run(self._body())})
             case "GET", ["runs", name]:
@@ -141,13 +155,22 @@ class Handler(BaseHTTPRequestHandler):
                 spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
                 self._json(
                     runs.summary(name)
+                    | runs.checks().get(name, {})
                     | {"spec": spec, "options": runs.options(name), "colourRange": _range(spec)}
                 )
             case "POST", ["runs", name, "convergence"]:
-                runs.check_convergence(name, lambda: self._executable(runs.options(name)))
+                body = self._body()
+                coarser, finer = body.get("coarser"), body.get("finer")
+                if not isinstance(coarser, int) or not isinstance(finer, int):
+                    raise ValueError("Expected the numbers of coarser and finer runs")
+                runs.check_convergence(
+                    name, coarser, finer, lambda: self._executable(runs.options(name))
+                )
                 self._json(runs.convergence(name))
             case "GET", ["runs", name, "convergence"]:
                 self._json(runs.convergence(name))
+            case "POST", ["runs", name, "delete"]:
+                self._json({"deleted": runs.delete(name)})
             case "POST", ["runs", name, "cancel"]:
                 runs.cancel(name)
                 self._json(runs.summary(name))

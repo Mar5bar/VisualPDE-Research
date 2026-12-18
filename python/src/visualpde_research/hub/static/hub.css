@@ -20,6 +20,7 @@
   --input-border-color: #dcdce0;
   --table-header-background-color: #f0f0f0;
   --error-color: #b3261e;
+  --danger-color: #c62828;
   --running-color: #2f7fd6;
   --header-height: 50px;
   --font-family:
@@ -264,6 +265,20 @@ h3 {
 #runs .title {
   overflow-wrap: anywhere;
 }
+/* A convergence check's runs, under the run they check */
+#runs .check-runs {
+  list-style: none;
+  margin: 0 0 0.25rem 0.75rem;
+  padding: 0 0 0 0.5rem;
+  border-left: 1px solid var(--tile-border-color);
+}
+#runs .check-runs a {
+  margin-left: 0;
+  padding-left: 0.5rem;
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  font-size: 0.9rem;
+}
 #runs .meta {
   font-size: 0.8rem;
   color: var(--soft-text-color);
@@ -366,6 +381,49 @@ select {
   border: 1px solid var(--input-border-color);
   border-radius: 6px;
   padding: 0.4rem 0.6rem;
+}
+dialog {
+  max-width: min(32rem, calc(100vw - 2rem));
+  padding: 1.25rem 1.5rem;
+  color: var(--text-color);
+  background: var(--panel-background-color);
+  border: 1px solid var(--tile-border-color);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+dialog h2 {
+  margin-top: 0;
+}
+dialog p {
+  overflow-wrap: anywhere;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+button.danger {
+  color: #fff;
+  background: var(--danger-color);
+  border-color: var(--danger-color);
+}
+button.danger:hover {
+  filter: brightness(1.1);
+}
+/* A text input's height, which browsers don't give a native select. */
+select {
+  height: calc(1.5em + 0.8rem + 2px);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+/* Solid, so that an open list is legible where the system draws it light. */
+option,
+optgroup {
+  color: var(--text-color);
+  background: var(--input-background-color);
 }
 input[type="text"]:focus,
 input[type="number"]:focus,
@@ -696,11 +754,137 @@ input.invalid {
   margin: 1rem 0 1.5rem;
 }
 
-#convergence {
+#convergence-state {
+  white-space: pre-line; /* a line per run */
+}
+#convergence-state:empty,
+#convergence-cost:empty {
+  display: none;
+}
+.convergence-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 0.5rem;
+}
+.convergence-setup label {
+  margin: 0;
+}
+.convergence-setup select {
+  width: auto;
+  min-width: 4.5rem;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.25rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 0;
+}
+.choices legend {
+  float: left; /* on the line with the choices */
+  margin-right: 0.25rem;
+  padding: 0;
+}
+.choices label {
+  margin: 0;
+}
+.choices input {
+  accent-color: var(--slider-fill-color);
+}
+#convergence-verdict p {
+  margin: 0.5rem 0;
+}
+.convergence-figures {
+  margin-top: 0.75rem;
+}
+#convergence-plot {
+  display: block;
+  width: 100%;
+  max-width: 34rem;
+  margin-bottom: 0.75rem;
+  font-size: 12px;
+  color: var(--text-color); /* MathJax draws in currentColor */
+  fill: var(--text-color);
+}
+#convergence-plot .frame {
+  fill: none;
+  stroke: var(--tile-border-color);
+}
+#convergence-plot .grid {
+  stroke: var(--tile-border-color);
+}
+#convergence-plot .tick {
+  stroke: var(--soft-text-color);
+}
+#convergence-plot .label {
+  fill: var(--soft-text-color);
+}
+#convergence-plot .series {
+  fill: none;
+  stroke-width: 2;
+}
+#convergence-plot .reference {
+  stroke: var(--soft-text-color);
+  stroke-width: 1.25;
+}
+#convergence-plot .reference-1 {
+  stroke-dasharray: 2 3;
+}
+#convergence-plot .reference-2 {
+  stroke-dasharray: 7 4;
+}
+.table-scroll {
   overflow-x: auto;
 }
-#convergence-state:empty {
+.table-scroll table {
+  margin-top: 0;
+}
+tr.this-run td {
+  font-weight: 600;
+}
+#convergence-maths {
+  margin-top: 1rem;
+}
+#convergence-maths p {
+  max-width: 44rem;
+}
+/* The solution on each grid in the check, side by side */
+.snapshots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.snapshots:empty {
   display: none;
+}
+.snapshots figure {
+  margin: 0;
+}
+.snapshots a {
+  display: block;
+  border-radius: 5px;
+}
+.snapshots canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--aspect, 1);
+  border: 1px solid var(--tile-border-color);
+  border-radius: 5px;
+}
+.snapshots figure.this-run canvas {
+  outline: 2px solid var(--link-color);
+  outline-offset: 1px;
+}
+.snapshots figcaption {
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--soft-text-color);
+  font-variant-numeric: tabular-nums;
 }
 
 details {

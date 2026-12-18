@@ -17,7 +17,7 @@ The first time, the hub asks where to keep your runs. The default is a folder ca
 
 ## Making a run
 
-To see what the hub does before setting up a model of your own, press **Open an example** under **New run**. It opens VisualPDE's default model, the Gray–Scott equations, seeded with five spots that grow and split. Press **Start run**; it takes a few seconds with the Python backend. Then try **Check convergence** on the result: it shows that the website's grid is too coarse to pin these spots down, though its finest run takes several minutes.
+To see what the hub does before setting up a model of your own, press **Open an example** under **New run**. It opens VisualPDE's default model, the Gray–Scott equations, seeded with five spots that grow and split. Press **Start run**; it takes a few seconds with the Python backend. Then try **Check convergence** on the result. Its default runs, at double and half the spacing, take under a minute, and show that the spots are not yet pinned down at the website's spacing.
 
 1. Press **Simulator** at the top right of the hub. It opens VisualPDE ready to talk to this hub.
 2. Set up a model there, then use **Open in hub** in the Simulator's developer tools. The model appears under **New run** in the hub. Alternatively, **Research spec** saves the model as a `.json` file, which you can drop onto **New run** later. (Every preset is also in the repository's `fixtures/presets` folder.)

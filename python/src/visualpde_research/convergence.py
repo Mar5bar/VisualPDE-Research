@@ -28,16 +28,22 @@ class Convergence:
         The solution at each spacing.
     differences : dict
         For each species, the largest difference between successive solutions at the final
-        time, on the coarsest grid: one fewer than the spacings.
+        time, on the coarsest grid's nodes: one fewer than the spacings.
     orders : dict
-        For each species, the observed order of convergence from successive differences: two
-        fewer than the spacings. It assumes the spacings shrink by a constant ratio.
+        For each species, the observed order of convergence from successive differences,
+        ``log(d[k] / d[k+1]) / log(h[k] / h[k+1])``: two fewer than the spacings. It assumes
+        the spacings shrink by a constant ratio.
+    rms_differences, rms_orders : dict
+        As ``differences`` and ``orders``, with the root mean square of the differences over
+        the coarsest grid's nodes in place of the largest.
     """
 
     spacings: np.ndarray
     solutions: list[Solution]
     differences: dict[str, np.ndarray]
     orders: dict[str, np.ndarray]
+    rms_differences: dict[str, np.ndarray]
+    rms_orders: dict[str, np.ndarray]
 
 
 def convergence_test(
@@ -138,17 +144,18 @@ def compare_solutions(solutions: list[Solution]) -> Convergence:
         {name: _interpolate(s.grid, f[-1], coarse) for name, f in s.fields.items()}
         for s in solutions
     ]
-    differences = {
-        name: np.array([np.abs(a[name] - b[name]).max() for a, b in itertools.pairwise(finals)])
-        for name in finals[0]
+    changes = {
+        name: [a[name] - b[name] for a, b in itertools.pairwise(finals)] for name in finals[0]
     }
-    # A difference of zero (an exact solution) gives an infinite or undefined order.
-    with np.errstate(divide="ignore", invalid="ignore"):
-        orders = {
-            name: np.log(d[:-1] / d[1:]) / np.log(h[:-2] / h[1:-1])
-            for name, d in differences.items()
-        }
-    return Convergence(h, solutions, differences, orders)
+    differences = {n: np.array([np.abs(c).max() for c in cs]) for n, cs in changes.items()}
+    rms = {n: np.array([np.sqrt(np.mean(c**2)) for c in cs]) for n, cs in changes.items()}
+
+    def orders(d: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+        # A difference of zero (an exact solution) gives an infinite or undefined order.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return {n: np.log(v[:-1] / v[1:]) / np.log(h[:-2] / h[1:-1]) for n, v in d.items()}
+
+    return Convergence(h, solutions, differences, orders(differences), rms, orders(rms))
 
 
 def _interpolate(source: Grid, values: np.ndarray, target: Grid) -> np.ndarray:

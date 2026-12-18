@@ -13,6 +13,8 @@ def test_the_heat_equation_converges_at_second_order():
     result = convergence_test(heat(), [0.04, 0.02, 0.01], rtol=1e-11, atol=1e-13)
     assert result.differences["T"].shape == (2,)
     assert result.orders["T"] == pytest.approx([2], abs=0.1)
+    assert np.all(result.rms_differences["T"] <= result.differences["T"])
+    assert result.rms_orders["T"] == pytest.approx([2], abs=0.1)
 
 
 def test_grids_needn_t_nest():
