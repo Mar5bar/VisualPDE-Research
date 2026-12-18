@@ -172,7 +172,8 @@ def test_python_and_matlab_agree(tmp_path):
         py, _ = read_result(tmp_path / "python" / name / "result.h5")
         ml, meta = read_result(tmp_path / "matlab" / name / "result.h5")
         assert meta["backend"] == "matlab"
-        assert ml.options.pop("method") == py.options.pop("method"), name
+        for key in ("method", "gridType"):
+            assert ml.options.pop(key) == py.options.pop(key), name
         assert ml.options.keys() == py.options.keys(), name
         for key, value in py.options.items():
             np.testing.assert_allclose(ml.options[key], value, rtol=1e-12, err_msg=name)

@@ -143,6 +143,11 @@ class Handler(BaseHTTPRequestHandler):
                     runs.summary(name)
                     | {"spec": spec, "options": runs.options(name), "colourRange": _range(spec)}
                 )
+            case "POST", ["runs", name, "convergence"]:
+                runs.check_convergence(name, lambda: self._executable(runs.options(name)))
+                self._json(runs.convergence(name))
+            case "GET", ["runs", name, "convergence"]:
+                self._json(runs.convergence(name))
             case "POST", ["runs", name, "cancel"]:
                 runs.cancel(name)
                 self._json(runs.summary(name))
@@ -190,14 +195,18 @@ class Handler(BaseHTTPRequestHandler):
         spec, options = body.get("spec"), body.get("options")
         if not isinstance(spec, dict) or not isinstance(options, dict):
             raise ValueError("Expected a spec and options, each a JSON object")
-        backend = str(options.get("backend"))
-        executable = executables(self.server.settings.get("matlab")).get(backend)
-        if executable is None:
-            raise ValueError(f"The {backend} backend is not available on this computer")
+        executable = self._executable(options)
         runs = self.server.runs
         name = runs.create(spec, options)
         runs.start(name, executable)
         return name
+
+    def _executable(self, options: dict[str, Any]) -> str:
+        backend = str(options.get("backend"))
+        executable = executables(self.server.settings.get("matlab")).get(backend)
+        if executable is None:
+            raise ValueError(f"The {backend} backend is not available on this computer")
+        return executable
 
     def _events(self, name: str) -> None:
         """Stream the run's progress and state as server-sent events until it ends."""

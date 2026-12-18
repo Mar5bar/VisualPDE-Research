@@ -8,14 +8,23 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import h5py
+import numpy as np
+
+from ..convergence import base_spacing, compare_solutions
+from ..integration import Solution
+from ..run_directory import read_outline
 from ..spec import validate_spec
 from .backends import command, environment
 
 CANCEL_GRACE = 10  # seconds a backend has to stop before it is killed
+REFINEMENTS = (2, 4)  # a convergence check's runs divide the spacing by these (ADR 0007)
 
 
 class Runs:
@@ -24,6 +33,7 @@ class Runs:
     def __init__(self, workspace: Path) -> None:
         self.workspace = workspace
         self.processes: dict[str, subprocess.Popen[bytes]] = {}
+        self.lock = threading.Lock()
 
     def create(self, spec: dict[str, Any], options: dict[str, Any]) -> str:
         """Write a new run directory and return its name."""
@@ -56,6 +66,66 @@ class Runs:
                 start_new_session=True,  # POSIX
                 creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),  # Windows
             )
+
+    def check_convergence(self, name: str, executable: Callable[[], str]) -> None:
+        """Start the runs that check a finished run's convergence, or restart any that stopped.
+
+        ``executable`` gives the backend's executable, and is called only if a run starts.
+        """
+        # One request at a time, so that two tabs pressing the button start one check.
+        with self.lock:
+            directory = self.directory(name)
+            if self.summary(name)["state"] != "done":
+                raise ValueError("Only a finished run's convergence can be checked")
+            path = directory / "convergence.json"
+            names = json.loads(path.read_text(encoding="utf-8"))["runs"] if path.exists() else []
+            names += [None] * (1 + len(REFINEMENTS) - len(names))
+            names[0] = name
+            spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+            options = self.options(name)
+            _, grid, used, _ = read_outline(directory / "result.h5")
+            spacing = base_spacing(
+                spec, grid, options.get("gridType", "vertex"), options.get("spacing")
+            )
+            restart = ("new", "failed", "cancelled")
+            fresh = []
+            for i, k in enumerate(REFINEMENTS, start=1):
+                if names[i] is not None and self.summary(names[i])["state"] not in restart:
+                    continue
+                refined = options | {"spacing": spacing / k}
+                if "dt" in used:
+                    refined["dt"] = used["dt"] / k**2  # keeps a fixed-step scheme stable
+                names[i] = self.create(spec, refined)
+                fresh.append(names[i])
+            # Written before any run starts, so that a failed start can be retried.
+            path.write_text(json.dumps({"runs": names}), encoding="utf-8")
+            if fresh:
+                path_to_backend = executable()
+                for refined_name in fresh:
+                    self.start(refined_name, path_to_backend)
+
+    def convergence(self, name: str) -> dict[str, Any] | None:
+        """Describe a run's convergence check, if any: its runs, then their comparison."""
+        path = self.directory(name) / "convergence.json"
+        if not path.exists():
+            return None
+        check = json.loads(path.read_text(encoding="utf-8"))
+        runs = [self.summary(n) for n in check["runs"]]
+        if any(run["state"] != "done" for run in runs):
+            return {"runs": runs, "comparison": None}
+        if "comparison" not in check:
+            result = compare_solutions([_final(self.directory(n)) for n in check["runs"]])
+            check["comparison"] = {
+                "spacings": result.spacings.tolist(),
+                "differences": {k: v.tolist() for k, v in result.differences.items()},
+                # JSON has no infinity or NaN: an undefined order is null.
+                "orders": {
+                    k: [float(x) if np.isfinite(x) else None for x in v]
+                    for k, v in result.orders.items()
+                },
+            }
+            path.write_text(json.dumps(check), encoding="utf-8")
+        return {"runs": runs, "comparison": check["comparison"]}
 
     def cancel(self, name: str) -> None:
         process = self.processes.get(name)
@@ -125,6 +195,15 @@ def last_progress(directory: Path) -> dict[str, Any] | None:
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     complete = [line for line in lines if line.endswith("\n")]
     return json.loads(complete[-1]) if complete else None
+
+
+def _final(directory: Path) -> Solution:
+    """Read a run's solution at its last output time only, which is all a comparison needs."""
+    t, grid, options, _ = read_outline(directory / "result.h5")
+    with h5py.File(directory / "result.h5", "r") as f:
+        species = cast(h5py.Group, f["species"])
+        fields = {n: np.asarray(cast(h5py.Dataset, d)[-1:]) for n, d in species.items()}
+    return Solution(t[-1:], grid, fields, options)
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:

@@ -335,12 +335,15 @@ input.invalid {
   max-width: 48rem;
   line-height: 1.55;
 }
-.help-body table {
+.help-body table,
+#convergence-table {
   border-collapse: collapse;
   margin: 1rem 0;
 }
 .help-body th,
-.help-body td {
+.help-body td,
+#convergence-table th,
+#convergence-table td {
   border: 1px solid var(--tile-border-color);
   padding: 0.3rem 0.6rem;
   text-align: left;

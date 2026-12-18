@@ -13,9 +13,10 @@ from visualpde_research.hub.server import STATIC, Hub
 
 
 class Client:
-    def __init__(self, hub: Hub) -> None:
+    def __init__(self, hub: Hub, workspace: Path) -> None:
         self.port = hub.server_address[1]
         self.token = hub.token
+        self.workspace = workspace
 
     def request(self, method, path, body=None, token=True, host=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
@@ -48,8 +49,8 @@ def client(tmp_path):
     hub = Hub(0, tmp_path / "settings.json")
     thread = threading.Thread(target=hub.serve_forever, daemon=True)
     thread.start()
-    client = Client(hub)
-    client.json("POST", "/api/settings", {"workspace": str(tmp_path / "runs")})
+    client = Client(hub, tmp_path / "runs")
+    client.json("POST", "/api/settings", {"workspace": str(client.workspace)})
     yield client
     for name in list(hub.runs.processes):
         hub.runs.cancel(name)
@@ -68,7 +69,7 @@ def test_first_launch_asks_for_a_workspace(tmp_path):
     hub = Hub(0, tmp_path / "settings.json")
     try:
         threading.Thread(target=hub.serve_forever, daemon=True).start()
-        state = Client(hub).json("GET", "/api/state")
+        state = Client(hub, tmp_path / "runs").json("GET", "/api/state")
         assert state["needsSetup"] and state["workspace"].endswith("VisualPDE Research")
         assert state["backends"]["python"]
     finally:
@@ -137,6 +138,62 @@ def test_cancelled_runs_say_so(client):
     name = client.json("POST", "/api/runs", body)["name"]
     client.wait(name, lambda r: r["state"] == "running")
     assert client.json("POST", f"/api/runs/{name}/cancel")["state"] == "cancelled"
+
+
+def test_a_convergence_check_refines_a_finished_run_and_compares_the_three(client):
+    options = {"backend": "python", "spacing": 0.1, "method": "forwardEuler", "dt": 1e-3}
+    name = client.json("POST", "/api/runs", {"spec": example("heat-1d"), "options": options})[
+        "name"
+    ]
+    assert client.json("GET", f"/api/runs/{name}/convergence") is None
+    client.wait(name, lambda r: r["state"] == "done")
+
+    started = client.json("POST", f"/api/runs/{name}/convergence")
+    runs = [run["name"] for run in started["runs"]]
+    assert runs[0] == name and len(set(runs)) == 3
+    # Pressing the button again starts nothing.
+    assert [r["name"] for r in client.json("POST", f"/api/runs/{name}/convergence")["runs"]] == runs
+    for refined, k in zip(runs[1:], (2, 4), strict=True):
+        run = client.wait(refined, lambda r: r["state"] not in ("starting", "running"))
+        assert run["state"] == "done", run
+        assert run["options"]["spacing"] == pytest.approx(0.1 / k)
+        assert run["options"]["dt"] == pytest.approx(1e-3 / k**2)
+
+    comparison = client.json("GET", f"/api/runs/{name}/convergence")["comparison"]
+    assert comparison["spacings"] == pytest.approx([0.1, 0.05, 0.025])
+    assert len(comparison["differences"]["T"]) == 2
+    assert comparison["orders"]["T"] == [pytest.approx(2, abs=0.2)]
+
+
+def test_a_stopped_convergence_check_restarts_only_its_stopped_runs(client):
+    # No spacing in the options: the check refines the result's.
+    # A small step, so that the finest run is still going when it is cancelled.
+    options = {"backend": "python", "method": "forwardEuler", "dt": 1e-5}
+    spec = example("heat-1d") | {"discretisation": {"spacing": 0.05}}
+    name = client.json("POST", "/api/runs", {"spec": spec, "options": options})["name"]
+    client.wait(name, lambda r: r["state"] == "done")
+    first = [r["name"] for r in client.json("POST", f"/api/runs/{name}/convergence")["runs"]]
+    client.json("POST", f"/api/runs/{first[2]}/cancel")
+    client.wait(first[1], lambda r: r["state"] == "done")
+    assert client.json("GET", f"/api/runs/{name}/convergence")["comparison"] is None
+
+    second = [r["name"] for r in client.json("POST", f"/api/runs/{name}/convergence")["runs"]]
+    assert second[:2] == first[:2] and second[2] != first[2]
+    run = client.wait(second[2], lambda r: r["state"] not in ("starting", "running"))
+    assert run["options"]["spacing"] == pytest.approx(0.0125)
+    comparison = client.json("GET", f"/api/runs/{name}/convergence")["comparison"]
+    assert comparison["spacings"] == pytest.approx([0.05, 0.025, 0.0125])
+    # The comparison is kept, so reopening the run doesn't read the results again.
+    check = json.loads((client.workspace / name / "convergence.json").read_text())
+    assert check["comparison"] == comparison
+
+
+def test_only_finished_runs_can_be_checked(client):
+    options = {"backend": "python", "tEnd": 1e6, "method": "forwardEuler", "dt": 1e-3}
+    body = {"spec": example("gray-scott-2d"), "options": options}
+    name = client.json("POST", "/api/runs", body)["name"]
+    status, content = client.request("POST", f"/api/runs/{name}/convergence")
+    assert status == 400 and b"finished" in content
 
 
 def test_colour_ranges_may_use_the_parameters(client):

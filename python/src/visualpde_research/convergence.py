@@ -1,0 +1,164 @@
+"""Convergence checks: re-solving a problem at a sequence of spacings (docs/decisions/0007)."""
+
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+from scipy.interpolate import RegularGridInterpolator
+
+from .discretisation import discretise
+from .grid import Grid
+from .integration import Solution, solve
+from .problem import Problem
+
+
+@dataclass(frozen=True)
+class Convergence:
+    """The differences between solutions of one problem at a sequence of spacings.
+
+    Attributes
+    ----------
+    spacings : numpy.ndarray
+        The spacing of each solution's grid (the largest, if its sides differ), coarsest
+        first.
+    solutions : list of Solution
+        The solution at each spacing.
+    differences : dict
+        For each species, the largest difference between successive solutions at the final
+        time, on the coarsest grid: one fewer than the spacings.
+    orders : dict
+        For each species, the observed order of convergence from successive differences: two
+        fewer than the spacings. It assumes the spacings shrink by a constant ratio.
+    """
+
+    spacings: np.ndarray
+    solutions: list[Solution]
+    differences: dict[str, np.ndarray]
+    orders: dict[str, np.ndarray]
+
+
+def convergence_test(
+    problem: Problem,
+    spacings: list[float] | np.ndarray | None = None,
+    grid_type: str = "vertex",
+    method: str | None = None,
+    t_end: float | None = None,
+    rtol: float | None = None,
+    atol: float | None = None,
+    dt: float | None = None,
+) -> Convergence:
+    """Solve a problem at a sequence of spacings and compare the solutions.
+
+    Parameters
+    ----------
+    problem : Problem
+        The problem.
+    spacings : array_like, optional
+        Decreasing spacings, at least two. Defaults to the spacing of the grid `discretise`
+        would use (see `base_spacing`), then half and a quarter of it.
+    grid_type : {"vertex", "web"}, default "vertex"
+        As for `discretise`.
+    method, t_end, rtol, atol, dt
+        As for `solve`. A fixed-step scheme's ``dt`` applies at the first spacing and is
+        scaled by the square of the spacing after that, which keeps it stable.
+
+    Returns
+    -------
+    Convergence
+        The solutions, and the differences between them.
+
+    Raises
+    ------
+    ValueError
+        If the spacings aren't positive and decreasing, or as for `discretise` and `solve`.
+    """
+    if spacings is None:
+        grid = discretise(problem, grid_type=grid_type).grid
+        h = base_spacing(problem.spec, grid, grid_type)
+        spacings = [h, h / 2, h / 4]
+    h = np.asarray(spacings, dtype=float).ravel()
+    if h.size < 2 or np.any(h <= 0) or np.any(np.diff(h) >= 0):
+        raise ValueError(f"Spacings must be positive and decreasing, at least two: {h.tolist()}")
+    solutions: list[Solution] = []
+    for spacing in h:
+        step = dt
+        if solutions and "dt" in solutions[0].options:
+            step = solutions[0].options["dt"] * (spacing / h[0]) ** 2
+        ode = discretise(problem, spacing=float(spacing), grid_type=grid_type)
+        solutions.append(solve(ode, method=method, t_end=t_end, rtol=rtol, atol=atol, dt=step))
+    return compare_solutions(solutions)
+
+
+def base_spacing(
+    spec: dict[str, Any], grid: Grid, grid_type: str, requested: float | None = None
+) -> float:
+    """Give the spacing to refine from, for a grid built from ``spec`` at ``requested``.
+
+    On the vertex grid it is the grid's largest spacing, so that halving it halves every
+    step. The web grid keeps the requested spacing exactly, but measuring it from the nodes
+    can round it up, and then ``floor(L/h)`` loses a cell when it is refined.
+    """
+    if grid_type == "web":
+        requested = requested or spec.get("discretisation", {}).get("spacing")
+        if requested is not None:
+            return float(requested)
+    return max(grid.spacing)
+
+
+def compare_solutions(solutions: list[Solution]) -> Convergence:
+    """Compare solutions of one problem at different spacings, as `convergence_test` does.
+
+    Each solution at the final time is interpolated linearly onto the first solution's grid,
+    so the grids needn't nest.
+
+    Parameters
+    ----------
+    solutions : list of Solution
+        Solutions of one problem, coarsest first.
+
+    Returns
+    -------
+    Convergence
+        The solutions, and the differences between them.
+
+    Raises
+    ------
+    ValueError
+        If the solutions end at different times.
+    """
+    ends = [float(s.t[-1]) for s in solutions]
+    if not np.allclose(ends, ends[0], rtol=1e-12, atol=0):
+        raise ValueError(f"The solutions end at different times: {ends}")
+    h = np.array([max(s.grid.spacing) for s in solutions])
+    coarse = solutions[0].grid
+    finals = [
+        {name: _interpolate(s.grid, f[-1], coarse) for name, f in s.fields.items()}
+        for s in solutions
+    ]
+    differences = {
+        name: np.array([np.abs(a[name] - b[name]).max() for a, b in itertools.pairwise(finals)])
+        for name in finals[0]
+    }
+    # A difference of zero (an exact solution) gives an infinite or undefined order.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        orders = {
+            name: np.log(d[:-1] / d[1:]) / np.log(h[:-2] / h[1:-1])
+            for name, d in differences.items()
+        }
+    return Convergence(h, solutions, differences, orders)
+
+
+def _interpolate(source: Grid, values: np.ndarray, target: Grid) -> np.ndarray:
+    """``values`` on ``source``, linearly interpolated (or extrapolated) onto ``target``."""
+    # Arrays list the axes in reverse (grid.py), so the interpolant does too.
+    interpolant = RegularGridInterpolator(
+        tuple(reversed(source.axes)),
+        values,
+        bounds_error=False,
+        fill_value=None,  # pyright: ignore[reportArgumentType]  (None extrapolates)
+    )
+    points = np.meshgrid(*reversed(target.axes), indexing="ij")
+    return interpolant(np.stack(points, axis=-1))

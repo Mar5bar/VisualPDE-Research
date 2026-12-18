@@ -14,14 +14,18 @@ A user who brings a model from VisualPDE first wants to see the same behaviour a
 
 Together these let a run match the browser step for step, up to the browser's single-precision arithmetic and the operators' handling of variable coefficients.
 
-**Convergence checks** (a later slice): `convergence_test` in each backend re-solves a `Problem` at a sequence of spacings and reports the differences between successive solutions and the observed order. This answers ADR 0001's open question: it takes a `Problem`, not a family of semi-discretisations.
+**Convergence checks.** `convergence_test` (`convergenceTest` in MATLAB) re-solves a `Problem` at a sequence of spacings, by default the spacing of the grid it would otherwise use, then half and a quarter of it. On the vertex grid that is the grid's largest spacing, so that halving it halves every step; on the web grid it is the requested spacing, because measuring it from the nodes can round it up and lose a cell when it is refined. Each solution at the final time is interpolated linearly onto the coarsest grid, so the grids needn't nest. For each species it reports the largest difference between successive solutions there, and the observed order $\log(d_k/d_{k+1}) / \log(h_k/h_{k+1})$, which assumes the spacings shrink by a constant ratio. A fixed-step scheme's `dt` is scaled by $(h_k/h_0)^2$, which keeps it stable and keeps forward Euler's error in time the same size as the error in space. Adaptive methods keep their tolerances, which then limit the smallest difference that can be seen. This answers ADR 0001's open question: it takes a `Problem`, not a family of semi-discretisations.
+
+The hub offers **Check convergence** on a finished run. It starts two ordinary runs at half and a quarter of the run's spacing, with its other options and `dt` scaled as above, and records them in `convergence.json` in the first run's directory, a file only the hub reads. When they finish, it compares the three results in the same way, whichever backend produced them, and keeps the comparison in the same file. A check whose runs stopped can be retried, which restarts only those runs.
 
 ## Rationale
 
 - Matching the browser first isolates the model from the numerics. Comparing a run on the web grid and scheme with one on the default grid and BDF then shows the user what the numerics change.
-- The vertex grid stays the default because it puts Dirichlet data exactly on the boundary and nests under halving, which convergence checks need.
+- The vertex grid stays the default because it puts Dirichlet data exactly on the boundary, and its domain doesn't change with the spacing.
+- Building the hub's check from ordinary runs keeps the run directory (ADR 0005) unchanged and works for every backend.
 
 ## Consequences
 
 - Explicit schemes are only conditionally stable. The hub should say so when a run with one blows up.
-- The web grid doesn't nest under halving, so convergence checks use the vertex grid.
+- On the web grid the domain changes with the spacing, by up to a cell, so a convergence check there shows first order. That is a property of the browser's grid, which the check makes visible.
+- Linear interpolation is second order, so it doesn't hide the second-order convergence of the solvers.

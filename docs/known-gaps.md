@@ -27,7 +27,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - The web grid and schemes (ADR 0007) haven't been compared with output from the browser itself, which would need a way to export the browser's fields. Differences remain in single-precision arithmetic, and in how the browser discretises variable and cross-diffusion coefficients. The number of cells, $\lfloor L/h \rfloor$, is taken from the evaluated bounds, which can round to one more cell than the browser's `floor(domainWidth / h)` when $L/h$ is within rounding of a whole number (as can the converter's `webPoints`). In 1D the browser's `L_min` is the smaller of `L_x` and the canvas height, but the backends' is `L_x`.
 - `^` with a negative base and a non-integer exponent, and `sqrt` or `log` of a negative number, give NaN in both backends. The web's `safepow` instead extends the power by parity. `^` chains also associate differently: right to left in Python, left to right in MATLAB.
 - Boundary values can't use derivatives (`u_x`), and a Dirichlet value that depends on another species' Dirichlet value sees it before it is set.
-- No convergence tests yet beyond the unit tests (ADR 0001's `convergence_test`).
+- Convergence checks (ADR 0007) refine only in space, comparing the final times; they don't measure the error in time on its own, and they don't take a user-chosen sequence of spacings in the hub.
 - `atol = 0` works in Python but `ode15s` refuses it in MATLAB.
 
 ## MATLAB

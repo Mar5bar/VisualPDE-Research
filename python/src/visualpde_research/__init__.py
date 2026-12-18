@@ -1,5 +1,6 @@
 """VisualPDE Research: research-grade numerics for problems built in VisualPDE."""
 
+from .convergence import Convergence, compare_solutions, convergence_test
 from .discretisation import SemiDiscrete, discretise
 from .expressions import parse_expression
 from .grid import Grid
@@ -11,12 +12,15 @@ from .version import __version__
 
 __all__ = [
     "SPEC_VERSION",
+    "Convergence",
     "Grid",
     "Problem",
     "SemiDiscrete",
     "Solution",
     "SpecError",
     "__version__",
+    "compare_solutions",
+    "convergence_test",
     "discretise",
     "load_spec",
     "parse_expression",

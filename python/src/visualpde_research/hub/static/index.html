@@ -149,6 +149,16 @@
             ><span id="colour-max"></span>
           </div>
           <p class="soft" id="numerics"></p>
+          <div id="convergence">
+            <button id="check-convergence" hidden>Check convergence</button>
+            <span class="soft"
+              >Solves again at half and a quarter of the spacing, which takes
+              longer than this run did, and compares the final times.
+              <a href="#" data-help="numerics">How to read it</a></span
+            >
+            <p id="convergence-state"></p>
+            <table id="convergence-table" hidden></table>
+          </div>
         </div>
         <details id="log-details">
           <summary>Solver log</summary>

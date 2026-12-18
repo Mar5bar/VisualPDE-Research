@@ -6,7 +6,14 @@ The website solves each model fast enough to watch, so it uses a fixed grid and 
 
 Space is divided into a grid of points this far apart, and derivatives are replaced by second-order finite differences. Halving the spacing makes the error about four times smaller, but it doubles the number of points along each side (four times as many in 2D), and the solve takes longer still.
 
-**To check a result,** run it again with half the spacing. If the two solutions agree to the accuracy you need, the coarser one is good enough. If not, keep refining.
+**To check a result,** press **Check convergence** below it. The hub solves the model again at half and a quarter of the spacing, with the same settings, and compares the three solutions at the end time:
+
+- **Change** is the largest difference between a solution and the coarser one before it. If the finest change is smaller than the accuracy you need, the original run is good enough. If not, refine further.
+- **Order** is how fast the changes shrink: 2 means that halving the spacing makes them four times smaller, as it should with these finite differences. An order well below 2 means the grid is still too coarse to resolve the solution, or the problem has a feature (such as a sharp front or a discontinuity) that limits the accuracy. On the browser's grid the domain changes slightly with the spacing, so expect an order nearer 1.
+
+With one of the browser's methods, the time step is divided by four at each halving, which keeps the method stable and its error in time the same size as its error in space. That makes the finest run take about 64 times as long as the original in 1D, and 256 times in 2D. BDF and RK45 keep their tolerances, so they cost less, but once the changes reach about the tolerance they stop shrinking.
+
+If a run in the check fails or is cancelled (for example by closing the hub), the check stops, and **Retry the convergence check** restarts just the runs that didn't finish.
 
 ## Grid
 

@@ -501,6 +501,7 @@ function describeState(run) {
 async function openRun(name) {
   current = name;
   events?.close();
+  resetConvergence();
   show("run");
   $("viewer").hidden = true;
   $("log-details").open = false;
@@ -585,9 +586,90 @@ async function showResult(name, run) {
     `Solved by the ${attributes.backend} backend ${attributes.backendVersion} ` +
     `with ${used.join(", ")} in ${attributes.wallTime.toFixed(2)} s.`;
   $("viewer").hidden = false;
+  showConvergence(name);
   document.querySelector(".colourbar").hidden = outline.axes.length === 1;
   drawColourbar();
   await draw();
+}
+
+// Convergence checks (ADR 0007)
+
+let convergenceTimer = null;
+let convergenceRequest = 0; // only the latest request may update the page
+
+function resetConvergence() {
+  clearTimeout(convergenceTimer);
+  convergenceRequest++;
+  $("check-convergence").hidden = true;
+  $("check-convergence").disabled = false;
+  $("convergence-table").hidden = true;
+  $("convergence-state").textContent = "";
+}
+
+async function showConvergence(name, start = false) {
+  resetConvergence();
+  const request = convergenceRequest;
+  let check;
+  try {
+    const path = `runs/${encodeURIComponent(name)}/convergence`;
+    check = await (await api(path, start ? { method: "POST" } : {})).json();
+  } catch (error) {
+    if (request !== convergenceRequest) return;
+    $("check-convergence").hidden = false;
+    $("convergence-state").textContent = error.message;
+    return;
+  }
+  if (request !== convergenceRequest) return;
+  const button = $("check-convergence");
+  button.textContent = "Check convergence";
+  if (!check) {
+    button.hidden = false;
+    return;
+  }
+  refreshRuns(); // the check's runs are listed with the others
+  const unfinished = check.runs.filter((run) => run.state !== "done");
+  const active = (run) => ["starting", "running"].includes(run.state);
+  if (check.comparison) {
+    $("convergence-table").hidden = false;
+    renderConvergence(check.comparison);
+  } else if (unfinished.some(active)) {
+    $("convergence-state").textContent =
+      `Checking convergence: ${unfinished.map(describeState).join("; ")}.`;
+    convergenceTimer = setTimeout(() => showConvergence(name), 1000);
+  } else {
+    // Retrying restarts only the runs that stopped.
+    button.textContent = "Retry the convergence check";
+    button.hidden = false;
+    $("convergence-state").textContent =
+      "The convergence check stopped before its runs finished. Open them from the list to see why.";
+  }
+}
+
+function renderConvergence({ spacings, differences, orders }) {
+  const names = Object.keys(differences);
+  const cell = (tag, text) => {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    return element;
+  };
+  const row = (tag, texts) => {
+    const tr = document.createElement("tr");
+    tr.append(...texts.map((text) => cell(tag, text)));
+    return tr;
+  };
+  const shown = (v, digits) => (v == null ? "–" : v.toPrecision(digits));
+  const header = ["Spacing", ...names.flatMap((n) => [`Change in ${n}`, "Order"])];
+  const body = spacings.map((h, k) => [
+    shown(h, 4),
+    ...names.flatMap((n) => [
+      k === 0 ? "" : shown(differences[n][k - 1], 3),
+      k < 2 ? "" : shown(orders[n][k - 2], 3),
+    ]),
+  ]);
+  $("convergence-table").replaceChildren(
+    row("th", header),
+    ...body.map((texts) => row("td", texts)),
+  );
 }
 
 function colourTable(name, flip) {
@@ -780,6 +862,10 @@ $("start").addEventListener("click", startRun);
 $("cancel").addEventListener("click", async () => {
   await api(`runs/${encodeURIComponent(current)}/cancel`, { method: "POST" });
   await openRun(current);
+});
+$("check-convergence").addEventListener("click", () => {
+  $("check-convergence").disabled = true;
+  showConvergence(current, true);
 });
 $("species").addEventListener("change", () => {
   drawColourbar();
