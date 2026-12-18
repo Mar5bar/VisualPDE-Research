@@ -292,6 +292,20 @@ def test_equations_bracket_sums_and_simplify_unit_coefficients():
     assert r"&= \nabla^2 T" in editor.check(spec)["tex"]
 
 
+def test_the_example_is_served_and_is_the_web_default_model(client):
+    status, body = client.request("GET", "/examples/gray-scott.json", token=False)
+    assert status == 200
+    example = json.loads(body)
+    assert editor.check(example)["errors"] == []
+    default = json.loads((REPO / "fixtures" / "presets" / "default.json").read_text())
+    assert example["specVersion"] == default["specVersion"]
+    assert example["diffusion"] == default["diffusion"]
+    assert [s["reaction"] for s in example["species"]] == [
+        s["reaction"] for s in default["species"]
+    ]
+    assert re.search(r'id="example-link"', (STATIC / "index.html").read_text())
+
+
 def test_help_pages_are_served_and_link_to_each_other(client):
     pages = sorted((STATIC / "help").glob("*.md"))
     names = {page.stem for page in pages}

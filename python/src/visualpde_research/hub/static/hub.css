@@ -23,7 +23,7 @@
   --running-color: #2f7fd6;
   --header-height: 50px;
   --font-family:
-    -apple-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif,
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
 }
 
@@ -148,7 +148,7 @@ h3 {
   justify-content: space-between;
   gap: 1rem;
   min-height: var(--header-height);
-  padding: 0 20px;
+  padding: 0 20px 0 30px;
   background: var(--background-color);
   border-bottom: 1px solid var(--tile-border-color);
 }
@@ -181,40 +181,29 @@ h3 {
     display: none;
   }
 }
+/* Plain text links, as on the site, with the current view in the link colour. */
 .site-nav {
   display: flex;
   align-items: center;
-  gap: 1.25rem;
+  gap: 20px;
 }
 .site-nav .page-link {
   font: inherit;
   color: var(--text-color);
   background: none;
   border: none;
-  padding: 0.25rem 0;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 0;
 }
 .site-nav .page-link:hover {
-  color: var(--link-color);
+  background: none;
+  text-decoration: underline;
 }
 .site-nav .page-link[aria-current="page"] {
-  border-bottom-color: var(--link-color);
+  color: var(--link-color);
 }
-.nav-button,
-.nav-button:visited {
-  color: #fff;
-  background: var(--play-button-color);
-  border: 1px solid rgba(27, 31, 36, 0.15);
-  border-radius: 6px;
-  padding: 6px 16px;
-  white-space: nowrap;
-  box-shadow: rgba(27, 31, 36, 0.1) 0 1px 0;
-  transition: background-color 80ms cubic-bezier(0.33, 1, 0.68, 1);
-}
-.nav-button:hover {
-  background: var(--play-button-hover-color);
-  text-decoration: none;
+.site-nav .nav-button {
+  margin-left: 31px;
 }
 
 /* Page layout: a list of runs beside the current view */
@@ -311,29 +300,38 @@ h3 {
   border-top: 1px solid var(--tile-border-color);
 }
 
-/* Controls */
+/* Controls, sized as the site's Simulator button */
 
-button {
+button,
+.nav-button {
   font: inherit;
+  line-height: normal;
   color: var(--ui-button-color);
   background: var(--ui-button-background-color);
   border: 1px solid var(--ui-button-border-color);
   border-radius: 6px;
-  padding: 0.35rem 0.9rem;
+  padding: 6px 16px;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 80ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 button:hover {
   background: var(--hover-background-color);
 }
-button.primary {
+button.primary,
+.nav-button,
+.nav-button:visited {
   color: #fff;
   background: var(--play-button-color);
   border-color: rgba(27, 31, 36, 0.15);
-  box-shadow: rgba(27, 31, 36, 0.1) 0 1px 0;
+  box-shadow:
+    rgba(27, 31, 36, 0.1) 0 1px 0,
+    rgba(255, 255, 255, 0.03) 0 1px 0 inset;
 }
-button.primary:hover {
+button.primary:hover,
+.nav-button:hover {
   background: var(--play-button-hover-color);
+  text-decoration: none;
 }
 button:disabled,
 button:disabled:hover {
@@ -419,9 +417,6 @@ input.invalid {
   background: var(--background-color);
   border-top: 1px solid var(--tile-border-color);
 }
-.sticky-actions button {
-  padding: 0.5rem 1.6rem;
-}
 
 /* Settings */
 
@@ -490,7 +485,8 @@ input.invalid {
 .dropzone.compact .dropzone-main {
   font-size: 0.95rem;
 }
-.dropzone.compact .dropzone-hint {
+.dropzone.compact .dropzone-hint,
+.dropzone.compact .dropzone-example {
   display: none;
 }
 .dropzone-again {

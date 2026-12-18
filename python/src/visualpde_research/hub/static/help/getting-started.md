@@ -17,6 +17,8 @@ The first time, the hub asks where to keep your runs. The default is a folder ca
 
 ## Making a run
 
+To see what the hub does before setting up a model of your own, press **Open an example** under **New run**. It opens VisualPDE's default model, the Gray–Scott equations, seeded with five spots that grow and split. Press **Start run**; it takes under a minute with the Python backend.
+
 1. Press **Simulator** at the top right of the hub. It opens VisualPDE ready to talk to this hub.
 2. Set up a model there, then use **Open in hub** in the Simulator's developer tools. The model appears under **New run** in the hub. Alternatively, **Research spec** saves the model as a `.json` file, which you can drop onto **New run** later. (Every preset is also in the repository's `fixtures/presets` folder.)
 3. Change anything you like: parameters, reactions, initial and boundary conditions, diffusion, and the numerical settings. The equations update as you type, and mistakes are pointed out as you go, mostly beside the field they are in.

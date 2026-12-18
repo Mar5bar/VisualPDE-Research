@@ -1,0 +1,107 @@
+{
+  "specVersion": "0.1.1",
+  "title": "Gray–Scott (VisualPDE's default model)",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        100
+      ],
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 1,
+    "webPoints": [
+      200,
+      200
+    ]
+  },
+  "parameters": {},
+  "substitutions": {},
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-u*v^2 + 0.037*(1.0 - u)",
+      "initialCondition": "1.0",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "u*v^2 - (0.037+0.06)*v",
+      "initialCondition": "ind((x-50)^2+(y-50)^2<16) + ind((x-20)^2+(y-25)^2<16) + ind((x-75)^2+(y-30)^2<16) + ind((x-30)^2+(y-80)^2<16) + ind((x-80)^2+(y-75)^2<16)",
+      "boundaryConditions": {
+        "left": {
+          "type": "periodic"
+        },
+        "right": {
+          "type": "periodic"
+        },
+        "top": {
+          "type": "periodic"
+        },
+        "bottom": {
+          "type": "periodic"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "0.04",
+      "0"
+    ],
+    [
+      "0",
+      "0.02"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": 2000
+  },
+  "outputs": {
+    "plot": "v",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
+  },
+  "features": [],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "default",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "forwardEuler",
+      "dt": 0.1
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

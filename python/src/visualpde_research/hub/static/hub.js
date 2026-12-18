@@ -942,7 +942,7 @@ function drawLine(values, lo, hi) {
   );
   context.stroke();
   context.fillStyle = style.getPropertyValue("--soft-text-color");
-  context.font = `${12 * ratio}px system-ui, sans-serif`;
+  context.font = `${12 * ratio}px ${style.fontFamily}`;
   context.fillText(hi.toPrecision(3), pad, pad + 12 * ratio);
   context.fillText(lo.toPrecision(3), pad, canvas.height - pad - 4 * ratio);
 }
@@ -1026,6 +1026,10 @@ $("dropzone").addEventListener("drop", (event) => {
   $("dropzone").classList.remove("dragging");
   const file = event.dataTransfer.files[0];
   if (file) chooseSpec(file);
+});
+$("example-link").addEventListener("click", async (event) => {
+  event.preventDefault(); // "#" would change the view
+  openEditor(await (await fetch("/examples/gray-scott.json")).json(), {});
 });
 $("edit-run").addEventListener("click", async () => {
   const run = await getJson(`runs/${encodeURIComponent(current)}`);
