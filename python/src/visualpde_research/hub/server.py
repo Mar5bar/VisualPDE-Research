@@ -1,0 +1,282 @@
+"""The hub's web server (docs/decisions/0006-hub.md)."""
+
+from __future__ import annotations
+
+import errno
+import json
+import mimetypes
+import secrets
+import time
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, cast
+from urllib.parse import parse_qs, urlsplit
+
+import h5py
+import numpy as np
+
+from ..discretisation import constant_value
+from ..problem import Problem
+from ..run_directory import read_outline
+from ..spec import SpecError
+from . import settings as hub_settings
+from .backends import executables
+from .runs import Runs
+
+STATIC = Path(__file__).resolve().parent / "static"
+PORTS = range(8737, 8747)
+EVENT_INTERVAL = 0.25  # seconds between checks for progress
+
+
+class Hub(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port: int, settings_path: Path) -> None:
+        super().__init__(("127.0.0.1", port), Handler)
+        self.settings_path = settings_path
+        self.settings = hub_settings.load(settings_path)
+        self.token = secrets.token_urlsafe(24)
+        workspace = self.settings.get("workspace")
+        self.runs = Runs(Path(workspace) if workspace else hub_settings.default_workspace())
+
+    @property
+    def url(self) -> str:
+        """The hub's address, carrying the token in the fragment, which is never sent."""
+        return f"http://127.0.0.1:{self.server_address[1]}/#token={self.token}"
+
+
+def serve(port: int | None = None, open_browser: bool = True) -> None:
+    """Run the hub until interrupted.
+
+    Parameters
+    ----------
+    port : int, optional
+        The port to listen on. Defaults to the first free one of 8737 to 8746.
+    open_browser : bool, default True
+        Whether to open the hub in the default web browser.
+    """
+    hub = _bind([port] if port is not None else list(PORTS), hub_settings.default_path())
+    print(f"VisualPDE Research hub at {hub.url} (Ctrl-C to stop)", flush=True)
+    if open_browser:
+        webbrowser.open(hub.url)
+    try:
+        hub.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for name in list(hub.runs.processes):
+            hub.runs.cancel(name)
+        hub.server_close()
+
+
+def _bind(ports: list[int], settings_path: Path) -> Hub:
+    for port in ports:
+        try:
+            return Hub(port, settings_path)
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+    raise OSError(f"No free port among {ports}; pass another with --port")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: Hub  # pyright: ignore[reportIncompatibleVariableOverride]
+
+    def do_GET(self) -> None:
+        self._dispatch("GET")
+
+    def do_POST(self) -> None:
+        self._dispatch("POST")
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass  # the terminal shows the hub's address, not every request
+
+    def _dispatch(self, method: str) -> None:
+        url = urlsplit(self.path)
+        self.query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        parts = [p for p in url.path.split("/") if p]
+        # The Host check stops DNS rebinding. The token stops other websites, and other users of
+        # this computer: it reaches the page only in the address the hub opens (ADR 0006).
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return self._error(HTTPStatus.FORBIDDEN, "Unexpected Host header")
+        try:
+            if parts[:1] != ["api"]:
+                return self._static(parts) if method == "GET" else self._not_found()
+            token = self.headers.get("X-Hub-Token") or self.query.get("token")
+            if not secrets.compare_digest(token or "", self.server.token):
+                return self._error(HTTPStatus.FORBIDDEN, "Missing or wrong hub token")
+            self._api(method, parts[1:])
+        except (SpecError, ValueError, OSError) as exc:
+            self._error(HTTPStatus.BAD_REQUEST, str(exc))
+        except KeyError:
+            self._not_found()
+
+    def _api(self, method: str, parts: list[str]) -> None:
+        runs = self.server.runs
+        match method, parts:
+            case "GET", ["state"]:
+                self._json(self._state())
+            case "POST", ["settings"]:
+                self._save_settings(self._body())
+            case "GET", ["runs"]:
+                self._json([runs.summary(name) for name in runs.names()])
+            case "POST", ["runs"]:
+                self._json({"name": self._create_run(self._body())})
+            case "GET", ["runs", name]:
+                directory = runs.directory(name)
+                spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+                self._json(
+                    runs.summary(name)
+                    | {"spec": spec, "options": runs.options(name), "colourRange": _range(spec)}
+                )
+            case "POST", ["runs", name, "cancel"]:
+                runs.cancel(name)
+                self._json(runs.summary(name))
+            case "GET", ["runs", name, "log"]:
+                log = runs.directory(name) / "log.txt"
+                text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+                self._send(HTTPStatus.OK, "text/plain; charset=utf-8", text.encode())
+            case "GET", ["runs", name, "events"]:
+                self._events(name)
+            case "GET", ["runs", name, "result"]:
+                self._json(_result_outline(runs.directory(name) / "result.h5"))
+            case "GET", ["runs", name, "frame"]:
+                frame = _frame(
+                    runs.directory(name) / "result.h5",
+                    self.query["species"],
+                    int(self.query["index"]),
+                )
+                self._send(HTTPStatus.OK, "application/octet-stream", frame.tobytes())
+            case _:
+                self._not_found()
+
+    def _state(self) -> dict[str, Any]:
+        settings = self.server.settings
+        return {
+            "settings": settings,
+            "needsSetup": "workspace" not in settings,
+            "workspace": str(self.server.runs.workspace),
+            "backends": executables(settings.get("matlab")),
+        }
+
+    def _save_settings(self, changes: dict[str, Any]) -> None:
+        settings = {k: v for k, v in (self.server.settings | changes).items() if v is not None}
+        hub_settings.check(settings)
+        workspace = Path(settings["workspace"]).expanduser()
+        if not workspace.is_absolute():
+            raise ValueError(f"The folder for runs must be a full path, not {str(workspace)!r}")
+        workspace.mkdir(parents=True, exist_ok=True)
+        settings["workspace"] = str(workspace)
+        hub_settings.save(self.server.settings_path, settings)
+        self.server.settings = settings
+        self.server.runs.workspace = workspace
+        self._json(self._state())
+
+    def _create_run(self, body: dict[str, Any]) -> str:
+        spec, options = body.get("spec"), body.get("options")
+        if not isinstance(spec, dict) or not isinstance(options, dict):
+            raise ValueError("Expected a spec and options, each a JSON object")
+        backend = str(options.get("backend"))
+        executable = executables(self.server.settings.get("matlab")).get(backend)
+        if executable is None:
+            raise ValueError(f"The {backend} backend is not available on this computer")
+        runs = self.server.runs
+        name = runs.create(spec, options)
+        runs.start(name, executable)
+        return name
+
+    def _events(self, name: str) -> None:
+        """Stream the run's progress and state as server-sent events until it ends."""
+        runs = self.server.runs
+        runs.directory(name)  # an unknown run is a 404, before the stream starts
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        sent = None
+        try:
+            while True:
+                summary = runs.summary(name)
+                if summary != sent:
+                    self.wfile.write(f"data: {json.dumps(summary)}\n\n".encode())
+                    self.wfile.flush()
+                    sent = summary
+                if summary["state"] not in ("starting", "running"):
+                    return
+                time.sleep(EVENT_INTERVAL)
+        except (BrokenPipeError, ConnectionResetError):
+            return  # the page was closed
+
+    def _static(self, parts: list[str]) -> None:
+        path = (STATIC / "/".join(parts or ["index.html"])).resolve()
+        if not path.is_relative_to(STATIC) or not path.is_file():
+            return self._not_found()
+        content = path.read_bytes()
+        kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if kind == "text/javascript" or path.suffix == ".js":
+            kind = "text/javascript; charset=utf-8"
+        self._send(HTTPStatus.OK, kind, content)
+
+    def _body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", 0))
+        body = json.loads(self.rfile.read(length) or b"{}")
+        if not isinstance(body, dict):
+            raise ValueError("Expected a JSON object")
+        return cast(dict[str, Any], body)
+
+    def _json(self, content: Any) -> None:
+        self._send(HTTPStatus.OK, "application/json", json.dumps(content).encode())
+
+    def _error(self, status: HTTPStatus, message: str) -> None:
+        self._send(status, "application/json", json.dumps({"error": message}).encode())
+
+    def _not_found(self) -> None:
+        self._error(HTTPStatus.NOT_FOUND, f"Nothing at {self.path}")
+
+    def _send(self, status: HTTPStatus, kind: str, content: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(content)
+
+
+def _result_outline(path: Path) -> dict[str, Any]:
+    """Everything about a result but the fields, which the viewer fetches a frame at a time."""
+    if not path.exists():
+        raise KeyError(path)
+    t, grid, options, attributes = read_outline(path)
+    with h5py.File(path, "r") as f:
+        species = list(cast(h5py.Group, f["species"]))
+    return {
+        "t": t.tolist(),
+        "axes": [axis.tolist() for axis in grid.axes],
+        "species": species,
+        "attributes": attributes | options,
+    }
+
+
+def _frame(path: Path, species: str, index: int) -> np.ndarray:
+    """One output time of a species as float32, x varying fastest."""
+    with h5py.File(path, "r") as f:
+        field = cast(h5py.Dataset, f[f"species/{species}"])
+        if not 0 <= index < field.shape[0]:
+            raise KeyError(index)
+        return np.asarray(field[index], dtype="<f4")
+
+
+def _range(spec: dict[str, Any]) -> list[float] | str:
+    """Evaluate the colour range for ``outputs.plot``, or give "auto" to fit each frame."""
+    limits = spec.get("outputs", {}).get("colourRange", "auto")
+    if limits == "auto":
+        return "auto"
+    try:
+        problem = Problem(spec)
+        return [constant_value(problem, limit) for limit in limits]
+    except ValueError:
+        return "auto"  # a range the hub can't evaluate shouldn't stop the result being shown

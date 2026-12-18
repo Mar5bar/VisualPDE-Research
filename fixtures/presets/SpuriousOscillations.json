@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Spurious oscillations",
   "domain": {
     "dimension": 1,
@@ -51,7 +51,13 @@
     "end": 200
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
   },
   "features": [],
   "provenance": {

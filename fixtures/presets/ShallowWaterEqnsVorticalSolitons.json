@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "ShallowWaterEqnsVorticalSolitons",
   "domain": {
     "dimension": 2,
@@ -143,7 +143,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "v_x-u_y"
+    "plot": "v_x-u_y",
+    "colourmap": "blue-magenta",
+    "flipColourmap": false,
+    "colourRange": [
+      -0.005,
+      0.005
+    ]
   },
   "features": [],
   "provenance": {

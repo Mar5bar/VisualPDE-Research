@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Lorenz",
   "domain": {
     "dimension": 2,
@@ -125,7 +125,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "X"
+    "plot": "X",
+    "colourmap": "lavaflow",
+    "flipColourmap": false,
+    "colourRange": [
+      -20,
+      20
+    ]
   },
   "features": [
     "randomInInitialCondition"

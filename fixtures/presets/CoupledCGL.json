@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Coupled complex Ginzburg–Landau",
   "domain": {
     "dimension": 2,
@@ -192,7 +192,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u_2^2+v_2^2"
+    "plot": "u_2^2+v_2^2",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
   },
   "features": [],
   "provenance": {

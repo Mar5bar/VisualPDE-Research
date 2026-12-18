@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Heat equation in 1D with an exact solution",
   "domain": {
     "dimension": 1,

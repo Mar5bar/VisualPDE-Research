@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VisualPDE Research</title>
+    <link rel="stylesheet" href="/hub.css" />
+    <script type="module" src="/hub.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>VisualPDE <span>Research</span></h1>
+      <nav>
+        <button id="new-run-button" class="primary">New run</button>
+        <button id="settings-button">Settings</button>
+      </nav>
+    </header>
+    <main>
+      <aside>
+        <h2>Runs</h2>
+        <p id="workspace" class="soft"></p>
+        <ul id="runs"></ul>
+      </aside>
+
+      <section id="settings" hidden>
+        <h2>Settings</h2>
+        <p id="settings-intro" class="soft" hidden>
+          Choose a folder for your runs. Each run is a folder holding the
+          problem, the numerical settings, the solver's log and the results, so
+          you can copy or archive it with a paper.
+        </p>
+        <label
+          >Folder for runs
+          <input id="workspace-input" type="text" spellcheck="false"
+        /></label>
+        <label
+          >MATLAB executable
+          <input
+            id="matlab-input"
+            type="text"
+            spellcheck="false"
+            placeholder="found automatically if left empty"
+        /></label>
+        <p id="backends" class="soft"></p>
+        <button id="save-settings" class="primary">Save</button>
+        <p class="error" id="settings-error"></p>
+      </section>
+
+      <section id="new-run" hidden>
+        <h2>New run</h2>
+        <label
+          >Problem
+          <input id="spec-file" type="file" accept=".json,application/json"
+        /></label>
+        <p id="spec-title" class="soft">
+          Choose a spec exported from VisualPDE.
+        </p>
+        <label
+          >Backend
+          <select id="backend"></select
+        ></label>
+        <label
+          >End time <input id="t-end" type="number" step="any" min="0"
+        /></label>
+        <label
+          >Grid spacing <input id="spacing" type="number" step="any" min="0"
+        /></label>
+        <label
+          >Method
+          <select id="method">
+            <option value="">default (BDF)</option>
+            <option>BDF</option>
+            <option>RK45</option>
+            <option value="forwardEuler">forward Euler</option>
+          </select>
+        </label>
+        <label id="dt-label" hidden
+          >Time step <input id="dt" type="number" step="any" min="0"
+        /></label>
+        <button id="start" class="primary" disabled>Start</button>
+        <p class="error" id="new-run-error"></p>
+      </section>
+
+      <section id="run" hidden>
+        <h2 id="run-title"></h2>
+        <p class="soft" id="run-details"></p>
+        <div class="progress"><div id="progress-bar"></div></div>
+        <p id="run-state"></p>
+        <button id="cancel" hidden>Cancel</button>
+        <p class="error" id="run-error"></p>
+        <div id="viewer" hidden>
+          <div class="controls">
+            <label
+              >Show
+              <select id="species"></select
+            ></label>
+            <button id="play">Play</button>
+            <input id="time" type="range" min="0" value="0" />
+            <span id="time-label"></span>
+          </div>
+          <canvas id="plot"></canvas>
+          <div class="colourbar">
+            <span id="colour-min"></span><canvas id="colourbar"></canvas
+            ><span id="colour-max"></span>
+          </div>
+          <p class="soft" id="numerics"></p>
+        </div>
+        <details id="log-details">
+          <summary>Solver log</summary>
+          <pre id="log"></pre>
+        </details>
+      </section>
+    </main>
+    <footer class="soft">
+      Colour maps and design from
+      <a href="https://visualpde.com">VisualPDE.com</a> by Benjamin Walker, Adam
+      Townsend and Andrew Krause.
+    </footer>
+  </body>
+</html>

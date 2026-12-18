@@ -53,6 +53,9 @@ CONSTANTS = {"pi": sp.pi, "e": sp.E}
 
 _TRANSFORMS = (*standard_transformations, convert_xor)
 _IDENT = re.compile(r"\b[A-Za-z]\w*\b")
+# SymPy's parser evaluates Python, so anything outside the web syntax is refused before it
+# runs: other characters, names starting with an underscore, and attribute access.
+_OUTSIDE_SYNTAX = re.compile(r"[^\w\s.+\-*/^(),<>=!&|]|(?<!\w)_|\.\s*[A-Za-z_]")
 
 
 def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
@@ -76,8 +79,11 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
     Raises
     ------
     ValueError
-        If the expression can't be parsed.
+        If the expression can't be parsed, or isn't in the web syntax.
     """
+    outside = _OUTSIDE_SYNTAX.search(expr)
+    if outside:
+        raise ValueError(f"Expression {expr!r} has {outside.group()!r}, outside the web syntax")
     user = set(names)
     text = expr.strip()
     local: dict[str, object] = dict(FUNCTIONS)

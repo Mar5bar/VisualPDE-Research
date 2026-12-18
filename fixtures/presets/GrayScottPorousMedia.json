@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Gray–Scott with Pearson's classification",
   "domain": {
     "dimension": 2,
@@ -140,7 +140,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "v"
+    "plot": "v",
+    "colourmap": "BlackGreenYellowRedWhite",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
   },
   "features": [],
   "provenance": {

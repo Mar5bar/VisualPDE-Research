@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "ShallowWaterEqns",
   "domain": {
     "dimension": 2,
@@ -143,7 +143,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "h"
+    "plot": "h",
+    "colourmap": "blue",
+    "flipColourmap": false,
+    "colourRange": [
+      -0.05,
+      0.1
+    ]
   },
   "features": [],
   "provenance": {

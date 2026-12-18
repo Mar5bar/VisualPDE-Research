@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Rock paper scissors lizard spock",
   "domain": {
     "dimension": 2,
@@ -202,7 +202,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "a"
+    "plot": "a",
+    "colourmap": "ice",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
   },
   "features": [
     "randomInInitialCondition"

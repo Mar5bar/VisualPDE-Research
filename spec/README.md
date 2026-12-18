@@ -1,6 +1,6 @@
 # The VisualPDE Research problem specification
 
-**Status: draft v0.1.0.** Expect breaking changes before 1.0. The schema is
+**Status: draft v0.1.1.** Expect breaking changes before 1.0. The schema is
 [`visualpde-research.schema.json`](visualpde-research.schema.json), and every code in this repository
 reads this format.
 
@@ -42,7 +42,7 @@ that may depend on space, time, the species and the parameters. Algebraic specie
 | `diffusion` | An $N\times N$ matrix of expressions. In 2D or 3D, an entry can also be a list of one expression per dimension (diagonal anisotropy). |
 | `time` | `start`, `end` (or `null` for open-ended) and optional `outputTimes`. |
 | `solver` | Optional hints: `method`, `dt`, `rtol`, `atol`. |
-| `outputs.plot` | The expression to visualise by default. |
+| `outputs` | How to show the solution by default, as the web's active view does: `plot`, the expression to visualise; `colourmap`, one of the web's colour map names (`turbo`, `viridis`, `diverging`, …; codes fall back to their own default for a name they don't know); `flipColourmap`; and `colourRange`, either `[min, max]` (numbers or constant expressions, such as `[-U, U]`) for the plotted expression, or `"auto"` to fit the range to each frame as it is shown. All optional. |
 | `features` | Web-only features the problem uses that this spec doesn't define yet. Codes should refuse or warn. |
 | `provenance` | Where the problem came from. `web.timesteppingScheme` and `web.dt` allow like-for-like comparison with the browser. |
 | `_*` | Keys that start with an underscore are informational (e.g. `_warnings`, `_exactSolution`) and codes ignore them. |
@@ -58,7 +58,7 @@ Expressions use the VisualPDE web syntax, so that they can be copied straight fr
 - **Functions:**
   - `sin cos tan exp log sqrt sinh cosh tanh` and `abs`;
   - `min(a,b)`, `max(a,b)`, `mod(a,b)`;
-  - `H(s)`, a Heaviside function smoothed over $[-1,1]$ (smoothstep);
+  - `H(s)` and `H(s, a)`, a Heaviside step at 0 or at `a`, smoothed (smoothstep) over a distance of 0.01 either side of it;
   - `ind(condition)`, which is 1 if the condition holds and 0 otherwise;
   - `Bump(X,Y,r)` and `Gauss(X,Y,s[,s_y[,rho]])`.
 - **Derivatives of species:** first derivatives `u_x`, `u_y` (centred by default) and second derivatives `u_xx`, `u_yy`. Species names therefore shouldn't end in `_x`, `_y`, `_xx` or `_yy`.

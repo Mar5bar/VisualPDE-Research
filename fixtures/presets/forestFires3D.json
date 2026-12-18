@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Forest fires",
   "domain": {
     "dimension": 2,
@@ -183,7 +183,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "ind(S>0.01)*0.7*S^2 + ind(T>0.5)*(0.7+T/7*0.3) + ind(S<=0.01)*ind(T<=0.5)*(1-I_T^2-0.6)*0.7"
+    "plot": "ind(S>0.01)*0.7*S^2 + ind(T>0.5)*(0.7+T/7*0.3) + ind(S<=0.01)*ind(T<=0.5)*(1-I_T^2-0.6)*0.7",
+    "colourmap": "fireOnTerrain",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
   },
   "features": [
     "images",

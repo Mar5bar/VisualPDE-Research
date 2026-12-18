@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Perona–Malik",
   "domain": {
     "dimension": 2,
@@ -95,7 +95,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "greyscale",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
   },
   "features": [
     "randomInInitialCondition",

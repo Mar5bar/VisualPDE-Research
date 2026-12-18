@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Scrolls in Gray–Scott",
   "domain": {
     "dimension": 2,
@@ -114,7 +114,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      0.66
+    ]
   },
   "features": [],
   "provenance": {

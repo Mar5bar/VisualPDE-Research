@@ -1,10 +1,10 @@
-import glob
 import json
 import os
-import shutil
 from pathlib import Path
 
 import pytest
+
+from visualpde_research.hub import backends
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = sorted((REPO / "fixtures" / "presets").glob("*.json"))
@@ -21,17 +21,5 @@ def example_path(request) -> Path:
 
 
 def find_matlab() -> str | None:
-    """The MATLAB executable: $VISUALPDE_RESEARCH_MATLAB, PATH, or a standard install."""
-    override = os.environ.get("VISUALPDE_RESEARCH_MATLAB")
-    if override:
-        return override
-    found = shutil.which("matlab")
-    if found:
-        return found
-    patterns = [
-        "/Applications/MATLAB_R*.app/bin/matlab",
-        "/usr/local/MATLAB/R*/bin/matlab",
-        "C:/Program Files/MATLAB/R*/bin/matlab.exe",
-    ]
-    installs = sorted(p for pattern in patterns for p in glob.glob(pattern))
-    return installs[-1] if installs else None
+    """MATLAB at $VISUALPDE_RESEARCH_MATLAB, or as the hub finds it."""
+    return os.environ.get("VISUALPDE_RESEARCH_MATLAB") or backends.find_matlab()

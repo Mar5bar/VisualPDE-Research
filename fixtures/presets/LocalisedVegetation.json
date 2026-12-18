@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Klausmeier with localised vegetation",
   "domain": {
     "dimension": 2,
@@ -100,7 +100,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "n"
+    "plot": "n",
+    "colourmap": "foliage",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1.5
+    ]
   },
   "features": [],
   "provenance": {

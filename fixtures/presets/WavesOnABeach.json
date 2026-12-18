@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Waves on a beach",
   "domain": {
     "dimension": 1,
@@ -121,7 +121,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "water",
+    "flipColourmap": false,
+    "colourRange": [
+      "-m",
+      1
+    ]
   },
   "features": [],
   "provenance": {

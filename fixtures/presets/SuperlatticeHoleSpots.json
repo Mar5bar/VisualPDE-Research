@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Gray–Scott",
   "domain": {
     "dimension": 2,
@@ -158,7 +158,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u_1"
+    "plot": "u_1",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      0.4,
+      6.5
+    ]
   },
   "features": [
     "randomInInitialCondition"

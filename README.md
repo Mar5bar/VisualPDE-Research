@@ -41,6 +41,9 @@ matlab -batch "addpath('matlab'); runtests('matlab/tests')"
 uv run --directory python visualpde-research run <absolute path to dir>
 matlab -batch "addpath('matlab'); visualpdeResearch.run('<dir>')"
 
+# Open the hub, a web interface for every backend (docs/decisions/0006-hub.md)
+uv run --directory python visualpde-research hub
+
 # Regenerate fixtures from a VisualPDE checkout
 scripts/sync_fixtures.sh ../VisualPDE
 ```

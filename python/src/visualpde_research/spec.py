@@ -11,7 +11,7 @@ from typing import Any
 from jsonschema import exceptions, validators
 from jsonschema.protocols import Validator
 
-SPEC_VERSION = "0.1.0"
+SPEC_VERSION = "0.1.1"
 
 
 class SpecError(ValueError):

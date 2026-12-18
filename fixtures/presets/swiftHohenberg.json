@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Swift–Hohenberg",
   "domain": {
     "dimension": 2,
@@ -115,7 +115,10 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": "auto"
   },
   "features": [],
   "provenance": {

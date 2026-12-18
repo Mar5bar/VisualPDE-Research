@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://visualpde.com/research/spec/0.1.0/schema.json",
+  "$id": "https://visualpde.com/research/spec/0.1.1/schema.json",
   "title": "VisualPDE Research problem specification",
   "description": "A language-neutral description of a system of PDEs. Each species u_i satisfies  tau_i d(u_i)/dt = sum_j div(D_ij grad u_j) + f_i  (dynamic)  or  tau_i u_i = sum_j div(D_ij grad u_j) + f_i  (algebraic). DRAFT v0: expect breaking changes before 1.0.",
   "type": "object",
@@ -68,8 +68,26 @@
         "plot": {
           "description": "Expression to visualise by default.",
           "type": "string"
+        },
+        "colourmap": {
+          "description": "Name of one of the web's colour maps, such as 'turbo' or 'viridis'.",
+          "type": "string"
+        },
+        "flipColourmap": { "type": "boolean" },
+        "colourRange": {
+          "description": "The values at the ends of the colour map (constant expressions), or 'auto' to fit each frame.",
+          "oneOf": [
+            { "const": "auto" },
+            {
+              "type": "array",
+              "items": { "$ref": "#/$defs/numberOrExpression" },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "features": {
       "description": "Web-only features used by this problem that the spec does not yet define (e.g. 'integral', 'randomInInitialCondition'). Codes should refuse or warn on unknown features.",

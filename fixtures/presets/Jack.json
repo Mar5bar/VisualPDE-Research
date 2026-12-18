@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Jack–o'–lantern",
   "domain": {
     "dimension": 2,
@@ -110,7 +110,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "spooky",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      0.3
+    ]
   },
   "features": [
     "images"

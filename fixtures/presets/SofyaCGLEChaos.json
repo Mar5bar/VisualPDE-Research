@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Sofya and chaos",
   "domain": {
     "dimension": 2,
@@ -107,7 +107,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u^2+v^2"
+    "plot": "u^2+v^2",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      6.6
+    ]
   },
   "features": [
     "images"

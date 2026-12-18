@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Korteweg–De Vries equation",
   "domain": {
     "dimension": 1,
@@ -67,7 +67,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "phi"
+    "plot": "phi",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      -0.1,
+      2.1
+    ]
   },
   "features": [],
   "provenance": {

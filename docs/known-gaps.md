@@ -14,7 +14,6 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - **Masked domains:** the meaning of boundary conditions on the mask boundary isn't defined yet (the converter warns about this).
 - **Web-only features** still to decide on, in order of how many presets they unlock (see `fixtures/coverage.md`): random initial conditions, images, explicit `dx`/`dy`/`dt`, one-sided derivatives, ghost BCs, white noise, non-local evaluation, `Int(...)`.
 - **Anisotropic diffusion length** isn't checked against `domain.dimension` by the schema or by `Problem`; `discretise` checks it in both backends.
-- **`H(s)`** is described in `spec/README.md` as smoothed over $[-1,1]$, but the web (and both backends) use `smoothstep(-0.01, 0.01, s)`, and also accept `H(s, edge)`. The README needs correcting.
 
 ## Python
 
@@ -36,13 +35,22 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - CI runs the MATLAB tests, but the Python–MATLAB comparison (`test_python_and_matlab_agree`) runs only locally, where both are installed.
 - Species names become struct field names in `sol.fields`, so a name that isn't a valid MATLAB identifier (e.g. `end`) fails there.
 
+## Expressions
+
+- `&&` and `||` (used inside `ind(...)` by Conway, treeInvasion and bistableSurvivalDumbbell) parse in neither backend: Python refuses them, and MATLAB passes them through, where they fail on arrays.
+
 ## Run directory and hub (ADRs 0005 and 0006)
 
 - Renaming a file into place while a reader holds it open fails on Windows; neither backend retries, and Windows is untested.
 - `matlab -batch` cannot record its own cancellation (ADR 0005), and neither can Python on `SIGKILL`.
 - The CI MATLAB job is skipped while the repository is private (setup-matlab is licence-free only in public repositories), so MATLAB is tested only locally until then.
 - Progress is reported from the right-hand side's evaluation times, so implicit methods can report a time slightly ahead of the last accepted step.
-- The hub doesn't exist yet. Its launcher scripts must be tested on clean macOS, Windows and Linux machines.
+- The hub's viewer shows species only: it can't yet evaluate `outputs.plot` when that is an expression, so it shows the first species instead. Its 1D plot has no axes beyond the value range, and a very tall domain overflows the page.
+- The hub stops its runs when it exits normally. If it is killed, its runs carry on and a new hub shows them as cancelled until they finish.
+- The hub runs MATLAB only from a checkout of this repository (it adds `matlab/` to MATLAB's path); a packaged install has no MATLAB code yet.
+- The hub has no equations, editor or help pages yet (phases 4 and 5), and no launcher scripts. Those must be tested on clean macOS, Windows and Linux machines.
+- Cancelling a run on Windows uses `taskkill /T`; Windows is untested.
+- The hub chooses free ports from 8737; the website's handoff (phase 6) must try the same range.
 - The domain and boundary-condition editor waits on the spec's definition of boundary conditions on masks.
 
 ## CI

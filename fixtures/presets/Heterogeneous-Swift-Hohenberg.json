@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Heterogeneous Swift Hohenberg",
   "domain": {
     "dimension": 1,
@@ -122,7 +122,10 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": "auto"
   },
   "features": [
     "randomInInitialCondition"

@@ -66,7 +66,7 @@ classdef LoadSpecTest < matlab.unittest.TestCase
             f = [tempname '.json'];
             cleanup = onCleanup(@() delete(f));
             txt = fileread(fullfile(tc.Root, "spec", "examples", "heat-1d.json"));
-            fid = fopen(f, 'w'); fwrite(fid, strrep(txt, '"0.1.0"', '"0.2.0"')); fclose(fid);
+            fid = fopen(f, 'w'); fwrite(fid, strrep(txt, '"0.1.1"', '"0.3.0"')); fclose(fid);
             tc.verifyError(@() visualpdeResearch.loadSpec(f), "visualpdeResearch:version");
         end
     end

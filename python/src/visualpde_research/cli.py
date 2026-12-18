@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from .hub import serve
 from .run_directory import run
 
 
@@ -29,6 +30,14 @@ def main(argv: list[str] | None = None) -> int:
         "run", help="solve the problem in a run directory (docs/decisions/0005-run-directory.md)"
     )
     run_command.add_argument("directory", type=Path)
+    hub_command = commands.add_parser(
+        "hub", help="open the hub, a web interface for every backend, in the browser"
+    )
+    hub_command.add_argument("--port", type=int, help="default: the first free one from 8737")
+    hub_command.add_argument("--no-browser", action="store_true", help="don't open a browser")
     args = parser.parse_args(argv)
-    run(args.directory)
+    if args.command == "run":
+        run(args.directory)
+    else:
+        serve(args.port, open_browser=not args.no_browser)
     return 0

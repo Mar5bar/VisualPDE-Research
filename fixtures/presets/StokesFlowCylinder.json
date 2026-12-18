@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Navier-Stokes",
   "domain": {
     "dimension": 2,
@@ -182,7 +182,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "sqrt(u^2 + v^2)"
+    "plot": "sqrt(u^2 + v^2)",
+    "colourmap": "viridis",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      0.15
+    ]
   },
   "features": [],
   "provenance": {

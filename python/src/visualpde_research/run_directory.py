@@ -76,16 +76,25 @@ def read_result(path: str | os.PathLike[str]) -> tuple[Solution, dict[str, Any]]
         The other attributes: ``specVersion``, ``backend``, ``backendVersion`` and
         ``wallTime``.
     """
+    t, grid, options, attributes = read_outline(path)
     with h5py.File(path, "r") as f:
-        axes = tuple(np.asarray(f[a]) for a in AXIS_NAMES if a in f)
         species = cast(h5py.Group, f["species"])
         fields = {name: np.asarray(data) for name, data in species.items()}
+    return Solution(t, grid, fields, options), attributes
+
+
+def read_outline(
+    path: str | os.PathLike[str],
+) -> tuple[np.ndarray, Grid, dict[str, Any], dict[str, Any]]:
+    """Read everything in a ``result.h5`` but the fields: times, grid, options and attributes."""
+    with h5py.File(path, "r") as f:
+        axes = tuple(np.asarray(f[a]) for a in AXIS_NAMES if a in f)
         attributes = {k: _plain(v) for k, v in f.attrs.items()}
         t = np.asarray(f["t"])
     options = {k: attributes.pop(k) for k in NUMERICAL_ATTRIBUTES if k in attributes}
     if "spacing" in options:
         options["spacing"] = tuple(float(h) for h in np.atleast_1d(options["spacing"]))
-    return Solution(t, Grid(axes), fields, options), attributes
+    return t, Grid(axes), options, attributes
 
 
 def _solve(directory: Path) -> None:

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import sympy as sp
 
 from visualpde_research import parse_expression
@@ -76,3 +77,16 @@ def test_gauss_matches_the_bivariate_normal_density():
         2 * np.pi * sx * sy * np.sqrt(1 - rho**2)
     )
     np.testing.assert_allclose(evaluate(f"Gauss(0, 0, {sx}, {sy}, {rho})", x=x, y=y), density)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["__import__('os').getpid()", "x.real", "u1 . conjugate()", "[x][0]", "x; y", "_x + 1"],
+)
+def test_text_outside_the_web_syntax_is_refused_before_parsing(text):
+    with pytest.raises(ValueError, match="outside the web syntax"):
+        parse_expression(text)
+
+
+def test_the_web_syntax_is_accepted():
+    parse_expression("ind(u_x > 0.5) * ind(v != 1.5e-3) + .5*H(t, 2)^2 - min(a, b, c)")

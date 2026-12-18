@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Interstellar Travel",
   "domain": {
     "dimension": 2,
@@ -144,7 +144,13 @@
     "end": 180
   },
   "outputs": {
-    "plot": "h-r"
+    "plot": "h-r",
+    "colourmap": "pastels",
+    "flipColourmap": false,
+    "colourRange": [
+      -1,
+      1
+    ]
   },
   "features": [],
   "provenance": {

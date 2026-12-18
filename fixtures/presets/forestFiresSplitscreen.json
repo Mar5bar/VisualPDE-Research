@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Forest fires",
   "domain": {
     "dimension": 2,
@@ -183,7 +183,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "min(T,7)/14 + ind(x>L_x/2)*(0.50001+0.5*S[x-L_x/2,y]-min(T,7)/14)"
+    "plot": "min(T,7)/14 + ind(x>L_x/2)*(0.50001+0.5*S[x-L_x/2,y]-min(T,7)/14)",
+    "colourmap": "splitscreenFires",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
   },
   "features": [
     "randomInInitialCondition",

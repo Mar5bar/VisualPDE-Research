@@ -280,6 +280,13 @@ def _parser(problem: Problem, dimension: int) -> Callable[[sp.Expr | str], sp.Ba
     return parse
 
 
+def constant_value(problem: Problem, expr: str | float) -> float:
+    """Evaluate a constant expression, which may use the parameters and the domain lengths."""
+    parse = _parser(problem, problem.spec["domain"]["dimension"])
+    values, _ = _constants(problem, parse)
+    return _evaluate(parse(str(expr)), values, f"expression {expr}")
+
+
 def _constants(
     problem: Problem, parse: Callable[[sp.Expr | str], sp.Basic]
 ) -> tuple[dict[str, float], list[tuple[float, float]]]:

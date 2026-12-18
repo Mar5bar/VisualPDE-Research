@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Chemical decontamination",
   "domain": {
     "dimension": 2,
@@ -189,7 +189,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "R"
+    "plot": "R",
+    "colourmap": "chemicalGreen",
+    "flipColourmap": false,
+    "colourRange": [
+      "R_0",
+      "R_init"
+    ]
   },
   "features": [],
   "provenance": {

@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Shear instability",
   "domain": {
     "dimension": 2,
@@ -133,7 +133,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "v_x - u_y"
+    "plot": "v_x - u_y",
+    "colourmap": "diverging",
+    "flipColourmap": false,
+    "colourRange": [
+      -0.05,
+      0.1
+    ]
   },
   "features": [],
   "provenance": {

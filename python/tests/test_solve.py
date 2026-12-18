@@ -13,7 +13,7 @@ def by_name(name: str) -> dict:
 
 def spec_1d(reaction: str, diffusion: str, ic: str, left: dict, right: dict) -> dict:
     return {
-        "specVersion": "0.1.0",
+        "specVersion": "0.1.1",
         "domain": {"dimension": 1, "shape": "box", "bounds": [[0, 1]]},
         "species": [
             {

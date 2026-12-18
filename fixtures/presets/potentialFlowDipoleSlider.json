@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Generating a source dipole",
   "domain": {
     "dimension": 2,
@@ -97,7 +97,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "phi_x"
+    "plot": "phi_x",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      -2,
+      2
+    ]
   },
   "features": [
     "nonLocal",

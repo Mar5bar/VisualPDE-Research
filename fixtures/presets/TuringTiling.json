@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Aperiodic tiling",
   "domain": {
     "dimension": 2,
@@ -84,7 +84,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "water",
+    "flipColourmap": false,
+    "colourRange": [
+      -1,
+      4
+    ]
   },
   "features": [
     "images"

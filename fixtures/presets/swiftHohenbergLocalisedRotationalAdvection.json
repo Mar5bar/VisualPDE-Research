@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Swift–Hohenberg with spinning patterns",
   "domain": {
     "dimension": 2,
@@ -143,7 +143,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      -0.3343241214752197,
+      1.2757612466812134
+    ]
   },
   "features": [],
   "provenance": {

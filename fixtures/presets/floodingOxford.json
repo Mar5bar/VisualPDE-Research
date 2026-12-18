@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Flooding in Oxford (UK)",
   "domain": {
     "dimension": 2,
@@ -171,7 +171,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "ind(h<=0)*(ind(T>0)*0.1*T + ind(T<0)*0.05)"
+    "plot": "ind(h<=0)*(ind(T>0)*0.1*T + ind(T<0)*0.05)",
+    "colourmap": "urbanFlooding",
+    "flipColourmap": true,
+    "colourRange": [
+      0,
+      1.9
+    ]
   },
   "features": [
     "imagesInInitialCondition"

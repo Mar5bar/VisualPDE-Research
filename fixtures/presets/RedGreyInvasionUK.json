@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Red and Grey Squirrels in the UK",
   "domain": {
     "dimension": 2,
@@ -104,7 +104,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "G"
+    "plot": "G",
+    "colourmap": "squirrels",
+    "flipColourmap": true,
+    "colourRange": [
+      0,
+      0.5
+    ]
   },
   "features": [
     "images"

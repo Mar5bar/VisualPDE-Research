@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Rotor synchronisation",
   "domain": {
     "dimension": 2,
@@ -66,7 +66,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "cos(Phi+t)"
+    "plot": "cos(Phi+t)",
+    "colourmap": "cyclic",
+    "flipColourmap": false,
+    "colourRange": [
+      -1,
+      1
+    ]
   },
   "features": [
     "randomInInitialCondition",

@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Superlattice patterns",
   "domain": {
     "dimension": 2,
@@ -170,7 +170,10 @@
     "end": null
   },
   "outputs": {
-    "plot": "u_1"
+    "plot": "u_1",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": "auto"
   },
   "features": [
     "randomInInitialCondition"

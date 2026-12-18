@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "A heart in the heat equation",
   "domain": {
     "dimension": 2,
@@ -66,7 +66,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "T"
+    "plot": "T",
+    "colourmap": "thermal",
+    "flipColourmap": true,
+    "colourRange": [
+      0,
+      1
+    ]
   },
   "features": [],
   "provenance": {

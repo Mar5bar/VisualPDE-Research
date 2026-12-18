@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Deformation of a plate",
   "domain": {
     "dimension": 2,
@@ -137,7 +137,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      -3,
+      1
+    ]
   },
   "features": [],
   "provenance": {

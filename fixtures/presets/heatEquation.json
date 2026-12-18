@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Heat equation",
   "domain": {
     "dimension": 2,
@@ -62,7 +62,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "T"
+    "plot": "T",
+    "colourmap": "turbo",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
   },
   "features": [],
   "provenance": {

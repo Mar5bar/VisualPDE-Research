@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Reaction-diffusion model of invasive tree pests",
   "domain": {
     "dimension": 2,
@@ -144,7 +144,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u/0.35*0.5 *(1 - ind(I_T>0.5))"
+    "plot": "u/0.35*0.5 *(1 - ind(I_T>0.5))",
+    "colourmap": "fireOnTerrain",
+    "flipColourmap": false,
+    "colourRange": [
+      -1,
+      1
+    ]
   },
   "features": [
     "images"

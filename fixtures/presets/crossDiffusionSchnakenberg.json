@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Schnakenberg with cross-diffusion",
   "domain": {
     "dimension": 2,
@@ -98,7 +98,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "u"
+    "plot": "u",
+    "colourmap": "greyscale",
+    "flipColourmap": false,
+    "colourRange": [
+      -1,
+      3
+    ]
   },
   "features": [],
   "provenance": {

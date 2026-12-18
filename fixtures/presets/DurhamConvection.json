@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.0",
+  "specVersion": "0.1.1",
   "title": "Thermal Convection",
   "domain": {
     "dimension": 2,
@@ -175,7 +175,13 @@
     "end": null
   },
   "outputs": {
-    "plot": "b"
+    "plot": "b",
+    "colourmap": "diverging",
+    "flipColourmap": false,
+    "colourRange": [
+      -0.1,
+      0.7
+    ]
   },
   "features": [
     "randomInInitialCondition",
