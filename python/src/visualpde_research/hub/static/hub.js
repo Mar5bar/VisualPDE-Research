@@ -11,12 +11,15 @@ if (location.hostname === "localhost") {
 
 // The token arrives in the address's fragment, which browsers never send to a server, and is
 // kept for this tab only (docs/decisions/0006-hub.md).
-const token =
-  new URLSearchParams(location.hash.slice(1)).get("token") ??
-  sessionStorage.getItem("hub-token");
+const fromAddress = new URLSearchParams(location.hash.slice(1)).get("token");
+const token = fromAddress ?? sessionStorage.getItem("hub-token");
 if (token) sessionStorage.setItem("hub-token", token);
+// Otherwise the fragment names the view to open (show), so that reloading keeps it.
+const startAt = fromAddress ? "" : location.hash.slice(1);
 history.replaceState(null, "", location.pathname);
 const $ = (id) => document.getElementById(id);
+
+const BACKEND_NAMES = { python: "Python", matlab: "MATLAB", julia: "Julia" };
 
 // The browser's schemes, which take a time step (docs/decisions/0007).
 const FIXED_STEP = ["forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4"];
@@ -43,28 +46,65 @@ async function api(path, { method = "GET", body } = {}) {
 
 const getJson = async (path) => (await api(path)).json();
 
-function show(id) {
-  for (const section of ["settings", "new-run", "run", "help"])
+// Each view, and the header link that opens it, if any.
+const VIEWS = {
+  settings: "settings-button",
+  "new-run": "new-run-button",
+  help: "help-button",
+  run: null,
+};
+
+// Show a view, and record it in the address so that Back and reloading return to it. Opening
+// the view an address names replaces that address, so that Back never adds to the history.
+function show(id, address = id, replace = false) {
+  if (location.hash.slice(1) !== address) {
+    history[replace ? "replaceState" : "pushState"](null, "", `#${address}`);
+  }
+  if (id !== "run") {
+    current = null;
+    events?.close();
+    stopPlaying();
+    resetConvergence();
+    for (const link of $("runs").querySelectorAll(".selected")) {
+      link.classList.remove("selected");
+    }
+  }
+  for (const [section, link] of Object.entries(VIEWS)) {
     $(section).hidden = section !== id;
+    if (!link) continue;
+    if (section === id) $(link).setAttribute("aria-current", "page");
+    else $(link).removeAttribute("aria-current");
+  }
+  window.scrollTo(0, 0);
 }
 
 // Settings
 
 async function loadState() {
   state = await getJson("state");
-  $("visualpde-link").href =
-    `https://visualpde.com/sim/?research&hubPort=${location.port}`;
+  // The query shows the Simulator's export buttons, and tells it where this hub is.
+  const simulator = `https://visualpde.com/sim/?research&hubPort=${location.port}`;
+  $("visualpde-link").href = $("simulator-link").href = simulator;
   $("workspace").textContent = state.workspace;
   $("workspace-input").value = state.workspace;
   $("matlab-input").value = state.settings.matlab ?? "";
-  const found = Object.entries(state.backends)
-    .map(([name, path]) => `${name}: ${path ?? "not found"}`)
-    .join("\n");
-  $("backends").textContent = found;
-  $("backends").style.whiteSpace = "pre-line";
+  $("backends").replaceChildren(
+    ...Object.entries(state.backends).map(([name, path]) => {
+      const item = document.createElement("li");
+      const label = document.createElement("span");
+      label.className = "name";
+      label.textContent = BACKEND_NAMES[name] ?? name;
+      const where = document.createElement("span");
+      where.className = path ? "where" : "where missing";
+      where.textContent = path ?? "Not found";
+      item.append(label, where);
+      return item;
+    }),
+  );
   $("backend").replaceChildren(
     ...Object.entries(state.backends).map(([name, path]) => {
-      const option = new Option(path ? name : `${name} (not found)`, name);
+      const label = BACKEND_NAMES[name] ?? name;
+      const option = new Option(path ? label : `${label} (not found)`, name);
       option.disabled = !path;
       return option;
     }),
@@ -108,7 +148,7 @@ async function chooseSpec(file) {
 }
 
 async function startRun() {
-  $("new-run-error").textContent = "";
+  $("start-error").textContent = "";
   const options = { backend: $("backend").value };
   const numbers = { tEnd: "t-end", spacing: "spacing" };
   if ($("method").value) options.method = $("method").value;
@@ -121,10 +161,11 @@ async function startRun() {
     const { name } = await (
       await api("runs", { method: "POST", body: { spec, options } })
     ).json();
+    resetEditor();
     await refreshRuns();
     await openRun(name);
   } catch (error) {
-    $("new-run-error").textContent = error.message;
+    $("start-error").textContent = error.message;
   }
 }
 
@@ -141,9 +182,11 @@ function resetEditor() {
   checking++;
   spec = null;
   $("editor").hidden = true;
+  $("dropzone").classList.remove("compact");
   $("start").disabled = true;
   $("equations").replaceChildren();
   $("spec-error").textContent = "";
+  $("start-error").textContent = "";
   $("new-run-error").textContent = "";
 }
 
@@ -165,6 +208,7 @@ async function openEditor(source, options) {
     return;
   }
   $("spec-title").textContent = spec.title ?? "Untitled";
+  $("dropzone").classList.add("compact");
   $("backend").value = options.backend ?? $("backend").value;
   $("t-end").value = options.tEnd ?? spec.time?.end ?? "";
   $("spacing").value = options.spacing ?? spec.discretisation?.spacing ?? "";
@@ -189,7 +233,7 @@ function renderEditor() {
   );
   $("species-fields").replaceChildren(...spec.species.map(speciesCard));
   const names = spec.species.map((s) => s.name);
-  $("diffusion").style.gridTemplateColumns = `repeat(${names.length}, 1fr)`;
+  $("diffusion").style.gridTemplateColumns = `repeat(${names.length}, minmax(0, 1fr))`;
   $("diffusion").replaceChildren(
     ...spec.diffusion.flatMap((row, i) =>
       row.map((entry, j) => {
@@ -242,21 +286,30 @@ function speciesCard(species, i) {
   const heading = document.createElement("h4");
   heading.textContent =
     species.kind === "algebraic" ? `${species.name} (algebraic)` : species.name;
+  const boundaries = document.createElement("div");
+  boundaries.className = "boundaries";
+  const sides = document.createElement("div");
+  sides.className = "boundaries-heading";
+  sides.textContent = "Boundary conditions";
+  boundaries.append(
+    sides,
+    ...(SIDES[spec.domain.dimension] ?? []).map((side) =>
+      boundaryField(species, i, side),
+    ),
+  );
   card.append(
     heading,
     field("Reaction", ["species", i, "reaction"]),
     field("Initial condition", ["species", i, "initialCondition"]),
     field("Timescale", ["species", i, "timescale"], "1"),
-    ...(SIDES[spec.domain.dimension] ?? []).map((side) =>
-      boundaryField(species, i, side),
-    ),
+    boundaries,
   );
   return card;
 }
 
 function boundaryField(species, i, side) {
   const path = ["species", i, "boundaryConditions", side, "value"];
-  const row = field(`${side[0].toUpperCase()}${side.slice(1)} boundary`, path);
+  const row = field(`${side[0].toUpperCase()}${side.slice(1)}`, path);
   const condition = species.boundaryConditions[side];
   const kind = document.createElement("select");
   const types = BOUNDARY_TYPES.includes(condition.type)
@@ -351,7 +404,10 @@ function checkSpec() {
       }
     }
     $("spec-error").textContent = general.join("\n");
-    $("start").disabled = result.errors.length > 0;
+    const count = result.errors.length;
+    $("start").disabled = count > 0;
+    const problems = count === 1 ? "problem" : `${count} problems`;
+    $("start-error").textContent = count ? `Fix the ${problems} marked above.` : "";
     const equation = result.tex ? await typeset(result.tex) : "";
     if (ticket === checking) $("equations").replaceChildren(equation);
   }, 300);
@@ -409,13 +465,13 @@ const HELP = {
 
 let helpShown = 0; // the latest page asked for, so that older ones are ignored
 
-async function openHelp(page) {
-  show("help");
+async function openHelp(page, replace = false) {
+  show("help", `help/${page}`, replace);
   $("help-pages").replaceChildren(
     ...Object.entries(HELP).map(([name, title]) => {
       const button = document.createElement("button");
       button.textContent = title;
-      button.classList.toggle("primary", name === page);
+      if (name === page) button.setAttribute("aria-current", "page");
       button.addEventListener("click", () => openHelp(name));
       return button;
     }),
@@ -472,46 +528,122 @@ function escapeHtml(text) {
 
 async function refreshRuns() {
   const runs = await getJson("runs");
+  // The list is rebuilt during runs, several times a second, so keep the keyboard's place in it.
+  const focused = document.activeElement?.closest("#runs a")?.dataset.name;
   $("runs").replaceChildren(
     ...runs.map((run) => {
-      const item = document.createElement("li");
-      item.dataset.name = run.name;
-      item.classList.toggle("selected", run.name === current);
+      const link = document.createElement("a");
+      link.href = `#run/${run.name}`;
+      link.dataset.name = run.name;
+      link.classList.toggle("selected", run.name === current);
       const title = document.createElement("div");
+      title.className = "title";
       title.textContent = run.title;
       const meta = document.createElement("div");
       meta.className = "meta";
-      meta.textContent = `${run.backend} · ${describeState(run)} · ${run.name.slice(0, 17)}`;
-      item.append(title, meta);
-      item.addEventListener("click", () => openRun(run.name));
+      const badge = document.createElement("span");
+      badge.className = `state state-${run.state}`;
+      badge.textContent = describeState(run);
+      meta.append(
+        badge,
+        ` · ${BACKEND_NAMES[run.backend] ?? run.backend} · ${started(run.name)}`,
+      );
+      link.append(title, meta);
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        openRun(run.name);
+      });
+      const item = document.createElement("li");
+      item.append(link);
       return item;
     }),
   );
+  if (focused) $("runs").querySelector(`[data-name="${focused}"]`)?.focus();
+  $("runs-empty").hidden = runs.length > 0;
+}
+
+// When a run started, from its folder's name (Runs.create in runs.py).
+function started(name) {
+  const [, y, mo, d, h, mi] =
+    name.match(/^(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/) ?? [];
+  if (!y) return name;
+  const date = new Date(y, mo - 1, d, h, mi);
+  const today = new Date().toDateString() === date.toDateString();
+  const time = { hour: "2-digit", minute: "2-digit" };
+  return today
+    ? date.toLocaleTimeString([], time)
+    : date.toLocaleString([], { day: "numeric", month: "short", year: "numeric", ...time });
+}
+
+// The run options worth showing, in words.
+const OPTION_NAMES = {
+  method: "method",
+  gridType: "grid",
+  spacing: "spacing",
+  tEnd: "end time",
+  dt: "time step",
+  rtol: "rtol",
+  atol: "atol",
+};
+
+const STATE_NAMES = {
+  new: "Not started",
+  starting: "Starting",
+  running: "Running",
+  done: "Finished",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+function describeOption(key, value) {
+  if (key === "method") return METHOD_NAMES[value] ?? value;
+  if (key === "gridType") return value === "web" ? "the browser's grid" : `${value} grid`;
+  return `${OPTION_NAMES[key]} ${value}`;
 }
 
 function describeState(run) {
   if (run.state === "running" && run.progress?.fraction != null) {
-    return `running, ${Math.round(100 * run.progress.fraction)}%`;
+    return `Running, ${Math.round(100 * run.progress.fraction)}%`;
   }
-  return run.state;
+  return STATE_NAMES[run.state] ?? run.state;
 }
 
 // One run
 
-async function openRun(name) {
+async function openRun(name, replace = false) {
   current = name;
   events?.close();
+  stopPlaying();
   resetConvergence();
-  show("run");
+  show("run", `run/${name}`, replace);
   $("viewer").hidden = true;
   $("log-details").open = false;
-  const run = await getJson(`runs/${encodeURIComponent(name)}`);
+  for (const id of ["run-title", "run-details", "run-state", "run-error", "log"]) {
+    $(id).textContent = "";
+  }
+  $("run-state").className = "";
+  $("cancel").hidden = true;
+  document.querySelector(".progress").hidden = true;
+  let run;
+  try {
+    run = await getJson(`runs/${encodeURIComponent(name)}`);
+  } catch (error) {
+    if (current !== name) return;
+    show("new-run", "new-run", true);
+    $("new-run-error").textContent = "That run no longer exists.";
+    return;
+  }
   if (current !== name) return; // another run was chosen meanwhile
   $("run-title").textContent = run.title;
   const options = Object.entries(run.options)
-    .map(([key, value]) => `${key} ${value}`)
-    .join(", ");
-  $("run-details").textContent = `${run.name} · ${options}`;
+    .filter(([key]) => key in OPTION_NAMES)
+    .map(([key, value]) => describeOption(key, value));
+  $("run-details").textContent = [
+    BACKEND_NAMES[run.options.backend] ?? run.options.backend,
+    `started ${started(name)}`,
+    ...options,
+  ].join(" · ");
+  $("run-details").title = `Folder: ${name}`;
   updateRun(run);
   refreshRuns();
   if (run.state === "starting" || run.state === "running") {
@@ -538,9 +670,12 @@ function updateRun(run) {
   const fraction = run.state === "done" ? 1 : (run.progress?.fraction ?? 0);
   $("progress-bar").style.width = `${100 * fraction}%`;
   const t = run.progress?.t;
+  $("run-state").className = `state state-${run.state}`;
   $("run-state").textContent =
     describeState(run) + (t != null ? ` (t = ${t.toPrecision(4)})` : "");
-  $("cancel").hidden = !["starting", "running"].includes(run.state);
+  const active = ["starting", "running"].includes(run.state);
+  $("cancel").hidden = !active;
+  document.querySelector(".progress").hidden = !active;
   $("run-error").textContent = run.error ?? "";
   if (run.state === "failed" || run.state === "cancelled") loadLog(run.name);
 }
@@ -573,18 +708,7 @@ async function showResult(name, run) {
   $("species").value = names.includes(outputs.plot) ? outputs.plot : names[0];
   $("time").max = outline.t.length - 1;
   $("time").value = outline.t.length - 1;
-  const { attributes } = outline;
-  // Spacings come from node coordinates, so round away their last digits.
-  const shown = (v) => (typeof v === "number" ? Number(v.toPrecision(6)) : v);
-  const used = ["method", "gridType", "spacing", "rtol", "atol", "dt"]
-    .filter((key) => key in attributes)
-    .map(
-      (key) =>
-        `${key === "gridType" ? "grid" : key} ${[].concat(attributes[key]).map(shown).join(" × ")}`,
-    );
-  $("numerics").textContent =
-    `Solved by the ${attributes.backend} backend ${attributes.backendVersion} ` +
-    `with ${used.join(", ")} in ${attributes.wallTime.toFixed(2)} s.`;
+  $("numerics").textContent = describeNumerics(outline.attributes);
   $("viewer").hidden = false;
   showConvergence(name);
   document.querySelector(".colourbar").hidden = outline.axes.length === 1;
@@ -672,6 +796,35 @@ function renderConvergence({ spacings, differences, orders }) {
   );
 }
 
+// The numerical choices a result records, in words.
+function describeNumerics(attributes) {
+  // Spacings come from node coordinates, so round away their last digits.
+  const shown = (v) => Number(v.toPrecision(6));
+  const spacings = [].concat(attributes.spacing ?? []).map(shown);
+  const parts = [
+    METHOD_NAMES[attributes.method] ?? attributes.method,
+    attributes.gridType === "web" ? "the browser's grid" : "a vertex-centred grid",
+    spacings.length
+      ? `spacing ${new Set(spacings).size === 1 ? spacings[0] : spacings.join(" × ")}`
+      : null,
+    attributes.dt != null ? `time step ${shown(attributes.dt)}` : null,
+    attributes.rtol != null ? `rtol ${attributes.rtol}` : null,
+    attributes.atol != null ? `atol ${attributes.atol}` : null,
+  ].filter(Boolean);
+  const backend = BACKEND_NAMES[attributes.backend] ?? attributes.backend;
+  return (
+    `Solved in ${attributes.wallTime.toFixed(1)} s by the ${backend} backend ` +
+    `${attributes.backendVersion}, with ${parts.join(", ")}.`
+  );
+}
+
+const METHOD_NAMES = {
+  forwardEuler: "forward Euler",
+  adamsBashforth2: "Adams–Bashforth 2",
+  midpoint: "the midpoint method",
+  rungeKutta4: "Runge–Kutta 4",
+};
+
 function colourTable(name, flip) {
   let stops = getColours(name ?? "turbo");
   if (stops.length === 0) stops = getColours("turbo");
@@ -738,7 +891,7 @@ function drawField(values, lo, hi) {
   const canvas = $("plot");
   canvas.width = x.length;
   canvas.height = y.length;
-  canvas.style.aspectRatio = `${x.at(-1) - x[0]} / ${y.at(-1) - y[0]}`;
+  $("viewer").style.setProperty("--aspect", (x.at(-1) - x[0]) / (y.at(-1) - y[0]));
   canvas.style.imageRendering = "auto";
   const context = canvas.getContext("2d");
   const image = context.createImageData(x.length, y.length);
@@ -769,7 +922,7 @@ function drawLine(values, lo, hi) {
   const [x] = viewer.outline.axes;
   const canvas = $("plot");
   const ratio = window.devicePixelRatio || 1;
-  canvas.style.aspectRatio = "2 / 1";
+  $("viewer").style.setProperty("--aspect", 2);
   canvas.width = canvas.clientWidth * ratio;
   canvas.height = (canvas.clientWidth / 2) * ratio;
   const context = canvas.getContext("2d");
@@ -782,7 +935,7 @@ function drawLine(values, lo, hi) {
     canvas.height - pad - ((v - lo) / span) * (canvas.height - 2 * pad);
   context.clearRect(0, 0, canvas.width, canvas.height);
   context.lineWidth = 2 * ratio;
-  context.strokeStyle = style.getPropertyValue("--button-color");
+  context.strokeStyle = style.getPropertyValue("--link-color");
   context.beginPath();
   values.forEach((v, i) =>
     i ? context.lineTo(px(x[i]), py(v)) : context.moveTo(px(x[i]), py(v)),
@@ -841,19 +994,48 @@ for (const link of document.querySelectorAll("[data-help]")) {
 $("save-settings").addEventListener("click", saveSettings);
 $("new-run-button").addEventListener("click", () => {
   resetEditor();
-  $("spec-file").value = "";
-  $("spec-title").textContent =
-    "Choose a spec exported from VisualPDE, or edit a run you have made.";
   show("new-run");
+});
+// The logo opens the editor as it was left, without reloading the page and losing it.
+document.querySelector(".site-title").addEventListener("click", (event) => {
+  event.preventDefault();
+  show("new-run");
+});
+// A file dropped beside the drop zone would otherwise replace the hub with the file. Text
+// can still be dropped into the fields.
+for (const type of ["dragover", "drop"]) {
+  window.addEventListener(type, (event) => {
+    if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+  });
+}
+// Models can be dropped on the drop zone, as well as chosen.
+for (const type of ["dragenter", "dragover"]) {
+  $("dropzone").addEventListener(type, (event) => {
+    event.preventDefault();
+    $("dropzone").classList.add("dragging");
+  });
+}
+// Moving onto the drop zone's own text also counts as leaving it.
+$("dropzone").addEventListener("dragleave", (event) => {
+  if (!$("dropzone").contains(event.relatedTarget)) {
+    $("dropzone").classList.remove("dragging");
+  }
+});
+$("dropzone").addEventListener("drop", (event) => {
+  event.preventDefault();
+  $("dropzone").classList.remove("dragging");
+  const file = event.dataTransfer.files[0];
+  if (file) chooseSpec(file);
 });
 $("edit-run").addEventListener("click", async () => {
   const run = await getJson(`runs/${encodeURIComponent(current)}`);
   openEditor(run.spec, run.options);
 });
-$("spec-file").addEventListener(
-  "change",
-  (e) => e.target.files[0] && chooseSpec(e.target.files[0]),
-);
+$("spec-file").addEventListener("change", (event) => {
+  const file = event.target.files[0];
+  event.target.value = ""; // so that choosing the same file again is noticed
+  if (file) chooseSpec(file);
+});
 $("method").addEventListener(
   "change",
   () => ($("dt-label").hidden = !FIXED_STEP.includes($("method").value)),
@@ -883,14 +1065,25 @@ if (!token) {
     "Open the hub from the address that the visualpde-research hub command printed.";
   throw new Error("No hub token");
 }
+// Open the view an address names: run/<name>, help/<page>, settings or new-run.
+function route(address) {
+  const [view, ...rest] = address.split("/");
+  const detail = rest.join("/");
+  if (view === "run" && detail) openRun(detail, true);
+  else if (view === "help" && detail in HELP) openHelp(detail, true);
+  else if (view === "settings") show("settings", "settings", true);
+  else show("new-run", "new-run", true);
+}
+
 await loadState();
 await refreshRuns();
 if (state.needsSetup) {
   $("settings-intro").hidden = false;
-  show("settings");
+  show("settings", "settings", true);
 } else {
-  show("new-run");
+  route(startAt);
 }
+window.addEventListener("popstate", () => route(location.hash.slice(1)));
 
 // Models sent from VisualPDE by the import page, which has no token of its own (import.js).
 const imports = new BroadcastChannel(CHANNEL);

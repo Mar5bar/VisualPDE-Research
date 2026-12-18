@@ -3,135 +3,195 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VisualPDE Research</title>
+    <title>Research | VisualPDE</title>
+    <link rel="icon" type="image/png" href="/images/favicon-32x32.png" />
     <link rel="stylesheet" href="/hub.css" />
     <script type="module" src="/hub.js"></script>
   </head>
   <body>
-    <header>
-      <h1>VisualPDE <span>Research</span></h1>
-      <nav>
-        <button id="new-run-button" class="primary">New run</button>
-        <button id="settings-button">Settings</button>
-        <button id="help-button">Help</button>
+    <header class="site-header">
+      <a class="site-title" href="/">
+        <img
+          class="light-mode-img"
+          src="/images/logo-and-title-light.webp"
+          alt="VisualPDE"
+        /><img
+          class="dark-mode-img"
+          src="/images/logo-and-title-dark.webp"
+          alt="VisualPDE"
+        />
+        <span class="site-subtitle">Research</span>
+      </a>
+      <nav class="site-nav">
+        <button class="page-link" id="new-run-button">New run</button>
+        <button class="page-link" id="help-button">Help</button>
+        <button class="page-link" id="settings-button">Settings</button>
+        <a
+          class="nav-button"
+          id="simulator-link"
+          href="https://visualpde.com/sim/"
+          target="_blank"
+          rel="noopener"
+          >Simulator</a
+        >
       </nav>
     </header>
-    <main>
-      <aside>
-        <h2>Runs</h2>
-        <p id="workspace" class="soft"></p>
+
+    <main class="layout">
+      <aside class="runs-panel">
+        <h2>Your runs</h2>
         <ul id="runs"></ul>
+        <p id="runs-empty" class="soft small" hidden>
+          Runs you start appear here.
+        </p>
+        <p class="soft small">
+          Saved in <span id="workspace" class="path"></span>
+        </p>
       </aside>
 
       <section id="settings" hidden>
-        <h2>Settings</h2>
-        <p id="settings-intro" class="soft" hidden>
-          Choose a folder for your runs. Each run is a folder holding the
-          problem, the numerical settings, the solver's log and the results, so
-          you can copy or archive it with a paper.
+        <h1>Settings</h1>
+        <p id="settings-intro" class="lead" hidden>
+          Welcome! First, choose a folder for your runs. Each run is a folder
+          holding the problem, the numerical settings, the solver's log and the
+          results, so you can copy it or archive it with a paper.
         </p>
-        <label
-          >Folder for runs
-          <input id="workspace-input" type="text" spellcheck="false"
-        /></label>
-        <label
-          >MATLAB executable
-          <input
-            id="matlab-input"
-            type="text"
-            spellcheck="false"
-            placeholder="found automatically if left empty"
-        /></label>
-        <p id="backends" class="soft"></p>
-        <p class="soft">
-          To send models from VisualPDE to this hub, open
-          <a id="visualpde-link" target="_blank" rel="noopener"
-            >VisualPDE with the export buttons</a
-          >
-          and use <i>Open in hub</i> in its developer tools.
-        </p>
-        <p class="soft">
-          Backend not found? See
-          <a href="#" data-help="backends">Finding the backends</a>.
-        </p>
-        <button id="save-settings" class="primary">Save</button>
-        <p class="error" id="settings-error"></p>
+        <div class="panel">
+          <label
+            >Folder for runs
+            <input id="workspace-input" type="text" spellcheck="false"
+          /></label>
+          <label
+            >MATLAB executable
+            <input
+              id="matlab-input"
+              type="text"
+              spellcheck="false"
+              placeholder="Found automatically if left empty"
+          /></label>
+          <h3>Backends on this computer</h3>
+          <ul id="backends" class="backend-list"></ul>
+          <p class="soft small">
+            Backend not found? See
+            <a href="#" data-help="backends">Finding the backends</a>.
+          </p>
+        </div>
+        <div class="actions">
+          <button id="save-settings" class="primary">Save</button>
+          <p class="error" id="settings-error"></p>
+        </div>
       </section>
 
       <section id="new-run" hidden>
-        <h2>New run</h2>
-        <label
-          >Problem
-          <input id="spec-file" type="file" accept=".json,application/json"
-        /></label>
-        <p id="spec-title" class="soft">
-          Choose a spec exported from VisualPDE, or edit a run you have made.
-        </p>
+        <h1>New run</h1>
+        <label class="dropzone" id="dropzone">
+          <input
+            id="spec-file"
+            class="visually-hidden"
+            type="file"
+            accept=".json,application/json"
+          />
+          <span class="dropzone-main dropzone-first"
+            >Drop a model here, or <span class="link">choose a file</span></span
+          >
+          <span class="dropzone-main dropzone-again"
+            >Drop another model here, or
+            <span class="link">choose a different file</span></span
+          >
+          <span class="dropzone-hint soft"
+            >Models come from the
+            <a id="visualpde-link" target="_blank" rel="noopener">Simulator</a>:
+            use <i>Open in hub</i> to send one straight here, or
+            <i>Research spec</i> to save it as a file. To change a run you've
+            made, open it and press <i>Edit and rerun</i>.</span
+          >
+        </label>
+        <p class="error" id="new-run-error"></p>
         <div id="editor" hidden>
-          <div id="equations" class="equations"></div>
+          <h2 id="spec-title"></h2>
+          <div id="equations" class="equations panel"></div>
           <p class="error" id="spec-error"></p>
-          <h3>Parameters</h3>
-          <div id="parameters"></div>
-          <div id="substitutions-part">
+          <div class="panel">
+            <h3>Parameters</h3>
+            <div id="parameters"></div>
+          </div>
+          <div class="panel" id="substitutions-part">
             <h3>Substitutions</h3>
             <div id="substitutions"></div>
           </div>
-          <h3>Species</h3>
+          <h3 class="panel-heading">Species</h3>
           <div id="species-fields"></div>
-          <h3>Diffusion</h3>
-          <div id="diffusion" class="matrix"></div>
-          <h3>Numerics</h3>
-          <label
-            >Backend
-            <select id="backend"></select
-          ></label>
-          <label
-            >End time <input id="t-end" type="number" step="any" min="0"
-          /></label>
-          <label
-            >Grid spacing <input id="spacing" type="number" step="any" min="0"
-          /></label>
-          <label
-            >Grid
-            <select id="grid-type">
-              <option value="">default (vertex-centred)</option>
-              <option value="web">as in the browser</option>
-            </select>
-          </label>
-          <label
-            >Method
-            <select id="method">
-              <option value="">default (BDF)</option>
-              <option>BDF</option>
-              <option>RK45</option>
-              <optgroup label="As in the browser">
-                <option value="forwardEuler">forward Euler</option>
-                <option value="adamsBashforth2">Adams–Bashforth 2</option>
-                <option value="midpoint">midpoint</option>
-                <option value="rungeKutta4">Runge–Kutta 4</option>
-              </optgroup>
-            </select>
-          </label>
-          <label id="dt-label" hidden
-            >Time step <input id="dt" type="number" step="any" min="0"
-          /></label>
+          <div class="panel">
+            <h3>Diffusion</h3>
+            <div id="diffusion" class="matrix"></div>
+          </div>
+          <div class="panel">
+            <h3>
+              Numerics
+              <a class="help-link" href="#" data-help="numerics"
+                >What do these mean?</a
+              >
+            </h3>
+            <div class="numerics-grid">
+              <label
+                >Backend
+                <select id="backend"></select
+              ></label>
+              <label
+                >End time
+                <input id="t-end" type="number" step="any" min="0"
+              /></label>
+              <label
+                >Grid spacing
+                <input id="spacing" type="number" step="any" min="0"
+              /></label>
+              <label
+                >Grid
+                <select id="grid-type">
+                  <option value="">Vertex-centred (default)</option>
+                  <option value="web">As in the browser</option>
+                </select>
+              </label>
+              <label
+                >Time stepping
+                <select id="method">
+                  <option value="">BDF (default)</option>
+                  <option>BDF</option>
+                  <option>RK45</option>
+                  <optgroup label="As in the browser">
+                    <option value="forwardEuler">Forward Euler</option>
+                    <option value="adamsBashforth2">Adams–Bashforth 2</option>
+                    <option value="midpoint">Midpoint</option>
+                    <option value="rungeKutta4">Runge–Kutta 4</option>
+                  </optgroup>
+                </select>
+              </label>
+              <label id="dt-label" hidden
+                >Time step <input id="dt" type="number" step="any" min="0"
+              /></label>
+            </div>
+          </div>
+          <div class="actions sticky-actions">
+            <button id="start" class="primary" disabled>Start run</button>
+            <p class="error" id="start-error"></p>
+          </div>
         </div>
-        <button id="start" class="primary" disabled>Start</button>
-        <p class="error" id="new-run-error"></p>
       </section>
 
       <section id="help" hidden>
-        <nav id="help-pages" class="help-pages"></nav>
+        <nav id="help-pages" class="tabs"></nav>
         <article id="help-body" class="help-body"></article>
       </section>
 
       <section id="run" hidden>
-        <h2 id="run-title"></h2>
-        <p class="soft" id="run-details"></p>
-        <div class="progress"><div id="progress-bar"></div></div>
-        <p id="run-state"></p>
-        <button id="cancel" hidden>Cancel</button>
-        <button id="edit-run">Edit and rerun</button>
+        <h1 id="run-title"></h1>
+        <p class="soft small" id="run-details"></p>
+        <div class="run-status">
+          <span id="run-state"></span>
+          <div class="progress"><div id="progress-bar"></div></div>
+          <button id="cancel" hidden>Cancel</button>
+          <button id="edit-run">Edit and rerun</button>
+        </div>
         <p class="error" id="run-error"></p>
         <div id="viewer" hidden>
           <div class="controls">
@@ -139,7 +199,7 @@
               >Show
               <select id="species"></select
             ></label>
-            <button id="play">Play</button>
+            <button id="play" class="primary">Play</button>
             <input id="time" type="range" min="0" value="0" />
             <span id="time-label"></span>
           </div>
@@ -148,14 +208,19 @@
             <span id="colour-min"></span><canvas id="colourbar"></canvas
             ><span id="colour-max"></span>
           </div>
-          <p class="soft" id="numerics"></p>
-          <div id="convergence">
-            <button id="check-convergence" hidden>Check convergence</button>
-            <span class="soft"
-              >Solves again at half and a quarter of the spacing, which takes
+          <p class="soft small" id="numerics"></p>
+          <div id="convergence" class="panel">
+            <h3>
+              Convergence
+              <a class="help-link" href="#" data-help="numerics"
+                >How to read it</a
+              >
+            </h3>
+            <p class="soft small">
+              Solves again at half and a quarter of the spacing, which takes
               longer than this run did, and compares the final times.
-              <a href="#" data-help="numerics">How to read it</a></span
-            >
+            </p>
+            <button id="check-convergence" hidden>Check convergence</button>
             <p id="convergence-state"></p>
             <table id="convergence-table" hidden></table>
           </div>
@@ -166,10 +231,19 @@
         </details>
       </section>
     </main>
-    <footer class="soft">
-      Colour maps and design from
-      <a href="https://visualpde.com">VisualPDE.com</a> by Benjamin Walker, Adam
-      Townsend and Andrew Krause.
+
+    <footer class="site-footer soft small">
+      <span
+        >VisualPDE Research runs on your own computer. Your models and results
+        stay here.</span
+      >
+      <span
+        >Colour maps and design from
+        <a href="https://visualpde.com">VisualPDE.com</a> by Benjamin Walker,
+        Adam Townsend and Andrew Krause, used under
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a
+        >.</span
+      >
     </footer>
   </body>
 </html>
