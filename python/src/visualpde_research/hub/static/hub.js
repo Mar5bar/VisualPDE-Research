@@ -1,6 +1,13 @@
 // The hub's page: settings, new runs, progress and the results viewer (docs/decisions/0006-hub.md).
 import { getColours } from "./colourmaps.js";
 import { marked } from "./marked/marked.esm.js";
+import { CHANNEL, MAX_AGE, WAITING } from "./handoff.js";
+
+// The import page always opens at 127.0.0.1, and storage and channels are per origin.
+if (location.hostname === "localhost") {
+  location.replace(location.href.replace("//localhost:", "//127.0.0.1:"));
+  await new Promise(() => {}); // until the page goes
+}
 
 // The token arrives in the address's fragment, which browsers never send to a server, and is
 // kept for this tab only (docs/decisions/0006-hub.md).
@@ -42,6 +49,8 @@ function show(id) {
 
 async function loadState() {
   state = await getJson("state");
+  $("visualpde-link").href =
+    `https://visualpde.com/sim/?research&hubPort=${location.port}`;
   $("workspace").textContent = state.workspace;
   $("workspace-input").value = state.workspace;
   $("matlab-input").value = state.settings.matlab ?? "";
@@ -75,7 +84,9 @@ async function saveSettings() {
     show("new-run");
   } catch (error) {
     $("settings-error").textContent = error.message;
+    return;
   }
+  await takeImport();
 }
 
 // New runs
@@ -323,7 +334,8 @@ function checkSpec() {
     }
     const general = [];
     for (const { path, message } of result.errors) {
-      const place = path && document.querySelector(`[data-for="${path}"]`);
+      const place =
+        path && document.querySelector(`[data-for="${CSS.escape(path)}"]`);
       if (place) {
         place.textContent = message;
         document
@@ -783,3 +795,26 @@ if (state.needsSetup) {
 } else {
   show("new-run");
 }
+
+// Models sent from VisualPDE by the import page, which has no token of its own (import.js).
+const imports = new BroadcastChannel(CHANNEL);
+imports.onmessage = (event) => event.data?.type === "waiting" && takeImport();
+
+// The lock lets only one hub tab take a model, however many are open.
+function takeImport() {
+  if (state.needsSetup) return;
+  return navigator.locks.request(WAITING, async () => {
+    const waiting = JSON.parse(localStorage.getItem(WAITING));
+    localStorage.removeItem(WAITING);
+    if (!waiting || Date.now() - waiting.savedAt > MAX_AGE) return;
+    const title = (s) => s.title ?? "the untitled model";
+    const opened =
+      spec === null ||
+      confirm(
+        `Open ${title(waiting.spec)} from VisualPDE in place of ${title(spec)}?`,
+      );
+    imports.postMessage({ type: "taken", opened });
+    if (opened) await openEditor(waiting.spec, {});
+  });
+}
+await takeImport();

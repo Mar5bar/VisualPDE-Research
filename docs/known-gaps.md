@@ -7,7 +7,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - **Noisy grid-step warning.** "The domain is not a whole number of grid steps" fires on about 1 in 5 presets, e.g. `heatEquation`. It's accurate, but it may need demoting to an informational note once the solvers define how they handle `L_x`.
 - **Invalid species names.** Unnamed slots are filled with `u`, `v`, `w`, …, whereas the web uses placeholders, and the web resets invalid names (e.g. `2u`) to the defaults while the converter passes them through.
 - **`outputs.plot`** is not scanned for web-only features.
-- **No UI hook yet.** The "Export to VisualPDE Research" button and the code download are WP1 work. It should always offer a download, and hand the spec to a running hub via `window.open` + `postMessage` (ADR 0006). When wiring it up, pass the live `context.aspectRatio` (canvas height/width) and `context.domainScaleFactor` (`?sf=`). Without them the export assumes a square domain at scale factor 1.
+- **The export buttons are hidden.** "Research spec" and "Open in hub" sit in the developer tools and appear only after `?research` (ADR 0006). A visible "Export to VisualPDE Research" button, and a download of generated code, wait until the backends are ready for general users.
 
 ## Spec
 

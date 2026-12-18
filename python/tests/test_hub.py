@@ -249,3 +249,22 @@ def test_help_pages_are_served_and_link_to_each_other(client):
     assert set(re.findall(r'data-help="([\w-]+)"', (STATIC / "index.html").read_text())) <= names
     status, _ = client.request("GET", "/help/getting-started.md", token=False)
     assert status == 200  # help needs no token, so it can be read before the hub is set up
+
+
+def test_the_import_page_needs_no_token_and_holds_none(client):
+    for name in ("import.html", "import.js", "handoff.js"):
+        status, body = client.request("GET", f"/{name}", token=False)
+        assert status == 200 and client.token.encode() not in body
+
+
+def test_the_import_page_accepts_models_only_from_visualpde():
+    script = (STATIC / "import.js").read_text()
+    listed = re.search(r"const ORIGINS = \[(.*?)\];", script, re.S)
+    assert listed is not None
+    assert set(re.findall(r'"([^"]+)"', listed.group(1))) == {
+        "https://visualpde.com",
+        "https://canary.visualpde.com",
+        "http://localhost:4000",
+        "http://127.0.0.1:4000",
+    }
+    assert "event.source !== window.opener" in script
