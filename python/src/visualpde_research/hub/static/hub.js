@@ -26,6 +26,7 @@ const FIXED_STEP = ["forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4"
 
 let state = null; // from /api/state
 let spec = null; // the spec chosen for a new run
+let carried = {}; // a rerun's options that the editor doesn't show, kept as they were
 let current = null; // the name of the run on show
 let events = null; // the EventSource for that run
 
@@ -147,16 +148,40 @@ async function chooseSpec(file) {
   await openEditor(source, {});
 }
 
-async function startRun() {
-  $("start-error").textContent = "";
-  const options = { backend: $("backend").value };
-  const numbers = { tEnd: "t-end", spacing: "spacing" };
+// The run's options, and what is wrong with the numbers given, marking their fields.
+function runOptions() {
+  const options = { ...carried, backend: $("backend").value };
   if ($("method").value) options.method = $("method").value;
   if ($("grid-type").value) options.gridType = $("grid-type").value;
-  if (FIXED_STEP.includes(options.method)) numbers.dt = "dt";
-  for (const [key, id] of Object.entries(numbers)) {
-    if ($(id).value !== "") options[key] = Number($(id).value);
+  const fields = { tEnd: "t-end", spacing: "spacing" };
+  if (FIXED_STEP.includes(options.method)) fields.dt = "dt";
+  const start = Number(spec.time?.start ?? 0);
+  const problems = [];
+  for (const [key, id] of Object.entries(fields)) {
+    const input = $(id);
+    const name = input.closest("label").firstChild.textContent.trim();
+    const value = input.value === "" ? null : Number(input.value);
+    let problem = null;
+    if (input.validity.badInput) problem = `${name} must be a number.`;
+    else if (value === null && key === "tEnd" && spec.time?.end == null) {
+      problem = "This model runs until stopped in the browser, so give it an end time.";
+    } else if (value !== null && key === "tEnd" && !(value > start)) {
+      problem = `End time must be after the start time, ${start}.`;
+    } else if (value !== null && key !== "tEnd" && !(value > 0)) {
+      problem = `${name} must be positive.`;
+    }
+    input.classList.toggle("invalid", problem !== null);
+    if (problem) problems.push(problem);
+    else if (value !== null) options[key] = value;
   }
+  return { options, problems };
+}
+
+async function startRun() {
+  const { options, problems } = runOptions();
+  $("start-error").textContent = problems.join("\n");
+  if (problems.length) return;
+  $("start").disabled = true; // until the run is made, so a double click makes one run
   try {
     const { name } = await (
       await api("runs", { method: "POST", body: { spec, options } })
@@ -166,6 +191,7 @@ async function startRun() {
     await openRun(name);
   } catch (error) {
     $("start-error").textContent = error.message;
+    $("start").disabled = false;
   }
 }
 
@@ -211,13 +237,31 @@ async function openEditor(source, options) {
   $("dropzone").classList.add("compact");
   $("backend").value = options.backend ?? $("backend").value;
   $("t-end").value = options.tEnd ?? spec.time?.end ?? "";
+  $("t-end").placeholder = spec.time?.end == null ? "Required" : "";
   $("spacing").value = options.spacing ?? spec.discretisation?.spacing ?? "";
-  $("method").value = options.method ?? "";
-  $("grid-type").value = options.gridType ?? "";
-  $("dt").value = options.dt ?? spec.provenance?.web?.dt ?? "";
+  // Without a method, the backends use the spec's hint, then BDF (spec/README.md).
+  const method = spec.solver?.method ?? "BDF";
+  $("method-default").textContent = `${method} (default)`;
+  choose($("method"), options.method === method ? "" : options.method);
+  choose($("grid-type"), options.gridType === "vertex" ? "" : options.gridType);
+  $("dt").value = options.dt ?? spec.solver?.dt ?? spec.provenance?.web?.dt ?? "";
   $("dt-label").hidden = !FIXED_STEP.includes($("method").value);
+  for (const id of ["t-end", "spacing", "dt"]) $(id).classList.remove("invalid");
+  const shown = ["backend", "tEnd", "spacing", "method", "gridType", "dt"];
+  carried = Object.fromEntries(Object.entries(options).filter(([k]) => !shown.includes(k)));
   $("editor").hidden = false;
   checkSpec();
+}
+
+// Select a value, adding it to the menu if a rerun used one the menu doesn't offer.
+function choose(select, value = "") {
+  for (const option of select.querySelectorAll("[data-added]")) option.remove();
+  if (![...select.options].some((option) => option.value === value)) {
+    const option = new Option(value, value);
+    option.dataset.added = "";
+    select.append(option);
+  }
+  select.value = value;
 }
 
 function renderEditor() {
@@ -602,10 +646,16 @@ function describeOption(key, value) {
 }
 
 function describeState(run) {
-  if (run.state === "running" && run.progress?.fraction != null) {
-    return `Running, ${Math.round(100 * run.progress.fraction)}%`;
-  }
-  return STATE_NAMES[run.state] ?? run.state;
+  const fraction = run.progress?.fraction;
+  if (run.state !== "running" || fraction == null) return STATE_NAMES[run.state] ?? run.state;
+  // Tenths of a percent near the start, so that slow progress still shows.
+  return `Running, ${(100 * fraction).toFixed(fraction < 0.1 ? 1 : 0)}%`;
+}
+
+// The state, and the time reached.
+function describeProgress(run) {
+  const t = run.progress?.t;
+  return describeState(run) + (t != null ? ` (t = ${t.toPrecision(4)})` : "");
 }
 
 // One run
@@ -669,10 +719,8 @@ async function openRun(name, replace = false) {
 function updateRun(run) {
   const fraction = run.state === "done" ? 1 : (run.progress?.fraction ?? 0);
   $("progress-bar").style.width = `${100 * fraction}%`;
-  const t = run.progress?.t;
   $("run-state").className = `state state-${run.state}`;
-  $("run-state").textContent =
-    describeState(run) + (t != null ? ` (t = ${t.toPrecision(4)})` : "");
+  $("run-state").textContent = describeProgress(run);
   const active = ["starting", "running"].includes(run.state);
   $("cancel").hidden = !active;
   document.querySelector(".progress").hidden = !active;
@@ -681,9 +729,8 @@ function updateRun(run) {
 }
 
 async function loadLog(name) {
-  $("log").textContent = await (
-    await api(`runs/${encodeURIComponent(name)}/log`)
-  ).text();
+  const log = await (await api(`runs/${encodeURIComponent(name)}/log`)).text();
+  $("log").textContent = log || "The backend printed nothing.";
 }
 
 // The viewer
@@ -730,9 +777,13 @@ function resetConvergence() {
   $("convergence-state").textContent = "";
 }
 
+// The check's runs after the first, at these fractions of its spacing (REFINEMENTS in runs.py).
+const REFINED = ["Half the spacing", "A quarter of the spacing"];
+
+// Polling replaces what is shown only once the answer arrives, so the panel doesn't flicker.
 async function showConvergence(name, start = false) {
-  resetConvergence();
-  const request = convergenceRequest;
+  clearTimeout(convergenceTimer);
+  const request = ++convergenceRequest;
   let check;
   try {
     const path = `runs/${encodeURIComponent(name)}/convergence`;
@@ -746,19 +797,20 @@ async function showConvergence(name, start = false) {
   if (request !== convergenceRequest) return;
   const button = $("check-convergence");
   button.textContent = "Check convergence";
-  if (!check) {
-    button.hidden = false;
-    return;
-  }
+  button.disabled = false;
+  button.hidden = check !== null;
+  $("convergence-table").hidden = !check?.comparison;
+  $("convergence-state").textContent = "";
+  if (!check) return;
   refreshRuns(); // the check's runs are listed with the others
-  const unfinished = check.runs.filter((run) => run.state !== "done");
   const active = (run) => ["starting", "running"].includes(run.state);
   if (check.comparison) {
-    $("convergence-table").hidden = false;
     renderConvergence(check.comparison);
-  } else if (unfinished.some(active)) {
-    $("convergence-state").textContent =
-      `Checking convergence: ${unfinished.map(describeState).join("; ")}.`;
+  } else if (check.runs.some(active)) {
+    $("convergence-state").textContent = check.runs
+      .slice(1)
+      .map((run, i) => `${REFINED[i]}: ${describeProgress(run)}.`)
+      .join("\n");
     convergenceTimer = setTimeout(() => showConvergence(name), 1000);
   } else {
     // Retrying restarts only the runs that stopped.
@@ -1045,6 +1097,9 @@ $("method").addEventListener(
   () => ($("dt-label").hidden = !FIXED_STEP.includes($("method").value)),
 );
 $("start").addEventListener("click", startRun);
+for (const id of ["t-end", "spacing", "dt"]) {
+  $(id).addEventListener("input", () => $(id).classList.remove("invalid"));
+}
 $("cancel").addEventListener("click", async () => {
   await api(`runs/${encodeURIComponent(current)}/cancel`, { method: "POST" });
   await openRun(current);

@@ -46,7 +46,11 @@ def executables(matlab_setting: str | None = None) -> dict[str, str | None]:
 def environment() -> dict[str, str]:
     """Return the environment for a backend process."""
     paths = [os.environ.get("PYTHONPATH", ""), str(PYTHON_CODE)]
-    return os.environ | {"PYTHONPATH": os.pathsep.join(p for p in paths if p)}
+    # The log is UTF-8, whatever Windows' code page, so that any model title can be printed.
+    return os.environ | {
+        "PYTHONPATH": os.pathsep.join(p for p in paths if p),
+        "PYTHONIOENCODING": "utf-8",
+    }
 
 
 def command(backend: str, executable: str, directory: Path) -> list[str]:

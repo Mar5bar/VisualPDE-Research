@@ -114,6 +114,14 @@ def _solve(directory: Path) -> None:
     ode = discretise(
         Problem(spec), spacing=options.get("spacing"), grid_type=options.get("gridType", "vertex")
     )
+    # The log (log.txt in the hub) says what is being solved, and then how it went.
+    nodes = " x ".join(str(len(axis)) for axis in ode.grid.axes)
+    title = spec.get("title", "the untitled model")
+    print(
+        f"Solving {title} on a grid of {nodes} nodes, with the Python backend "
+        f"{_backend_version()}.",
+        flush=True,
+    )
     t_end = options.get("tEnd")
     progress = _Progress(
         directory / "progress.jsonl", ode.t0, ode.t_end if t_end is None else t_end, start
@@ -129,7 +137,13 @@ def _solve(directory: Path) -> None:
         dt=options.get("dt"),
     )
     progress.report(float(sol.t[-1]), force=True)
-    _write_result(directory / "result.h5", sol, spec["specVersion"], time.monotonic() - start)
+    wall_time = time.monotonic() - start
+    print(
+        f"Solved from t = {sol.t[0]:g} to {sol.t[-1]:g} in {wall_time:.1f} s, with "
+        f"{_describe(sol.options)}.",
+        flush=True,
+    )
+    _write_result(directory / "result.h5", sol, spec["specVersion"], wall_time)
 
 
 def _read_options(path: Path) -> dict[str, Any]:
@@ -189,11 +203,26 @@ def _write_result(path: Path, sol: Solution, spec_version: str, wall_time: float
             f[f"species/{name}"] = field
         f.attrs["specVersion"] = spec_version
         f.attrs["backend"] = "python"
-        f.attrs["backendVersion"] = f"{__version__} (Python {platform.python_version()})"
+        f.attrs["backendVersion"] = _backend_version()
         f.attrs["wallTime"] = wall_time
         for key, value in sol.options.items():
             f.attrs[key] = value
     partial.replace(path)
+
+
+def _backend_version() -> str:
+    return f"{__version__} (Python {platform.python_version()})"
+
+
+def _describe(options: dict[str, Any]) -> str:
+    """Describe the numerical choices used, such as "method BDF, spacing 0.5 x 0.5"."""
+
+    def shown(value: Any) -> str:
+        return (
+            value if isinstance(value, str) else " x ".join(f"{v:g}" for v in np.atleast_1d(value))
+        )
+
+    return ", ".join(f"{key} {shown(value)}" for key, value in options.items())
 
 
 def _write_json(path: Path, content: dict[str, Any]) -> None:

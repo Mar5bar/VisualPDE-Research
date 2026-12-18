@@ -159,8 +159,7 @@
               <label
                 >Time stepping
                 <select id="method">
-                  <option value="">BDF (default)</option>
-                  <option>BDF</option>
+                  <option value="" id="method-default">BDF (default)</option>
                   <option>RK45</option>
                   <optgroup label="As in the browser">
                     <option value="forwardEuler">Forward Euler</option>
@@ -221,8 +220,10 @@
               >
             </h3>
             <p class="soft small">
-              Solves again at half and a quarter of the spacing, which takes
-              longer than this run did, and compares the final times.
+              Solves again at half and a quarter of the spacing, and compares
+              the final times. Each halving multiplies the number of grid points
+              by 2 in 1D and 4 in 2D, so the check can take much longer than
+              this run did.
             </p>
             <button id="check-convergence" hidden>Check convergence</button>
             <p id="convergence-state"></p>

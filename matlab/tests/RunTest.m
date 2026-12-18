@@ -44,6 +44,18 @@ classdef RunTest < matlab.unittest.TestCase
             tc.verifyEqual(T, direct.fields.T, "AbsTol", 1e-12);
         end
 
+        function runSaysWhatItSolvesAndHowItWent(tc)
+            tc.writeText("spec.json", tc.heat());
+            tc.write("run.json", struct("spacing", 0.05));
+            lines = splitlines(strtrim(string(evalc("visualpdeResearch.run(tc.Directory)"))));
+            spec = jsondecode(tc.heat());
+            tc.verifyTrue(startsWith(lines(1), ...
+                "Solving " + spec.title + " on a grid of 21 nodes, with the MATLAB"));
+            tc.verifyTrue(startsWith(lines(end), "Solved from t = 0 to 0.1 in "));
+            tc.verifyTrue(endsWith(lines(end), ...
+                " s, with method BDF, gridType vertex, spacing 0.05, rtol 1e-06, atol 1e-09."));
+        end
+
         function twoDimensionalFieldsKeepASingleOutputTime(tc)
             spec = strrep(tc.example("gray-scott-2d"), "[[0, 100], [0, 100]]", "[[0, 40], [0, 20]]");
             tc.writeText("spec.json", spec);

@@ -45,6 +45,14 @@ if isfield(options, "gridType")
     gridType = options.gridType;
 end
 ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), spacing, gridType=gridType);
+% The log (log.txt in the hub) says what is being solved, and then how it went.
+modelTitle = "the untitled model";
+if isfield(spec, "title")
+    modelTitle = string(spec.title);
+end
+nodes = strjoin(string(cellfun(@numel, ode.grid.axes)), " x ");
+fprintf("Solving %s on a grid of %s nodes, with the MATLAB backend %s.\n", ...
+    modelTitle, nodes, backendVersion());
 tEnd = ode.tEnd;
 if isfield(options, "tEnd")
     tEnd = options.tEnd;
@@ -62,7 +70,10 @@ for name = ["method" "tEnd" "outputTimes" "rtol" "atol" "dt"]
 end
 sol = visualpdeResearch.solve(ode, args{:});
 report(sol.t(end), true);
-writeResult(fullfile(directory, "result.h5"), sol, spec.specVersion, toc(start));
+wallTime = toc(start);
+fprintf("Solved from t = %g to %g in %.1f s, with %s.\n", ...
+    sol.t(1), sol.t(end), wallTime, describe(sol.options));
+writeResult(fullfile(directory, "result.h5"), sol, spec.specVersion, wallTime);
 
     function dydt = watched(t, y)
         report(t, false);
@@ -128,8 +139,7 @@ for name = string(fieldnames(sol.fields))'
 end
 h5writeatt(partial, "/", "specVersion", char(specVersion));
 h5writeatt(partial, "/", "backend", 'matlab');
-h5writeatt(partial, "/", "backendVersion", ...
-    char(visualpdeResearch.packageVersion() + " (MATLAB " + version + ")"));
+h5writeatt(partial, "/", "backendVersion", char(backendVersion()));
 h5writeatt(partial, "/", "wallTime", wallTime);
 for name = string(fieldnames(sol.options))'
     value = sol.options.(name);
@@ -139,6 +149,23 @@ for name = string(fieldnames(sol.options))'
     h5writeatt(partial, "/", name, value);
 end
 movefile(partial, path, "f");
+end
+
+function text = backendVersion()
+text = visualpdeResearch.packageVersion() + " (MATLAB " + version + ")";
+end
+
+function text = describe(options)
+% Describe the numerical choices used, such as "method BDF, spacing 0.5 x 0.5".
+parts = strings(0);
+for name = string(fieldnames(options))'
+    value = options.(name);
+    if ~isstring(value)
+        value = strjoin(compose("%g", value(:)'), " x ");
+    end
+    parts(end + 1) = name + " " + value; %#ok<AGROW>
+end
+text = strjoin(parts, ", ");
 end
 
 function writeDataset(path, name, values)

@@ -39,6 +39,16 @@ def test_run_writes_the_solution_status_and_progress(tmp_path):
     assert meta["backend"] == "python" and meta["specVersion"] == SPEC_VERSION
 
 
+def test_run_says_what_it_solves_and_how_it_went(tmp_path, capsys):
+    run(make_run(tmp_path, heat(), {"spacing": 0.05}))
+    first, last = capsys.readouterr().out.splitlines()
+    assert first.startswith(f"Solving {heat()['title']} on a grid of 21 nodes, with the Python")
+    assert last.startswith("Solved from t = 0 to 0.1 in ")
+    assert last.endswith(
+        " s, with method BDF, gridType vertex, spacing 0.05, rtol 1e-06, atol 1e-09."
+    )
+
+
 def lopsided() -> dict:
     """Gray-Scott on a 40 by 20 box with an off-centre bump, so a transposed field shows."""
     spec = load(next(p for p in EXAMPLES if p.stem == "gray-scott-2d"))
