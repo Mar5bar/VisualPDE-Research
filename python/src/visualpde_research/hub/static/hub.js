@@ -239,8 +239,8 @@ async function openEditor(source, options) {
   $("t-end").value = options.tEnd ?? spec.time?.end ?? "";
   $("t-end").placeholder = spec.time?.end == null ? "Required" : "";
   $("spacing").value = options.spacing ?? spec.discretisation?.spacing ?? "";
-  // Without a method, the backends use the spec's hint, then BDF (spec/README.md).
-  const method = spec.solver?.method ?? "BDF";
+  // Without a method, the backends use the spec's hint, then RK45 (docs/decisions/0008).
+  const method = spec.solver?.method ?? "RK45";
   $("method-default").textContent = `${method} (default)`;
   choose($("method"), options.method === method ? "" : options.method);
   choose($("grid-type"), options.gridType === "vertex" ? "" : options.gridType);

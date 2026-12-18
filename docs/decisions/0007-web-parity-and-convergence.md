@@ -20,7 +20,7 @@ The hub offers **Check convergence** on a finished run. It starts two ordinary r
 
 ## Rationale
 
-- Matching the browser first isolates the model from the numerics. Comparing a run on the web grid and scheme with one on the default grid and BDF then shows the user what the numerics change.
+- Matching the browser first isolates the model from the numerics. Comparing a run on the web grid and scheme with one on the default grid and method then shows the user what the numerics change.
 - The vertex grid stays the default because it puts Dirichlet data exactly on the boundary, and its domain doesn't change with the spacing.
 - Building the hub's check from ordinary runs keeps the run directory (ADR 0005) unchanged and works for every backend.
 

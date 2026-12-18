@@ -28,7 +28,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - `^` with a negative base and a non-integer exponent, and `sqrt` or `log` of a negative number, give NaN in both backends. The web's `safepow` instead extends the power by parity. `^` chains also associate differently: right to left in Python, left to right in MATLAB.
 - Boundary values can't use derivatives (`u_x`), and a Dirichlet value that depends on another species' Dirichlet value sees it before it is set.
 - Convergence checks (ADR 0007) refine only in space, comparing the final times; they don't measure the error in time on its own, and they don't take a user-chosen sequence of spacings in the hub.
-- A convergence check's finest run has 16 times the nodes of the original in 2D, and with BDF its cost grows faster than that: the hub's Gray–Scott example takes about 30 s, its check's finest run tens of minutes. The two refined runs also run at once, competing for the CPU. Running them one after the other, or offering a coarser check, would help.
+- A convergence check's finest run has 16 times the nodes of the original in 2D. With RK45, whose stable step shrinks like $h^2$, it does about 256 times the work: the hub's Gray–Scott example takes about 3 s, its check's runs about 40 s and 10 minutes. BDF's cost per step grows faster than the number of nodes, as Python factorises with SciPy's serial SuperLU (ADR 0008). The two refined runs also run at once, competing for the CPU. Running them one after the other, or offering a coarser check, would help.
 - `atol = 0` works in Python but `ode15s` refuses it in MATLAB.
 
 ## MATLAB

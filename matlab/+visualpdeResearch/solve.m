@@ -3,7 +3,8 @@ function sol = solve(ode, options)
 %   sol = visualpdeResearch.solve(ode) integrates the output of discretise. Each option
 %   defaults to the spec's hint (solver, time), then to the default below:
 %
-%     method       "BDF" (the default; ode15s in its BDF mode), "RK45" (ode45), or one of
+%     method       "RK45" (the default, ode45; docs/decisions/0008), "BDF" (ode15s in its
+%                  BDF mode), or one of
 %                  the browser's fixed-step schemes "forwardEuler", "adamsBashforth2",
 %                  "midpoint" and "rungeKutta4", which mean the same in every backend
 %                  (docs/decisions/0005-run-directory.md and 0007), or the name of another
@@ -35,7 +36,7 @@ hints = struct();
 if isfield(spec, "solver")
     hints = spec.solver;
 end
-method = string(firstOf(options.method, hint(hints, "method"), "BDF"));
+method = string(firstOf(options.method, hint(hints, "method"), "RK45"));
 times = options.outputTimes;
 if isempty(times) && isempty(options.tEnd) && isfield(spec, "time") && isfield(spec.time, "outputTimes")
     times = spec.time.outputTimes;

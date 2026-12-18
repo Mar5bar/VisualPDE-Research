@@ -58,10 +58,11 @@ def solve(
     ode : SemiDiscrete
         The output of `discretise`.
     method : str, optional
-        ``"BDF"`` (the default), ``"RK45"``, or one of the browser's fixed-step schemes
-        ``"forwardEuler"``, ``"adamsBashforth2"``, ``"midpoint"`` and ``"rungeKutta4"``,
-        which mean the same in every backend (docs/decisions/0005-run-directory.md and
-        0007), or any other method of `scipy.integrate.solve_ivp`.
+        ``"RK45"`` (the default; docs/decisions/0008), ``"BDF"``, or one of the browser's
+        fixed-step schemes ``"forwardEuler"``, ``"adamsBashforth2"``, ``"midpoint"`` and
+        ``"rungeKutta4"``, which mean the same in every backend
+        (docs/decisions/0005-run-directory.md and 0007), or any other method of
+        `scipy.integrate.solve_ivp`.
     t_end : float, optional
         The end time. Required if the spec's ``time.end`` is null.
     output_times : array_like, optional
@@ -90,7 +91,7 @@ def solve(
     """
     spec = ode.problem.spec
     hints = spec.get("solver", {})
-    chosen: str = _first(method, hints.get("method"), "BDF")
+    chosen: str = _first(method, hints.get("method"), "RK45")
     spec_times = spec.get("time", {}).get("outputTimes")
     if output_times is None and t_end is None and spec_times:
         output_times = spec_times
