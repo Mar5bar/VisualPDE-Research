@@ -329,9 +329,43 @@ def test_checks_name_the_field_at_fault(client):
 
 def test_checks_report_problems_with_the_whole_spec(client):
     spec = example("heat-1d")
-    spec["species"][0]["reaction"] = "T * mystery"
+    spec["substitutions"] = {"F": "G", "G": "F"}
     [error] = client.json("POST", "/api/check", {"spec": spec})["errors"]
-    assert error["path"] == "" and "mystery" in error["message"]
+    assert error["path"] == "" and "cycle" in error["message"]
+
+
+def test_the_editor_changes_a_model_through_the_api(client):
+    spec = client.json("GET", "/api/blank")
+    change = {"action": "rename", "name": "D", "to": "k"}
+    renamed = client.json("POST", "/api/edit", {"spec": spec, "change": change})
+    assert renamed["diffusion"] == [["k"]]
+    status, body = client.request(
+        "POST", "/api/edit", {"spec": spec, "change": {**change, "to": "u"}}
+    )[:2]
+    assert status == 400 and "taken" in str(body)
+
+
+@pytest.mark.parametrize("ends", [[1, 1], ["2", "1"], ["", "1"], ["y", "1"]])
+def test_checks_report_a_domain_without_a_size(ends):
+    spec = example("heat-1d")
+    spec["domain"]["bounds"] = [ends]
+    assert editor.check(spec)["errors"]
+
+
+def test_checks_mark_every_use_of_a_name_that_means_nothing():
+    spec = example("heat-1d")
+    spec["species"][0] |= {"reaction": "T_x*v + v_xx", "initialCondition": "Bump(0, 0, 1) + y"}
+    result = editor.check(spec)
+    errors = {e["path"]: e["message"] for e in result["errors"]}
+    assert errors == {
+        "species.0.reaction": "Nothing in the model is called v or v_xx.",
+        "species.0.initialCondition": "The domain is 1D, so it has no y.",
+    }
+    assert result["tex"] is not None
+    spec["species"][0] |= {"reaction": "T_yy + T[x, y]", "initialCondition": "RAND"}
+    assert [e["path"] for e in editor.check(spec)["errors"]] == ["species.0.reaction"]
+    spec["species"][0]["reaction"] = "T[x, y]"
+    assert editor.check(spec)["errors"] == []
 
 
 def test_equations_are_typeset_in_the_order_written():

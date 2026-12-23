@@ -33,6 +33,41 @@ const BACKEND_NAMES = { python: "Python", matlab: "MATLAB", julia: "Julia" };
 // The browser's schemes, which take a time step (docs/decisions/0007).
 const FIXED_STEP = ["forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4"];
 
+// What each method does and when it suits, in brief, with a page to read more.
+const WIKIPEDIA = "https://en.wikipedia.org/wiki/";
+const METHODS = {
+  RK45: {
+    about:
+      "Steps forward using only values it already has, and picks each step's size to meet the tolerances. A good first choice for most models. It slows down on fine grids or with fast diffusion, which force it to take tiny steps.",
+    more: "Dormand–Prince_method",
+  },
+  BDF: {
+    about:
+      "Solves an equation for the solution at the end of each step, so it can take long steps where RK45 can't. Each step costs much more, especially in 2D. Try it if RK45 is very slow.",
+    more: "Backward_differentiation_formula",
+  },
+  forwardEuler: {
+    about:
+      "Follows the current rate of change for one fixed time step. It is simple but not very accurate, and blows up if the time step is too large. Use it to match the website, or for models with white noise.",
+    more: "Euler_method",
+  },
+  adamsBashforth2: {
+    about:
+      "Uses the rates of change at the last two steps, so it is more accurate than forward Euler at about the same cost. It needs a small time step to be stable. Use it to match the website.",
+    more: "Linear_multistep_method",
+  },
+  midpoint: {
+    about:
+      "Takes a trial half step, then uses the rate of change there for the whole step. It is more accurate than forward Euler, at twice the cost. Use it to match the website.",
+    more: "Midpoint_method",
+  },
+  rungeKutta4: {
+    about:
+      "Combines four estimates of the rate of change in each fixed time step, so it is very accurate while the step is small enough to be stable. Use it to match the website; RK45 is similar, but chooses its own steps.",
+    more: "Runge–Kutta_methods",
+  },
+};
+
 let state = null; // from /api/state
 let spec = null; // the spec chosen for a new run
 let needs = null; // what the spec needs besides its expressions, from /api/check
@@ -210,6 +245,7 @@ function runOptions() {
 }
 
 async function startRun() {
+  await editing; // a name being changed when the button was pressed
   const { options, problems } = runOptions();
   $("start-error").textContent = problems.join("\n");
   if (problems.length) return;
@@ -230,13 +266,107 @@ async function startRun() {
   }
 }
 
-// The editor: a copy of a spec whose values and expressions can change, but not its structure
+// The editor: a copy of a spec, whose structure the server changes (docs/decisions/0014)
 
 const SIDES = { 1: ["left", "right"], 2: ["left", "right", "bottom", "top"] };
 const BOUNDARY_TYPES = ["periodic", "dirichlet", "neumann", "robin", "ghost"];
 const NUMBERS = ["t-end", "spacing", "dt", "rtol", "atol"]; // the numerical fields
 let checking = 0; // the latest check, so that older answers are ignored
 let checkTimer = null;
+let undone = []; // the specs that Redo returns to
+let past = []; // and those that Undo does
+let lastEdited = null; // the field last typed in, whose changes Undo takes together
+let edits = 0; // how many changes there have been, to notice one made meanwhile
+let editing = Promise.resolve(); // the changes of structure under way
+
+// The images are large but never changed in place, so copies share them.
+const copyOf = ({ images, ...rest }) => ({
+  ...structuredClone(rest),
+  ...(images && { images: { ...images } }),
+});
+
+// Note the spec before a change to it, so that Undo can return to it.
+function record(edited = null) {
+  edits++;
+  if (edited === null || edited !== lastEdited) past.push(copyOf(spec));
+  lastEdited = edited;
+  undone = [];
+  spec._edited = true;
+  showHistory();
+}
+
+function showHistory() {
+  $("undo").disabled = past.length === 0;
+  $("redo").disabled = undone.length === 0;
+}
+
+function travel(from, to) {
+  if (from.length === 0) return;
+  edits++;
+  to.push(spec);
+  spec = from.pop();
+  lastEdited = null;
+  showHistory();
+  renderEditor();
+  checkSpec();
+}
+
+// Make one change to the model's structure (hub/editing.py). Returns what is wrong with it, if
+// anything.
+function restructure(change) {
+  const target = past; // replaced when another model is opened
+  const result = editing.then(async () => {
+    let changed;
+    let before;
+    do {
+      before = edits;
+      try {
+        const response = await api("edit", { method: "POST", body: { spec, change } });
+        changed = await response.json();
+      } catch (error) {
+        return error.message;
+      }
+      if (past !== target) return null;
+    } while (edits !== before); // something was typed meanwhile
+    record();
+    spec = { ...changed, _edited: true };
+    // Renaming keeps the layout, so the field that has the focus is in the same place.
+    const fields = () => [...$("editor").querySelectorAll("input, select, button")];
+    const focused = fields().indexOf(document.activeElement);
+    renderEditor();
+    if (change.action === "rename" && focused >= 0) fields()[focused].focus();
+    checkSpec();
+    return null;
+  });
+  editing = result;
+  return result;
+}
+
+async function restructureOrSay(change) {
+  const problem = await restructure(change);
+  if (!problem) return true;
+  // The menu that asked for the change goes back to what the model has.
+  renderEditor();
+  $("spec-error").textContent = problem;
+  $("spec-error").scrollIntoView({ block: "center" });
+  return false;
+}
+
+async function addPart(kind) {
+  if (!(await restructureOrSay({ action: "add", kind }))) return;
+  const names = document.querySelectorAll(`.name-input[data-kind="${kind}"]`);
+  names[names.length - 1].focus();
+  names[names.length - 1].select();
+}
+
+function saveSpec() {
+  const link = document.createElement("a");
+  const file = new Blob([JSON.stringify(spec, null, 2)], { type: "application/json" });
+  link.href = URL.createObjectURL(file);
+  link.download = `${(spec.title ?? "model").replace(/[^\w-]+/g, "-")}.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
 
 // Clear the editor, and make sure no check still under way can change it.
 function resetEditor() {
@@ -245,6 +375,8 @@ function resetEditor() {
   spec = null;
   needs = null;
   bounds = null;
+  [past, undone, lastEdited] = [[], [], null];
+  showHistory();
   $("editor").hidden = true;
   $("dropzone").classList.remove("compact");
   $("start").disabled = true;
@@ -271,7 +403,6 @@ async function openEditor(source, options) {
       errors.join("\n") || "This file is not a VisualPDE Research spec.";
     return;
   }
-  $("spec-title").textContent = spec.title ?? "Untitled";
   $("dropzone").classList.add("compact");
   $("backend").value = options.backend ?? $("backend").value;
   $("t-end").value = options.tEnd ?? spec.time?.end ?? "";
@@ -322,6 +453,13 @@ function showStepping() {
   const fixed = FIXED_STEP.includes(solvingMethod());
   $("dt-label").hidden = !fixed;
   for (const label of document.querySelectorAll(".tolerance")) label.hidden = fixed;
+  const method = METHODS[solvingMethod()];
+  $("method-about").replaceChildren();
+  if (!method) return;
+  const more = document.createElement("a");
+  Object.assign(more, { href: WIKIPEDIA + method.more, target: "_blank", rel: "noopener" });
+  more.textContent = "Read more on Wikipedia";
+  $("method-about").append(`${method.about} `, more, ".");
 }
 
 // The domain in maths, from the ends of its sides: its size, then its coordinates.
@@ -373,16 +511,21 @@ function choose(select, value = "") {
 }
 
 function renderEditor() {
+  $("spec-title").value = spec.title ?? "Untitled";
   const parameters = Object.entries(spec.parameters ?? {});
   $("parameters").replaceChildren(
     ...parameters.map(([name, p]) => parameterField(name, p)),
   );
-  if (parameters.length === 0) $("parameters").textContent = "None.";
   const substitutions = Object.entries(spec.substitutions ?? {});
   $("substitutions-part").hidden = substitutions.length === 0;
   $("substitutions").replaceChildren(
-    ...substitutions.map(([name]) => field(name, ["substitutions", name])),
+    ...substitutions.map(([name]) =>
+      named(field(name, ["substitutions", name]), "substitutions", name),
+    ),
   );
+  choose($("dimension"), String(spec.domain.dimension));
+  $("shape").value = spec.domain.shape;
+  $("bounds").replaceChildren(...spec.domain.bounds.map((_, d) => boundsField(d)));
   $("mask-part").hidden = spec.domain.shape !== "mask";
   $("mask").replaceChildren(
     ...(spec.domain.mask ? [field("Inside where positive", ["domain", "mask", "indicator"])] : []),
@@ -411,8 +554,44 @@ function renderEditor() {
   );
 }
 
+// The two ends of the domain along an axis.
+function boundsField(d) {
+  const row = field(`${"xyz"[d]} from`, ["domain", "bounds", d, 0]);
+  const to = field("to", ["domain", "bounds", d, 1]);
+  row.querySelector("input").ariaLabel = `The lower end of ${"xyz"[d]}`;
+  to.querySelector("input").ariaLabel = `The upper end of ${"xyz"[d]}`;
+  row.className = "field bounds-field";
+  row.querySelector("input").after(...[...to.children].slice(0, 2));
+  row.append(to.lastChild);
+  return row;
+}
+
+// Let a row's part of the model be renamed in place of its label, and removed.
+function named(row, kind, name) {
+  const input = document.createElement("input");
+  Object.assign(input, { type: "text", className: "name-input", spellcheck: false, value: name });
+  Object.assign(input, { ariaLabel: `The name of ${name}`, title: "Rename" });
+  input.dataset.kind = kind;
+  input.addEventListener("change", async () => {
+    const problem = await restructure({ action: "rename", name, to: input.value.trim() });
+    if (!problem) return;
+    input.value = name;
+    row.querySelector(".field-error").textContent = problem;
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") input.blur();
+  });
+  row.firstChild.replaceWith(input);
+  const remove = document.createElement("button");
+  Object.assign(remove, { className: "remove", textContent: "×", title: `Remove ${name}` });
+  remove.ariaLabel = `Remove ${name}`;
+  remove.addEventListener("click", () => restructureOrSay({ action: "remove", name }));
+  row.querySelector(".field-error").before(remove);
+  return row;
+}
+
 function parameterField(name, parameter) {
-  const row = field(name, ["parameters", name, "value"]);
+  const row = named(field(name, ["parameters", name, "value"]), "parameters", name);
   const range = parameter.range;
   const numeric = (x) => x != null && Number.isFinite(Number(x));
   // A slider would replace an expression with a number, so only numbers get one.
@@ -425,7 +604,7 @@ function parameterField(name, parameter) {
       step: range.step ?? (range.max - range.min) / 100,
       value: Number(parameter.value),
     });
-    const text = row.querySelector("input");
+    const text = row.querySelector("[data-path]");
     slider.addEventListener("input", () => {
       text.value = slider.value;
       text.dispatchEvent(new Event("input"));
@@ -484,6 +663,7 @@ function imageField(name) {
       return;
     }
     if (spec !== target) return; // another model was opened meanwhile
+    record();
     (spec.images ??= {})[name] = uri;
     showPreview();
     checkSpec();
@@ -511,9 +691,23 @@ async function pngOf(file) {
 function speciesCard(species, i) {
   const card = document.createElement("div");
   card.className = "species-card";
-  const heading = document.createElement("h4");
-  heading.textContent =
-    species.kind === "algebraic" ? `${species.name} (algebraic)` : species.name;
+  const heading = document.createElement("div");
+  heading.className = "field species-heading";
+  const kind = document.createElement("select");
+  kind.ariaLabel = `The kind of equation for ${species.name}`;
+  kind.append(
+    new Option("Evolves in time", "dynamic"),
+    new Option("Algebraic: no time derivative", "algebraic"),
+  );
+  kind.value = species.kind;
+  kind.addEventListener("change", () =>
+    restructureOrSay({ action: "setKind", name: species.name, kind: kind.value }),
+  );
+  const problem = document.createElement("span");
+  problem.className = "field-error error";
+  heading.append(document.createElement("span"), kind, problem);
+  named(heading, "species", species.name);
+  heading.querySelector(".remove").hidden = spec.species.length === 1;
   const boundaries = document.createElement("div");
   boundaries.className = "boundaries";
   const sides = document.createElement("div");
@@ -548,6 +742,7 @@ function boundaryField(species, i, side) {
   const value = row.querySelector("input");
   value.hidden = condition.type === "periodic";
   kind.addEventListener("change", () => {
+    record();
     condition.type = kind.value;
     value.hidden = kind.value === "periodic";
     if (value.hidden) {
@@ -576,6 +771,7 @@ function field(label, path, fallback = "") {
   input.addEventListener("input", () => {
     // An empty seed is sent as null, which the check reports.
     const number = input.value === "" ? null : Number(input.value);
+    record(input.dataset.path);
     setAt(path, input.type === "number" ? number : input.value);
     checkSpec();
   });
@@ -1669,6 +1865,10 @@ $("example-link").addEventListener("click", async (event) => {
   event.preventDefault(); // "#" would change the view
   openEditor(await (await fetch("/examples/gray-scott.json")).json(), {});
 });
+$("blank-link").addEventListener("click", async (event) => {
+  event.preventDefault();
+  openEditor(await getJson("blank"), {});
+});
 $("edit-run").addEventListener("click", async () => {
   const run = await getJson(`runs/${encodeURIComponent(current)}`);
   openEditor(run.spec, run.options);
@@ -1683,6 +1883,22 @@ $("method").addEventListener(
   showStepping,
 );
 $("start").addEventListener("click", startRun);
+$("undo").addEventListener("click", () => travel(past, undone));
+$("redo").addEventListener("click", () => travel(undone, past));
+$("save-spec").addEventListener("click", saveSpec);
+$("spec-title").addEventListener("input", () => {
+  record("title");
+  spec.title = $("spec-title").value;
+});
+for (const button of document.querySelectorAll("[data-add]")) {
+  button.addEventListener("click", () => addPart(button.dataset.add));
+}
+$("dimension").addEventListener("change", () =>
+  restructureOrSay({ action: "setDimension", dimension: Number($("dimension").value) }),
+);
+$("shape").addEventListener("change", () =>
+  restructureOrSay({ action: "setMask", masked: $("shape").value === "mask" }),
+);
 for (const id of ["spacing", "grid-type"]) $(id).addEventListener("input", showDomain);
 for (const id of NUMBERS) {
   $(id).addEventListener("input", () => $(id).classList.remove("invalid"));

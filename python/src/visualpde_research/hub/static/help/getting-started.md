@@ -24,6 +24,17 @@ To see what the hub does before setting up a model of your own, press **Open an 
 3. Change anything you like: parameters, reactions, initial and boundary conditions, diffusion, and the numerical settings. If the model reads images (`I_S` or `I_T`), choose any it lacks under **Images**. The equations update as you type, and mistakes are pointed out as you go, mostly beside the field they are in.
 4. Choose a backend and press **Start run**.
 
+### Changing a model, or starting your own
+
+**Start from a blank model**, under **New run**, gives you a single diffusing species to build on. In any model you can:
+
+- **rename** a species, parameter or substitution by clicking its name. Every expression that uses it changes too;
+- **add** parts with the buttons below each list, and **remove** them with ×. Expressions that still use something you removed are marked, so that you can decide what replaces it;
+- change the **domain**: its ends, whether it is 1D or 2D, and whether the model is solved in the whole box or part of it;
+- make a species **algebraic**, so that its equation gives its value directly rather than its rate of change.
+
+**Undo** and **Redo** cover every change since you opened the model, except to the numerical settings. **Save as file** keeps a copy that you can share, or drop onto **New run** later.
+
 The run's page shows its progress, and then the solution, which you can play or scrub through in time. **Edit and rerun** opens a copy of a run's model and settings; starting it makes a new run, so earlier results are never changed. To solve the model for many parameter values, see [Sweeps and sensitivity](sweeps.md).
 
 ## What a run leaves behind

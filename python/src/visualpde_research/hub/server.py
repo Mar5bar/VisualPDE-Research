@@ -26,7 +26,7 @@ from ..problem import Problem
 from ..run_directory import read_outline
 from ..spec import SpecError
 from ..sweeps import run_folder
-from . import measures
+from . import editing, measures
 from . import settings as hub_settings
 from .backends import executables
 from .editor import check, evaluated_bounds
@@ -148,6 +148,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(spec, dict):
                     raise ValueError("Expected a spec, as a JSON object")
                 self._json(check(spec))
+            case "GET", ["blank"]:
+                self._json(editing.blank())
+            case "POST", ["edit"]:
+                body = self._body()
+                if not all(isinstance(body.get(key), dict) for key in ("spec", "change")):
+                    raise ValueError("Expected a spec and a change, each a JSON object")
+                self._json(editing.edit(body["spec"], body["change"]))
             case "GET", ["runs"]:
                 checks = runs.checks()
                 self._json([runs.summary(n) | checks.get(n, {}) for n in runs.names()])

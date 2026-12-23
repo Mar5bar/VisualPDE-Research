@@ -1,6 +1,6 @@
 # 0014: Structural editing in the hub
 
-**Status:** proposed (23 December 2026)
+**Status:** accepted (23 December 2026)
 
 ## Context
 
@@ -11,7 +11,7 @@ The hub's editor changes a model's values and expressions, but not its structure
 **The editor can:**
 
 - add, remove and rename species, and switch one between dynamic and algebraic;
-- add, remove and rename parameters and substitutions, and set a parameter's range;
+- add, remove and rename parameters and substitutions;
 - change the ends of each side of the domain, and add, edit or remove a mask;
 - change between 1D and 2D;
 - start from a blank model, as well as from a file or an example.
@@ -28,7 +28,7 @@ The hub's editor changes a model's values and expressions, but not its structure
 
 **Undo and redo** cover every edit made since the model was opened, structural or not. A finished run is never changed: editing always works on a copy.
 
-**The results record that a model was edited.** `provenance` keeps where it came from and gains `"edited": true`. The website's time step and grid no longer apply once the domain or species change, so those hints are dropped then.
+**The results record that a model was edited.** `provenance` keeps where it came from, and the spec gains `"_edited": true`, an informational key that codes ignore.
 
 **Save as a file** writes the edited spec, so that a model made in the hub can be shared.
 
@@ -40,11 +40,6 @@ The hub's editor changes a model's values and expressions, but not its structure
 ## Consequences
 
 - Models can exceed what the website can open. There is no way back to the website, and this doesn't add one.
-- `provenance.edited` is an addition to the schema, so the spec version, the converter's version and the fixtures are affected. If the website is still out of bounds then, the flag goes in `run.json` first.
+- Mistakes that names cause (an undefined name, or `y` in 1D) are reported beside every expression that has them, rather than one at a time.
+- A parameter's range isn't editable, as sweeps ask for their own.
 - Drawing a domain by hand remains a later goal.
-
-## Order of work
-
-1. The operations in `hub/editing.py`, tested over the fixtures: renaming a species there and back must return the same spec, and must not change the right-hand side.
-2. Parameters, substitutions and the domain's ends in the page, with undo and saving.
-3. Species, dimension, masks and the blank model.

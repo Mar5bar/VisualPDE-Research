@@ -9,11 +9,14 @@ from typing import Any
 import sympy as sp
 from sympy.printing.latex import LatexPrinter
 
-from ..discretisation import discretise, domain_bounds
-from ..expressions import parse_expression
+from ..discretisation import IMAGE_NAME, RANDOM_NAME, discretise, domain_bounds
+from ..expressions import At, parse_expression
 from ..integration import FIXED_STEP
 from ..problem import Problem
 from ..spec import SUPPORTED_FEATURES, SpecError, validate_spec
+from .editing import BUILT_IN, COORDINATES, derivative_axis
+
+AXIS_OF = {f"{prefix}{a}": a for prefix in ("", "d", "L_") for a in COORDINATES}
 
 # A grid this coarse has the fewest nodes, so discretising only checks the expressions.
 COARSE = 1e9
@@ -67,19 +70,24 @@ def _check_model(spec: dict[str, Any], needs: dict[str, Any]) -> dict[str, Any]:
         *spec.get("parameters", {}),
         *spec.get("substitutions", {}),
     ]
-    errors = []
+    errors, undefined = [], []
     for path, text in _expressions(spec):
         try:
-            parse_expression(text, names)
+            parsed = parse_expression(text, names)
         except ValueError as exc:
             errors.append({"path": path, "message": str(exc)})
+            continue
+        if missing := _undefined(parsed, spec, names):
+            undefined.append({"path": path, "message": missing})
     if errors:
-        return {"errors": errors, "tex": None, "needs": needs}
+        return {"errors": errors + undefined, "tex": None, "needs": needs}
     try:
         problem = Problem(spec)
         tex = equations(problem)
     except (ValueError, NotImplementedError) as exc:
         return _failed(getattr(exc, "path", ""), exc) | {"needs": needs}
+    if undefined:
+        return {"errors": undefined, "tex": tex, "needs": needs}
     if missing := [name for name in needs["images"] if name not in spec.get("images", {})]:
         errors = [{"path": f"images.{name}", "message": "Choose an image."} for name in missing]
         return {"errors": errors, "tex": tex, "needs": needs}
@@ -96,6 +104,23 @@ def _check_model(spec: dict[str, Any], needs: dict[str, Any]) -> dict[str, Any]:
     else:
         needs["methods"] = None if ode.settle is None else list(FIXED_STEP)
     return {"errors": [], "tex": tex, "needs": needs}
+
+
+def _undefined(parsed: sp.Basic, spec: dict[str, Any], names: list[str]) -> str | None:
+    """Say which names in an expression mean nothing, if any."""
+    dimension = spec["domain"]["dimension"]
+    # The point in u[X, Y] may have more coordinates than the domain, which are ignored.
+    parsed = parsed.replace(At, lambda field, *point: At(field, *point[:dimension]))
+    species = [s["name"] for s in spec["species"]]
+    unknown = []
+    for word in sorted({str(s) for s in parsed.free_symbols} - set(names)):
+        axis = AXIS_OF.get(word) or derivative_axis(word, species)
+        if axis in COORDINATES[dimension:]:
+            return f"The domain is {dimension}D, so it has no {axis}."
+        known = word in BUILT_IN or IMAGE_NAME.fullmatch(word) or RANDOM_NAME.fullmatch(word)
+        if not known and axis is None:
+            unknown.append(word)
+    return f"Nothing in the model is called {' or '.join(unknown)}." if unknown else None
 
 
 def used_features(spec: dict[str, Any]) -> list[str]:
@@ -207,6 +232,9 @@ def _latex(expr: sp.Expr) -> str:
 
 def _expressions(spec: dict[str, Any]) -> Iterator[tuple[str, Any]]:
     """Yield the path and text of every expression in the spec."""
+    for d, ends in enumerate(spec["domain"]["bounds"]):
+        for k, end in enumerate(ends):
+            yield f"domain.bounds.{d}.{k}", str(end)
     if "mask" in spec["domain"]:
         yield "domain.mask.indicator", spec["domain"]["mask"]["indicator"]
     for name, parameter in spec.get("parameters", {}).items():

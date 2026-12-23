@@ -102,7 +102,8 @@
           >
           <span class="dropzone-example"
             >New here? <a href="#" id="example-link">Open an example</a> to see
-            what the hub can do.</span
+            what the hub can do, or
+            <a href="#" id="blank-link">start from a blank model</a>.</span
           >
           <span class="dropzone-hint soft"
             >Models come from the
@@ -114,19 +115,54 @@
         </label>
         <p class="error" id="new-run-error"></p>
         <div id="editor" hidden>
-          <h2 id="spec-title"></h2>
+          <div class="editor-heading">
+            <input
+              id="spec-title"
+              type="text"
+              aria-label="The model's title"
+              spellcheck="false"
+            />
+            <button id="undo" disabled>Undo</button>
+            <button id="redo" disabled>Redo</button>
+            <button id="save-spec" title="Save the model as a file, to share or open later">
+              Save as file
+            </button>
+          </div>
           <div id="equations" class="equations panel"></div>
           <p class="error" id="spec-error"></p>
           <div class="panel">
             <h3>Parameters</h3>
             <div id="parameters"></div>
+            <button class="add" data-add="parameters">Add a parameter</button>
+            <button class="add" data-add="substitutions">Add a substitution</button>
           </div>
           <div class="panel" id="substitutions-part">
             <h3>Substitutions</h3>
+            <p class="soft small">
+              Names for longer expressions, which can use the coordinates, time
+              and the species.
+            </p>
             <div id="substitutions"></div>
           </div>
           <div class="panel">
             <h3>Domain</h3>
+            <div class="controls">
+              <label
+                >Dimensions
+                <select id="dimension">
+                  <option value="1">1D</option>
+                  <option value="2">2D</option>
+                </select></label
+              >
+              <label
+                >Shape
+                <select id="shape">
+                  <option value="box">The whole box</option>
+                  <option value="mask">Part of the box</option>
+                </select></label
+              >
+            </div>
+            <div id="bounds"></div>
             <p id="domain-size"></p>
             <p class="soft small" id="domain-grid"></p>
             <div id="mask-part">
@@ -156,6 +192,7 @@
           </div>
           <h3 class="panel-heading">Species</h3>
           <div id="species-fields"></div>
+          <button class="add" data-add="species" id="add-species">Add a species</button>
           <div class="panel">
             <h3>Diffusion</h3>
             <div id="diffusion" class="matrix"></div>
@@ -212,6 +249,7 @@
                 <input id="atol" type="number" step="any" placeholder="1e-9 (default)"
               /></label>
             </div>
+            <p class="small" id="method-about"></p>
             <p class="soft small" id="method-note"></p>
           </div>
           <div class="actions sticky-actions">
