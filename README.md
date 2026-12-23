@@ -41,6 +41,10 @@ matlab -batch "addpath('matlab'); runtests('matlab/tests')"
 uv run --directory python visualpde-research run <absolute path to dir>
 matlab -batch "addpath('matlab'); visualpdeResearch.run('<dir>')"
 
+# Solve a parameter sweep, or a sensitivity analysis (docs/decisions/0012-parameter-sweeps.md)
+uv run --directory python visualpde-research sweep <absolute path to dir>
+matlab -batch "addpath('matlab'); visualpdeResearch.sweep('<dir>')"
+
 # Open the hub, a web interface for every backend (docs/decisions/0006-hub.md); its help pages
 # are in python/src/visualpde_research/hub/static/help
 scripts/launch.sh                                  # or scripts\launch.ps1 on Windows; installs uv if asked

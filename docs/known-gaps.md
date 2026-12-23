@@ -57,6 +57,12 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - The hub shows a species as its value outside a mask, rather than leaving the outside blank.
 - The hub's equations show the system only, not the initial and boundary conditions. Its checks use the Python backend, so an expression MATLAB can't handle is only found when MATLAB runs. Errors found by evaluating an expression (rather than parsing it) are shown for the spec as a whole, not beside their field.
 - The hub typesets names with SymPy, which reads suffixes as modifiers: `u__2` appears as $u^2$ and `xhat` as $\hat{x}$. Products written number-last show that way (`u 0.5`).
+- Sweeps (ADR 0012): the MATLAB code, and its comparison with Python, haven't been run yet. The hub's sweep pages have been exercised only in a simulated browser, so their look is unchecked.
+- A sweep's measures are fixed when it starts. Expressions of the final states could be evaluated afterwards without solving again.
+- The hub's sweeps use equally spaced values only. Python and MATLAB scripts can give any list.
+- MATLAB reports a parallel sweep's progress in batches, of a fiftieth of the runs or more, and its time estimate in the hub ignores the Parallel Computing Toolbox.
+- MATLAB sweeps may fail on a thread-based pool (`parpool("Threads")`), whose workers might not support HDF5 files. A process-based pool, the default, should work.
+- Cancelling a sweep loses the samples in progress, which resuming solves again.
 - Cancelling a run on Windows uses `taskkill /T`; Windows is untested.
 - The hub chooses free ports from 8737, but the website tries only the port it last learnt from `?hubPort=` (default 8737). A hub on another port needs its Simulator button pressed once.
 - The domain and boundary-condition editor waits on the spec's definition of boundary conditions on masks.

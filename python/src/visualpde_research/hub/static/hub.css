@@ -935,6 +935,135 @@ label.check input {
   font-variant-numeric: tabular-nums;
 }
 
+/* Parameter sweeps */
+
+.sweep-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+.sweep-choices label {
+  margin: 0;
+}
+#sweep-parameters td {
+  padding: 0.25rem 0.75rem;
+}
+#sweep-parameters label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+#sweep-parameters input[type="number"] {
+  width: 7.5rem;
+  margin: 0;
+}
+#sweep-parameters.no-counts .count-cell {
+  display: none;
+}
+.measure-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+.measure-row input,
+.measure-row select {
+  width: auto;
+  margin: 0;
+}
+.measure-row .name {
+  flex: 0 1 9rem;
+  min-width: 6rem;
+}
+.measure-row .expression {
+  flex: 1 1 12rem;
+  min-width: 8rem;
+}
+#sweep-cost {
+  margin-top: 1rem;
+}
+#sweep-problem:empty,
+#sweep-failures:empty,
+#sweep-error:empty {
+  display: none;
+}
+.controls-group {
+  display: contents;
+}
+#sweep-results .panel > .controls {
+  margin-top: 0;
+}
+.sweep-plot {
+  display: block;
+  flex: 0 1 34rem;
+  min-width: min(22rem, 100%);
+  font-size: 12px;
+  fill: var(--text-color);
+}
+.sweep-plot .frame {
+  fill: none;
+  stroke: var(--tile-border-color);
+}
+.sweep-plot .grid {
+  stroke: var(--tile-border-color);
+}
+.sweep-plot .tick {
+  stroke: var(--soft-text-color);
+}
+.sweep-plot .series {
+  fill: none;
+  stroke: var(--link-color);
+  stroke-width: 2;
+}
+.sweep-plot .mark {
+  fill: var(--link-color);
+  cursor: pointer;
+}
+.sweep-plot .mark:hover {
+  stroke: var(--text-color);
+  stroke-width: 1.5;
+}
+.sweep-plot .target {
+  fill: transparent;
+  stroke: none;
+}
+.sweep-plot .missing {
+  fill: transparent; /* so that the whole cell can be clicked */
+  stroke: var(--soft-text-color);
+  stroke-dasharray: 3 3;
+}
+.sample {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+  margin: 0;
+}
+.sample label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.5rem;
+}
+.sample select {
+  width: auto;
+  margin: 0;
+}
+.sample canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--aspect, 1);
+  border: 1px solid var(--tile-border-color);
+  border-radius: 5px;
+}
+.samples-scroll {
+  max-height: 24rem;
+  overflow-y: auto;
+}
+#samples-table button {
+  padding: 0.1rem 0.6rem;
+}
+
 details {
   margin-top: 1.5rem;
 }

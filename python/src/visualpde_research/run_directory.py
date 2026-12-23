@@ -7,6 +7,7 @@ import json
 import math
 import os
 import platform
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -32,6 +33,10 @@ RUN_OPTIONS = {
     "rtol",
     "atol",
     "dt",
+    "parameters",
+    "seed",
+    "quantities",
+    "fields",
 }
 NUMERICAL_ATTRIBUTES = ("method", "gridType", "spacing", "rtol", "atol", "dt")
 REPORT_INTERVAL = 0.25  # seconds between progress lines
@@ -57,17 +62,17 @@ def run(directory: str | os.PathLike[str]) -> None:
     directory = Path(directory)
     for stale in ("progress.jsonl", "result.h5"):
         (directory / stale).unlink(missing_ok=True)
-    _write_json(directory / "status.json", {"state": "running"})
+    write_json(directory / "status.json", {"state": "running"})
     try:
         _solve(directory)
     except BaseException as exc:
         # Record the failure, including an interrupt, for whoever started the run; then let
         # it propagate.
-        _write_json(
+        write_json(
             directory / "status.json", {"state": "failed", "error": f"{type(exc).__name__}: {exc}"}
         )
         raise
-    _write_json(directory / "status.json", {"state": "done"})
+    write_json(directory / "status.json", {"state": "done"})
 
 
 def read_result(path: str | os.PathLike[str]) -> tuple[Solution, dict[str, Any]]:
@@ -93,6 +98,29 @@ def read_result(path: str | os.PathLike[str]) -> tuple[Solution, dict[str, Any]]
     return Solution(t, grid, fields, options), attributes
 
 
+def read_quantities(path: str | os.PathLike[str]) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Read the quantities in a ``result.h5`` written by any backend.
+
+    Parameters
+    ----------
+    path : str or PathLike
+        The results file.
+
+    Returns
+    -------
+    numpy.ndarray
+        The times.
+    dict
+        The value of each quantity at those times, by name.
+    """
+    with h5py.File(path, "r") as f:
+        found = {
+            name: np.asarray(data).ravel()
+            for name, data in cast(h5py.Group, f["quantities"]).items()
+        }
+    return found.pop("t"), found
+
+
 def read_outline(
     path: str | os.PathLike[str],
 ) -> tuple[np.ndarray, Grid, dict[str, Any], dict[str, Any]]:
@@ -111,6 +139,7 @@ def _solve(directory: Path) -> None:
     start = time.monotonic()
     spec = load_spec(directory / "spec.json")
     options = _read_options(directory / "run.json")
+    spec = _with_values(spec, options.get("parameters", {}), options.get("seed"))
     ode = discretise(
         Problem(spec), spacing=options.get("spacing"), grid_type=options.get("gridType", "vertex")
     )
@@ -118,8 +147,7 @@ def _solve(directory: Path) -> None:
     nodes = " x ".join(str(len(axis)) for axis in ode.grid.axes)
     title = spec.get("title", "the untitled model")
     print(
-        f"Solving {title} on a grid of {nodes} nodes, with the Python backend "
-        f"{_backend_version()}.",
+        f"Solving {title} on a grid of {nodes} nodes, with the Python backend {backend_version()}.",
         flush=True,
     )
     t_end = options.get("tEnd")
@@ -135,6 +163,7 @@ def _solve(directory: Path) -> None:
         rtol=options.get("rtol"),
         atol=options.get("atol"),
         dt=options.get("dt"),
+        quantities=options.get("quantities"),
     )
     progress.report(float(sol.t[-1]), force=True)
     wall_time = time.monotonic() - start
@@ -143,7 +172,20 @@ def _solve(directory: Path) -> None:
         f"{_describe(sol.options)}.",
         flush=True,
     )
-    _write_result(directory / "result.h5", sol, spec["specVersion"], wall_time)
+    final_only = options.get("fields") == "final"
+    _write_result(directory / "result.h5", sol, spec["specVersion"], wall_time, final_only)
+
+
+def _with_values(
+    spec: dict[str, Any], parameters: dict[str, float], seed: int | None
+) -> dict[str, Any]:
+    """Return the spec with other values for some parameters and the random seed."""
+    known = spec.get("parameters", {})
+    if unknown := parameters.keys() - known.keys():
+        raise ValueError(f"The spec has no parameters {sorted(unknown)}, only {sorted(known)}")
+    changed = {name: known[name] | {"value": repr(float(v))} for name, v in parameters.items()}
+    spec = spec | {"parameters": known | changed}
+    return spec if seed is None else spec | {"random": {"seed": seed}}
 
 
 def _read_options(path: Path) -> dict[str, Any]:
@@ -158,7 +200,24 @@ def _read_options(path: Path) -> dict[str, Any]:
         raise ValueError(
             f"Unknown run.json options {sorted(unknown)}; expected {sorted(RUN_OPTIONS)}"
         )
+    if options.get("fields", "all") not in ("all", "final"):
+        raise ValueError(f'fields must be "all" or "final", not {options["fields"]!r}')
+    check_quantities(options.get("quantities", {}))
     return options
+
+
+def check_quantities(quantities: dict[str, Any]) -> None:
+    """Refuse quantities whose names can't be stored, or that lack a part."""
+    for name, quantity in quantities.items():
+        if not re.fullmatch(r"[A-Za-z]\w*", name) or name == "t":
+            raise ValueError(
+                f"A quantity's name must be letters, digits and underscores, starting with a "
+                f"letter, and not t: {name!r}"
+            )
+        parts = quantity.items() if isinstance(quantity, dict) else []
+        given = {part for part, text in parts if isinstance(text, str) and text.strip()}
+        if given != {"expression", "reduce"} or len(parts) != 2:
+            raise ValueError(f"The quantity {name} needs an expression and a reduce, only")
 
 
 class _Progress:
@@ -190,25 +249,32 @@ class _Progress:
             f.write(json.dumps(line) + "\n")
 
 
-def _write_result(path: Path, sol: Solution, spec_version: str, wall_time: float) -> None:
+def _write_result(
+    path: Path, sol: Solution, spec_version: str, wall_time: float, final_only: bool
+) -> None:
+    kept = slice(-1, None) if final_only else slice(None)
     # Write beside the target and rename, so that readers never see a partial file.
     partial = path.with_suffix(".h5.part")
     with h5py.File(partial, "w") as f:
-        f["t"] = sol.t
+        f["t"] = sol.t[kept]
         for name, axis in zip(AXIS_NAMES, sol.grid.axes, strict=False):
             f[name] = axis
         for name, field in sol.fields.items():
-            f[f"species/{name}"] = field
+            f[f"species/{name}"] = field[kept]
+        if sol.quantities:
+            f["quantities/t"] = sol.t
+        for name, values in sol.quantities.items():
+            f[f"quantities/{name}"] = values
         f.attrs["specVersion"] = spec_version
         f.attrs["backend"] = "python"
-        f.attrs["backendVersion"] = _backend_version()
+        f.attrs["backendVersion"] = backend_version()
         f.attrs["wallTime"] = wall_time
         for key, value in sol.options.items():
             f.attrs[key] = value
     partial.replace(path)
 
 
-def _backend_version() -> str:
+def backend_version() -> str:
     return f"{__version__} (Python {platform.python_version()})"
 
 
@@ -223,7 +289,7 @@ def _describe(options: dict[str, Any]) -> str:
     return ", ".join(f"{key} {shown(value)}" for key, value in options.items())
 
 
-def _write_json(path: Path, content: dict[str, Any]) -> None:
+def write_json(path: Path, content: dict[str, Any]) -> None:
     partial = path.with_suffix(".json.part")
     partial.write_text(json.dumps(content))
     partial.replace(path)

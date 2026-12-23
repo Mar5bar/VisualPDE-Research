@@ -20,8 +20,12 @@ function sol = solve(ode, options)
 %                  step the web used (provenance.web.dt). A step is shortened to land on
 %                  each output time.
 %
+%     quantities   Numbers to compute at every output time: a struct with a field per quantity,
+%                  each a struct with an expression and how to reduce it over the domain
+%                  ("mean", "integral", "max", "min" or "std").
+%
 %   sol has fields t, grid, fields (each species' field with time along the last dimension)
-%   and options (the numerical choices that were used).
+%   options (the numerical choices that were used) and quantities (the values of each).
 
 arguments
     ode (1,1) struct
@@ -31,6 +35,7 @@ arguments
     options.rtol double {mustBeScalarOrEmpty} = []
     options.atol double {mustBeScalarOrEmpty} = []
     options.dt double {mustBeScalarOrEmpty} = []
+    options.quantities (1,1) struct = struct()
 end
 
 spec = ode.problem.spec;
@@ -69,6 +74,12 @@ if any(diff(times) < 0) || times(1) < ode.t0 || times(end) > tEnd
         ode.t0, tEnd, mat2str(times));
 end
 
+% Compiled first, so that a mistake in one is found before the solve.
+measures = struct();
+for name = string(fieldnames(options.quantities))'
+    q = options.quantities.(name);
+    measures.(name) = ode.quantity(string(q.expression), string(q.reduce));
+end
 used = struct("method", method, "gridType", ode.gridType, "spacing", ode.grid.spacing);
 if any(method == fixedSteps)
     webDt = [];
@@ -112,7 +123,12 @@ frames = [frames{:}];
 for name = names
     fields.(name) = cat(ode.grid.dimension + 1, frames.(name));
 end
-sol = struct("t", times, "grid", ode.grid, "fields", fields, "options", used);
+quantities = struct();
+for name = string(fieldnames(measures))'
+    quantities.(name) = arrayfun(@(k) measures.(name)(times(k), Y(:, k)), 1:numel(times));
+end
+sol = struct("t", times, "grid", ode.grid, "fields", fields, "options", used, ...
+    "quantities", quantities);
 end
 
 function Y = fixedStep(ode, times, dt, scheme)

@@ -1,4 +1,7 @@
-"""The runs in a workspace: run directories (ADR 0005) and the processes that solve them."""
+"""The runs in a workspace, and the processes that solve them.
+
+Each is a run directory (ADR 0005) or a parameter sweep (ADR 0012).
+"""
 
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ from ..grid import Grid
 from ..integration import Solution
 from ..run_directory import read_outline
 from ..spec import validate_spec
+from ..sweeps import write_sweep
 from .backends import command, environment
 from .editor import used_features
 
@@ -41,11 +45,32 @@ class Runs:
         self.processes: dict[str, subprocess.Popen[bytes]] = {}
         self.lock = threading.Lock()
         self.refinable: dict[str, tuple[float, int]] = {}  # see refinement()
-        self.titles: dict[str, str] = {}  # specs never change, and images make them large
+        # Each run's title, and what its sweep varies. Neither changes, and both files can be large.
+        self.described: dict[str, dict[str, Any]] = {}
 
     def create(self, spec: dict[str, Any], options: dict[str, Any]) -> str:
         """Write a new run directory and return its name."""
         validate_spec(spec)
+        directory = self._new_directory(spec)
+        directory.mkdir(parents=True)
+        # spec.json marks a run directory, so it is written last.
+        (directory / "run.json").write_text(json.dumps(options, indent=2), encoding="utf-8")
+        (directory / "spec.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
+        return directory.name
+
+    def create_sweep(
+        self,
+        spec: dict[str, Any],
+        options: dict[str, Any],
+        samples: dict[str, Any],
+        quantities: dict[str, dict[str, str]],
+    ) -> str:
+        """Write a new sweep's directory and return its name."""
+        directory = self._new_directory(spec)
+        write_sweep(directory, spec, samples, quantities, options)
+        return directory.name
+
+    def _new_directory(self, spec: dict[str, Any]) -> Path:
         slug = re.sub(r"[^A-Za-z0-9]+", "-", spec.get("title", "run")).strip("-")[:40] or "run"
         stamp = time.strftime("%Y-%m-%d_%H%M%S")
         name = f"{stamp}_{slug}"
@@ -53,16 +78,22 @@ class Runs:
         while (self.workspace / name).exists():
             suffix += 1
             name = f"{stamp}_{slug}-{suffix}"
-        directory = self.workspace / name
-        directory.mkdir(parents=True)
-        # spec.json marks a run directory, so it is written last.
-        (directory / "run.json").write_text(json.dumps(options, indent=2), encoding="utf-8")
-        (directory / "spec.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
-        return name
+        return self.workspace / name
+
+    def resume(self, name: str, executable: str) -> None:
+        """Solve the samples that a sweep hasn't solved."""
+        with self.lock:
+            summary = self.summary(name)
+            if not summary["sweep"] or summary["state"] in ("starting", "running"):
+                raise ValueError("Only a sweep that has stopped can be resumed")
+            self.start(name, executable)
 
     def start(self, name: str, executable: str) -> None:
         directory = self.directory(name)
         backend = self.options(name)["backend"]
+        # A resumed sweep's last state would otherwise show until the backend starts.
+        for stale in ("status.json", "progress.jsonl"):
+            (directory / stale).unlink(missing_ok=True)
         with (directory / "log.txt").open("wb") as log:
             # A process group of its own, so that cancelling stops MATLAB's child processes too.
             self.processes[name] = subprocess.Popen(
@@ -82,7 +113,10 @@ class Runs:
         the grids nest, and at least four. On the web grid it must have at least four cells.
         """
         if name not in self.refinable:
-            if self.summary(name)["state"] != "done":
+            summary = self.summary(name)
+            if summary["sweep"]:
+                raise ValueError("Check the convergence of a single run, rather than a sweep")
+            if summary["state"] != "done":
                 raise ValueError("Only a finished run's convergence can be checked")
             directory = self.directory(name)
             spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
@@ -262,7 +296,7 @@ class Runs:
                 shutil.rmtree(self.directory(n))
                 self.processes.pop(n, None)
                 self.refinable.pop(n, None)
-                self.titles.pop(n, None)
+                self.described.pop(n, None)
             return names
 
     def exists(self, name: str | None) -> bool:
@@ -290,16 +324,22 @@ class Runs:
     def summary(self, name: str) -> dict[str, Any]:
         """Describe the run: its title, backend, state and latest progress."""
         directory = self.directory(name)
-        if name not in self.titles:
+        if name not in self.described:
             spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
-            self.titles[name] = spec.get("title", name)
+            sweep = _read_json(directory / "sweep.json")
+            self.described[name] = {
+                "title": spec.get("title", name),
+                "sweep": sweep
+                and {"parameters": sweep["parameters"], "design": sweep["design"]["type"]},
+            }
         status = _read_json(directory / "status.json") or {}
         return {
             "name": name,
-            "title": self.titles[name],
+            **self.described[name],
             "backend": self.options(name).get("backend"),
             "state": self.state(name, status.get("state")),
             "error": status.get("error"),
+            "failed": status.get("failed", 0),  # samples of a sweep
             "progress": last_progress(directory),
         }
 

@@ -19,6 +19,9 @@ function ode = discretise(prob, spacing, options)
 %   ode has fields grid, gridType, constants, t0, tEnd ([] if open-ended), y0, rhs, fields and
 %   jacSparsity. ode.fields(t, y) returns each species' full field as a struct. jacSparsity
 %   leaves out integrals and values elsewhere (Int(u) and u[x, y]), which would fill it.
+%   ode.quantity(expression, reduce) returns a function of t and y that reduces an expression in
+%   the spec's language to a number: its "mean", "integral", "max", "min" or "std" (standard
+%   deviation) over the domain.
 %   Two more fields are empty unless the problem needs them (docs/decisions/0011):
 %     noise   For white noise, draw = ode.noise() starts the random stream, and
 %             ode.rhs(t, y, draw(dt)) adds the noise for a step of length dt.
@@ -538,6 +541,43 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         dydt = vertcat(parts{dynamic});
     end
 
+    function measure = quantity(expression, reduce)
+        if ~any(reduce == ["mean" "integral" "max" "min" "std"])
+            error("visualpdeResearch:quantity", ...
+                "A quantity's reduce must be mean, integral, max, min or std, not %s.", reduce);
+        end
+        [reduced, reads] = compiled(expression, setdiff(everything, noiseNames), false);
+        measure = @(t, y) reducedValue(t, y, reduced, reads, reduce);
+    end
+
+    function value = reducedValue(t, y, reduced, reads, reduce)
+        [env, cache] = state(t, y);
+        [env, cache] = resolve(env, cache, reads);
+        values = reduced(env) + zeros(grid.shape);
+        within = cache.inside;
+        if isempty(within)
+            within = true(grid.shape);
+        end
+        if ~any(within, "all") % a moving mask can leave nothing inside
+            value = NaN;
+            return
+        end
+        switch reduce
+            case "max"
+                value = max(values(within), [], "includenan");
+            case "min"
+                value = min(values(within), [], "includenan");
+            case "integral"
+                value = sum(values .* weights .* within, "all");
+            otherwise
+                area = weights .* within;
+                value = sum(values .* area, "all") / sum(area, "all");
+                if reduce == "std"
+                    value = sqrt(sum((values - value).^2 .* area, "all") / sum(area, "all"));
+                end
+        end
+    end
+
     function y = settle(t, y)
         env = state(t, y);
         parts = cell(n, 1);
@@ -603,6 +643,7 @@ ode = struct( ...
     "fields", @fields, ...
     "jacSparsity", jacobianSparsity(grid, masks, boundaries, offsets, repeated, ...
         split, numel(algebraic), ~isempty(differentiated(reached([inDiffusion{:}])))), ...
+    "quantity", @quantity, ...
     "noise", noise, ...
     "settle", settleHandle);
 end

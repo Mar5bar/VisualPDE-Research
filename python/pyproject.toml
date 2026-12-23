@@ -13,11 +13,14 @@ dependencies = [
     "pillow>=10",
 ]
 
+[project.optional-dependencies]
+sensitivity = ["salib>=1.5"]
+
 [project.scripts]
 visualpde-research = "visualpde_research.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.5", "pyright>=1.1.380"]
+dev = ["pytest>=8", "ruff>=0.5", "pyright>=1.1.380", "salib>=1.5"]
 
 [build-system]
 requires = ["hatchling"]

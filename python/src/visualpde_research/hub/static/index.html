@@ -224,6 +224,7 @@
           <span id="run-state"></span>
           <div class="progress"><div id="progress-bar"></div></div>
           <button id="cancel" hidden>Cancel</button>
+          <button id="resume" hidden>Resume</button>
           <button id="edit-run">Edit and rerun</button>
           <button id="delete-run" hidden>Delete</button>
         </div>
@@ -372,6 +373,156 @@
               <p class="soft small" id="differences-key"></p>
             </div>
             <div id="convergence-snapshots" class="snapshots"></div>
+          </div>
+          <div id="sweep-setup" class="panel" hidden>
+            <h3>
+              Parameter sweep and sensitivity
+              <a class="help-link" href="#" data-help="sweeps"
+                >More about sweeps</a
+              >
+            </h3>
+            <p class="soft small">
+              Solves the model for many parameter values, with this run's
+              settings otherwise, and compares the solutions by measures that
+              you choose. Check this run's convergence first: every run in the
+              sweep has a similar error from the grid.
+            </p>
+            <div class="sweep-choices">
+              <label
+                >Analysis
+                <select id="sweep-type">
+                  <option value="grid">Sweep every combination</option>
+                  <option value="sobol">Sensitivity: Sobol indices</option>
+                  <option value="efast">Sensitivity: eFAST indices</option>
+                </select></label
+              >
+              <label id="sweep-n-label" hidden
+                >Accuracy (base samples)
+                <select id="sweep-n"></select
+              ></label>
+            </div>
+            <p class="soft small" id="sweep-unavailable"></p>
+            <div class="table-scroll">
+              <table id="sweep-parameters">
+                <thead>
+                  <tr>
+                    <th>Vary</th>
+                    <th>This run</th>
+                    <th>From</th>
+                    <th>To</th>
+                    <th class="count-cell">Values</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="soft small" id="sweep-noise" hidden>
+              This model has white noise, so each run is one realisation. Vary
+              the random seed too, to see how much of a change is chance.
+            </p>
+            <h4>Measures</h4>
+            <p class="soft small">
+              The mean, largest and smallest values and standard deviation of
+              every species are always recorded, and you can choose between them
+              afterwards. Add any others you need here, as expressions like
+              those in the model, such as <code>u*v</code> or
+              <code>u_x^2 + u_y^2</code>.
+            </p>
+            <div id="sweep-measures"></div>
+            <button id="add-measure">Add a measure</button>
+            <p class="soft small" id="sweep-cost"></p>
+            <div class="actions">
+              <button id="start-sweep" class="primary">Start sweep</button>
+              <p class="error" id="sweep-error"></p>
+            </div>
+          </div>
+        </div>
+        <div id="sweep-results" hidden>
+          <p class="error" id="sweep-failures"></p>
+          <div class="controls">
+            <label
+              >Measure
+              <select id="measure"></select
+            ></label>
+            <label
+              >Taken
+              <select id="measure-when"></select
+            ></label>
+          </div>
+          <p class="error" id="sweep-problem"></p>
+          <div id="indices" class="panel" hidden>
+            <h3>
+              Sensitivity indices
+              <a class="help-link" href="#" data-help="sweeps"
+                >What do these mean?</a
+              >
+            </h3>
+            <p id="indices-verdict"></p>
+            <div class="convergence-figures">
+              <svg
+                id="indices-plot"
+                class="sweep-plot"
+                role="img"
+                aria-label="First-order and total indices of each parameter, as in the table"
+              ></svg>
+              <div class="table-scroll">
+                <table id="indices-table">
+                  <thead>
+                    <tr>
+                      <th>Parameter</th>
+                      <th>By itself (first-order)</th>
+                      <th>With interactions (total)</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <p class="soft small" id="indices-note"></p>
+          </div>
+          <div class="panel">
+            <h3>Every run compared</h3>
+            <div class="controls">
+              <label
+                >Horizontal axis
+                <select id="sweep-x"></select
+              ></label>
+              <label id="sweep-y-label"
+                >Vertical axis
+                <select id="sweep-y"></select
+              ></label>
+              <span id="sweep-fixed" class="controls-group"></span>
+            </div>
+            <p class="soft small" id="sweep-caption"></p>
+            <div class="convergence-figures">
+              <svg
+                id="sweep-plot"
+                class="sweep-plot"
+                role="img"
+                aria-label="The measure of each run, as in the table of every run"
+              ></svg>
+              <figure class="sample">
+                <h4>The chosen run's solution</h4>
+                <label
+                  >Show
+                  <select id="sample-species"></select
+                ></label>
+                <canvas id="sample-plot"></canvas>
+                <figcaption class="small">
+                  <span id="sample-caption"></span>
+                  <span id="sample-range" class="soft"></span>
+                </figcaption>
+              </figure>
+            </div>
+            <details id="samples-details">
+              <summary>Every run</summary>
+              <div class="table-scroll samples-scroll">
+                <table id="samples-table">
+                  <thead></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </details>
           </div>
         </div>
         <details id="log-details">

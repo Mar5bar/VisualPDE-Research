@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .hub import serve
 from .run_directory import run
+from .sweeps import run_sweep
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -30,6 +31,13 @@ def main(argv: list[str] | None = None) -> int:
         "run", help="solve the problem in a run directory (docs/decisions/0005-run-directory.md)"
     )
     run_command.add_argument("directory", type=Path)
+    sweep_command = commands.add_parser(
+        "sweep", help="solve a parameter sweep (docs/decisions/0012-parameter-sweeps.md)"
+    )
+    sweep_command.add_argument("directory", type=Path)
+    sweep_command.add_argument(
+        "--workers", type=int, help="runs to solve at once (default: one fewer than processors)"
+    )
     hub_command = commands.add_parser(
         "hub", help="open the hub, a web interface for every backend, in the browser"
     )
@@ -38,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "run":
         run(args.directory)
+    elif args.command == "sweep":
+        run_sweep(args.directory, args.workers)
     else:
         serve(args.port, open_browser=not args.no_browser)
     return 0

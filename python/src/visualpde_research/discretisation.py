@@ -38,6 +38,7 @@ from .problem import Problem
 IMAGE_NAME = re.compile(r"(I_[ST])([RGBA]?)")
 RANDOM_NAME = re.compile(r"(RANDN?)(?:_([1-4]))?")
 NOISE_NAMES = {"WhiteNoise": 0} | {f"WhiteNoise_{k}": k - 1 for k in range(1, 5)}
+REDUCTIONS = ("mean", "integral", "max", "min", "std")
 SIDES = (("left", "right"), ("bottom", "top"), ("front", "back"))
 
 
@@ -111,6 +112,10 @@ class SemiDiscrete:
     settle : callable or None
         For a mask that changes in time, ``settle(t, y)`` sets the unknowns outside it to
         their fixed values. Call it after every step.
+    quantity : callable
+        ``quantity(expression, reduce)`` returns a function of ``t`` and ``y`` that reduces an
+        expression in the spec's language to a number: its ``"mean"``, ``"integral"``,
+        ``"max"``, ``"min"`` or ``"std"`` (standard deviation) over the domain.
     """
 
     problem: Problem
@@ -123,6 +128,7 @@ class SemiDiscrete:
     rhs: Callable[..., np.ndarray]
     fields: Callable[[float, np.ndarray], dict[str, np.ndarray]]
     jac_sparsity: scipy.sparse.csr_array
+    quantity: Callable[[str, str], Callable[[float, np.ndarray], float]]
     noise: Callable[[], Callable[[float], dict[str, np.ndarray]]] | None = None
     settle: Callable[[float, np.ndarray], np.ndarray] | None = None
 
@@ -556,6 +562,30 @@ def discretise(
 
         return draw
 
+    def quantity(expression: str, reduce: str) -> Callable[[float, np.ndarray], float]:
+        if reduce not in REDUCTIONS:
+            raise ValueError(f"A quantity's reduce must be one of {REDUCTIONS}, not {reduce!r}")
+        f = compile_expr(expression, everything - NOISE_NAMES.keys())
+
+        def evaluate(t: float, y: np.ndarray) -> float:
+            env = state(t, y)
+            resolve(env, set(f.args))
+            values = np.broadcast_to(f(env), grid.shape)
+            within = env.get("__inside", np.ones(grid.shape, dtype=bool))
+            if not within.any():  # a moving mask can leave nothing inside
+                return float("nan")
+            if reduce in ("max", "min"):
+                return float(getattr(np, reduce)(values[within]))
+            area = weights * within
+            if reduce == "integral":
+                return float(np.sum(values * area))
+            mean = np.average(values, weights=area)
+            if reduce == "std":
+                return float(np.sqrt(np.average((values - mean) ** 2, weights=area)))
+            return float(mean)
+
+        return evaluate
+
     y0 = np.concatenate([initial[i][masks[i]] for i in dynamic])
     if moving is not None:
         y0 = settle(t0, y0)
@@ -586,6 +616,7 @@ def discretise(
                 a in derived and derived[a].gradient_of for d in in_diffusion for a in reached(d)
             ),
         ),
+        quantity=quantity,
         noise=noise if noisy else None,
         settle=settle if moving is not None else None,
     )

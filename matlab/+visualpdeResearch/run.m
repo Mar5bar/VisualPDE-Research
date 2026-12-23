@@ -36,6 +36,7 @@ function solveIn(directory)
 start = tic;
 spec = visualpdeResearch.loadSpec(fullfile(directory, "spec.json"));
 options = readOptions(fullfile(directory, "run.json"));
+spec = withValues(spec, options);
 spacing = [];
 if isfield(options, "spacing")
     spacing = options.spacing;
@@ -63,7 +64,7 @@ lastReport = -Inf;
 rhs = ode.rhs;
 ode.rhs = @watched;
 args = {};
-for name = ["method" "tEnd" "outputTimes" "rtol" "atol" "dt"]
+for name = ["method" "tEnd" "outputTimes" "rtol" "atol" "dt" "quantities"]
     if isfield(options, name)
         args = [args {name, options.(name)}]; %#ok<AGROW>
     end
@@ -73,7 +74,8 @@ report(sol.t(end), true);
 wallTime = toc(start);
 fprintf("Solved from t = %g to %g in %.1f s, with %s.\n", ...
     sol.t(1), sol.t(end), wallTime, describe(sol.options));
-writeResult(fullfile(directory, "result.h5"), sol, spec.specVersion, wallTime);
+finalOnly = isfield(options, "fields") && options.fields == "final";
+writeResult(fullfile(directory, "result.h5"), sol, spec.specVersion, wallTime, finalOnly);
 
     function dydt = watched(t, varargin)
         report(t, false);
@@ -111,31 +113,66 @@ for name = string(fieldnames(options))'
         options = rmfield(options, name);
     end
 end
-allowed = ["backend" "spacing" "gridType" "method" "tEnd" "outputTimes" "rtol" "atol" "dt"];
+allowed = ["backend" "spacing" "gridType" "method" "tEnd" "outputTimes" "rtol" "atol" "dt" ...
+    "parameters" "seed" "quantities" "fields"];
 unknown = setdiff(string(fieldnames(options)), allowed);
 if ~isempty(unknown)
     error("visualpdeResearch:run", "Unknown run.json options %s; expected %s.", ...
         strjoin(unknown, ", "), strjoin(allowed, ", "));
 end
+if isfield(options, "fields") && ~any(options.fields == ["all" "final"])
+    error("visualpdeResearch:run", "fields must be all or final, not %s.", options.fields);
+end
+if isfield(options, "quantities")
+    visualpdeResearch.checkQuantities(options.quantities);
+end
 end
 
-function writeResult(path, sol, specVersion, wallTime)
+function spec = withValues(spec, options)
+% The spec with other values for some parameters and the random seed.
+if isfield(options, "parameters")
+    for name = string(fieldnames(options.parameters))'
+        if ~isfield(spec, "parameters") || ~isfield(spec.parameters, name)
+            error("visualpdeResearch:run", "The spec has no parameter %s.", name);
+        end
+        % string() would keep only five significant digits.
+        spec.parameters.(name).value = sprintf("%.17g", options.parameters.(name));
+    end
+end
+if isfield(options, "seed")
+    spec.random = struct("seed", options.seed);
+end
+end
+
+function writeResult(path, sol, specVersion, wallTime, finalOnly)
 % Write beside the target and rename, so that readers never see a partial file. MATLAB is
 % column-major, so a field of size [nx ny nt] reads as [nt ny nx] in row-major readers.
 partial = path + ".part";
 if isfile(partial)
     delete(partial);
 end
-writeDataset(partial, "/t", sol.t);
+kept = 1:numel(sol.t);
+if finalOnly
+    kept = numel(sol.t);
+end
+writeDataset(partial, "/t", sol.t(kept));
 axisNames = ["x" "y"];
 for d = 1:sol.grid.dimension
     writeDataset(partial, "/" + axisNames(d), sol.grid.axes{d});
 end
 for name = string(fieldnames(sol.fields))'
-    field = sol.fields.(name);
+    every = repmat({':'}, 1, sol.grid.dimension);
+    field = sol.fields.(name)(every{:}, kept);
     % Give the sizes explicitly: MATLAB drops a trailing singleton time dimension.
-    h5create(partial, "/species/" + name, [size(field, 1:sol.grid.dimension) numel(sol.t)]);
+    h5create(partial, "/species/" + name, [size(field, 1:sol.grid.dimension) numel(kept)]);
     h5write(partial, "/species/" + name, field);
+end
+quantities = string(fieldnames(sol.quantities))';
+if ~isempty(quantities)
+    writeDataset(partial, "/quantities/t", sol.t);
+end
+for name = quantities
+    writeDataset(partial, "/quantities/" + name, sol.quantities.(name));
 end
 h5writeatt(partial, "/", "specVersion", char(specVersion));
 h5writeatt(partial, "/", "backend", 'matlab');

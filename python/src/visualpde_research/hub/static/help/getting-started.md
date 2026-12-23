@@ -24,7 +24,7 @@ To see what the hub does before setting up a model of your own, press **Open an 
 3. Change anything you like: parameters, reactions, initial and boundary conditions, diffusion, and the numerical settings. If the model reads images (`I_S` or `I_T`), choose any it lacks under **Images**. The equations update as you type, and mistakes are pointed out as you go, mostly beside the field they are in.
 4. Choose a backend and press **Start run**.
 
-The run's page shows its progress, and then the solution, which you can play or scrub through in time. **Edit and rerun** opens a copy of a run's model and settings; starting it makes a new run, so earlier results are never changed.
+The run's page shows its progress, and then the solution, which you can play or scrub through in time. **Edit and rerun** opens a copy of a run's model and settings; starting it makes a new run, so earlier results are never changed. To solve the model for many parameter values, see [Sweeps and sensitivity](sweeps.md).
 
 ## What a run leaves behind
 

@@ -8,7 +8,18 @@ import numpy as np
 import pytest
 from conftest import EXAMPLES, FIXTURES, REPO, find_matlab, load
 
-from visualpde_research import SPEC_VERSION, Problem, discretise, read_result, run, solve
+from visualpde_research import (
+    SPEC_VERSION,
+    Problem,
+    discretise,
+    grid_samples,
+    read_result,
+    read_sweep,
+    run,
+    run_sweep,
+    solve,
+    write_sweep,
+)
 
 
 def make_run(directory: Path, spec: dict, options: dict | None = None) -> Path:
@@ -196,3 +207,31 @@ def test_python_and_matlab_agree(tmp_path):
             np.testing.assert_allclose(
                 ml.fields[species], field, rtol=0, atol=tolerance * scale, err_msg=name
             )
+
+
+@pytest.mark.matlab
+@pytest.mark.skipif(MATLAB is None, reason="MATLAB is not installed")
+def test_python_and_matlab_sweeps_agree(tmp_path):
+    """Both backends solve the same sweep, and MATLAB resumes one that Python did."""
+    quantities = {"total": {"expression": "u + v", "reduce": "integral"}}
+    quantities["peak"] = {"expression": "v", "reduce": "max"}
+    options = {"spacing": 2, "tEnd": 20, "outputTimes": [10, 20], "rtol": 1e-9, "atol": 1e-11}
+    samples = grid_samples({"a": [0.03, 0.037], "b": [0.055, 0.06]})
+    for backend in ("python", "matlab"):
+        write_sweep(tmp_path / backend, lopsided(), samples, quantities, options)
+    run_sweep(tmp_path / "python")
+    script = (
+        f"addpath('{REPO / 'matlab'}'); visualpdeResearch.sweep('{tmp_path / 'matlab'}'); "
+        f"visualpdeResearch.sweep('{tmp_path / 'python'}');"
+    )
+    before = (tmp_path / "python" / "runs" / "0001" / "result.h5").stat().st_mtime_ns
+    result = subprocess.run(
+        [str(MATLAB), "-batch", script], capture_output=True, text=True, timeout=900
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "python" / "runs" / "0001" / "result.h5").stat().st_mtime_ns == before
+    py, ml = read_sweep(tmp_path / "python"), read_sweep(tmp_path / "matlab")
+    assert py.errors == ml.errors == {}
+    np.testing.assert_allclose(ml.t, py.t)
+    for name, values in py.quantities.items():
+        np.testing.assert_allclose(ml.quantities[name], values, rtol=1e-5)

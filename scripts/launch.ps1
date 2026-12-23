@@ -39,5 +39,5 @@ if (-not $uv) {
     }
 }
 
-& $uv run --frozen --no-dev --project (Join-Path $repo "python") visualpde-research hub @args
+& $uv run --frozen --no-dev --extra sensitivity --project (Join-Path $repo "python") visualpde-research hub @args
 if ($LASTEXITCODE -ne 0) { Exit-WithMessage "The hub stopped with an error." }

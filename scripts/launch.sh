@@ -41,4 +41,4 @@ fi
 
 # iCloud Drive can hide the files that make the package importable, so name its code directly.
 PYTHONPATH="$repo/python/src${PYTHONPATH:+:$PYTHONPATH}" \
-    exec "$uv" run --frozen --no-dev --project "$repo/python" visualpde-research hub "$@"
+    exec "$uv" run --frozen --no-dev --extra sensitivity --project "$repo/python" visualpde-research hub "$@"

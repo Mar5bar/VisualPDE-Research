@@ -54,12 +54,13 @@ def environment() -> dict[str, str]:
 
 
 def command(backend: str, executable: str, directory: Path) -> list[str]:
-    """Return the command that solves the run directory with the backend."""
+    """Return the command that solves the run directory, or sweep, with the backend."""
+    action = "sweep" if (directory / "sweep.json").is_file() else "run"
     if backend == "python":
-        return [executable, "-m", "visualpde_research", "run", str(directory)]
+        return [executable, "-m", "visualpde_research", action, str(directory)]
     if backend == "matlab":
-        code, run = _matlab_text(MATLAB_CODE), _matlab_text(directory)
-        script = f"addpath({code}); visualpdeResearch.run({run})"
+        code, target = _matlab_text(MATLAB_CODE), _matlab_text(directory)
+        script = f"addpath({code}); visualpdeResearch.{action}({target})"
         return [executable, "-batch", script]
     raise ValueError(f"Unknown backend {backend!r}; expected one of {BACKENDS}")
 

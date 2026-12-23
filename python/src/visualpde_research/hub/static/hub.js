@@ -10,6 +10,7 @@ import {
 } from "./plots.js";
 import { marked } from "./marked/marked.esm.js";
 import { CHANNEL, WAITING, take } from "./handoff.js";
+import { describeSweep, sweepPanels } from "./sweeps.js";
 
 // The import page always opens at 127.0.0.1, and storage and channels are per origin.
 if (location.hostname === "localhost") {
@@ -56,6 +57,17 @@ async function api(path, { method = "GET", body } = {}) {
 
 const getJson = async (path) => (await api(path)).json();
 
+const sweeps = sweepPanels({
+  api,
+  getJson,
+  duration,
+  colourTable,
+  started: async (name) => {
+    await refreshRuns();
+    await openRun(name);
+  },
+});
+
 // Each view, and the header link that opens it, if any.
 const VIEWS = {
   settings: "settings-button",
@@ -75,6 +87,7 @@ function show(id, address = id, replace = false) {
     events?.close();
     stopPlaying();
     resetConvergence();
+    sweeps.reset();
     for (const link of $("runs").querySelectorAll(".selected")) {
       link.classList.remove("selected");
     }
@@ -679,6 +692,7 @@ const HELP = {
   "getting-started": "Getting started",
   backends: "Finding the backends",
   numerics: "Numerical choices",
+  sweeps: "Sweeps and sensitivity",
   troubleshooting: "Troubleshooting",
 };
 
@@ -799,6 +813,7 @@ function runLink(run, content) {
   badge.className = `state state-${run.state}`;
   badge.textContent = describeState(run);
   meta.append(badge);
+  if (run.sweep) meta.append(` · ${describeSweep(run.sweep)}`);
   if (!run.checkOf) {
     meta.append(` · ${BACKEND_NAMES[run.backend] ?? run.backend} · ${started(run.name)}`);
   }
@@ -860,6 +875,7 @@ function describeOption(key, value) {
 
 function describeState(run) {
   const fraction = run.progress?.fraction;
+  if (run.state === "done" && run.failed) return `Finished, but ${run.failed} failed`;
   if (run.state !== "running" || fraction == null) return STATE_NAMES[run.state] ?? run.state;
   // Tenths of a percent near the start, so that slow progress still shows.
   return `Running, ${(100 * fraction).toFixed(fraction < 0.1 ? 1 : 0)}%`;
@@ -867,7 +883,8 @@ function describeState(run) {
 
 // The state, and the time reached, with $...$ around the maths.
 function describeProgress(run) {
-  const t = run.progress?.t;
+  const { t, done, total } = run.progress ?? {};
+  if (total != null) return `${describeState(run)} ($${texCount(done)}$ of $${texCount(total)}$ runs)`;
   return describeState(run) + (t != null ? ` ($t = ${texNumber(t)}$)` : "");
 }
 
@@ -878,6 +895,7 @@ async function openRun(name, replace = false) {
   events?.close();
   stopPlaying();
   resetConvergence();
+  sweeps.reset();
   show("run", `run/${name}`, replace);
   $("viewer").hidden = true;
   $("log-details").open = false;
@@ -886,6 +904,7 @@ async function openRun(name, replace = false) {
   }
   $("run-state").className = "";
   $("cancel").hidden = true;
+  $("resume").hidden = true;
   $("delete-run").hidden = true;
   document.querySelector(".progress").hidden = true;
   let run;
@@ -904,6 +923,7 @@ async function openRun(name, replace = false) {
     .map(([key, value]) => describeOption(key, value));
   setProse($("run-details"), [
     BACKEND_NAMES[run.options.backend] ?? run.options.backend,
+    ...(run.sweep ? [describeSweep(run.sweep)] : []),
     `started ${started(name)}`,
     ...options,
   ].join(" · "));
@@ -932,13 +952,15 @@ async function openRun(name, replace = false) {
       refreshRuns();
       if (!["starting", "running"].includes(summary.state)) {
         source.close();
-        if (summary.state === "done") showResult(name, run);
+        if (summary.state === "done") showOutcome(name, run);
       }
     };
   } else if (run.state === "done") {
-    await showResult(name, run);
+    await showOutcome(name, run);
   }
 }
+
+const showOutcome = (name, run) => (run.sweep ? sweeps.show(name, run) : showResult(name, run));
 
 function updateRun(run) {
   const fraction = run.state === "done" ? 1 : (run.progress?.fraction ?? 0);
@@ -947,6 +969,7 @@ function updateRun(run) {
   setProse($("run-state"), describeProgress(run));
   const active = ["starting", "running"].includes(run.state);
   $("cancel").hidden = !active;
+  $("resume").hidden = !run.sweep || active || (run.state === "done" && !run.failed);
   $("delete-run").hidden = active;
   document.querySelector(".progress").hidden = !active;
   $("run-error").textContent = run.error ?? "";
@@ -986,7 +1009,10 @@ async function showResult(name, run) {
   document.querySelector(".colourbar").hidden = outline.axes.length === 1;
   drawColourbar();
   await draw();
-  if (current === name && !run.checkOf) showConvergence(name);
+  if (current === name && !run.checkOf) {
+    showConvergence(name);
+    sweeps.setUp(name, run, outline.attributes.wallTime, state);
+  }
 }
 
 // Convergence checks (ADR 0009)
@@ -1635,6 +1661,16 @@ $("delete-run").addEventListener("click", () => {
 $("cancel").addEventListener("click", async () => {
   await api(`runs/${encodeURIComponent(current)}/cancel`, { method: "POST" });
   await openRun(current);
+});
+$("resume").addEventListener("click", async () => {
+  const name = current;
+  try {
+    await api(`runs/${encodeURIComponent(name)}/resume`, { method: "POST" });
+  } catch (error) {
+    $("run-error").textContent = error.message;
+    return;
+  }
+  if (current === name) await openRun(name, true);
 });
 $("check-convergence").addEventListener("click", () => {
   $("check-convergence").disabled = true;

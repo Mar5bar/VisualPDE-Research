@@ -1,4 +1,4 @@
-// Drawing solutions on canvases, and convergence plots in SVG.
+// Drawing solutions on canvases, and convergence and sweep plots in SVG.
 
 // A 2D field, a pixel per node, coloured as VisualPDE's display shader colours it: a range of
 // zero width shows the middle colour, and lo > hi reverses the map.
@@ -287,4 +287,197 @@ export function drawLineDifference(canvas, axes, values, lo, hi, difference, lar
   context.beginPath();
   context.arc(px(x[peak]), py(difference[peak]), 3 * ratio, 0, 2 * Math.PI);
   context.fill();
+}
+
+// Plots of a sweep. Their labels are plain text, as users name the parameters.
+
+const [WIDTH, HEIGHT] = [460, 300];
+const MARGIN = { left: 76, right: 16, top: 12, bottom: 44 };
+
+// Whether values differ only by rounding, so that plotting their range would show noise.
+const same = (lo, hi) => hi - lo <= 1e-9 * Math.max(Math.abs(lo), Math.abs(hi));
+
+// Writes numbers with enough digits to tell apart those within a range.
+function numberFor(lo, hi) {
+  const size = Math.max(Math.abs(lo), Math.abs(hi));
+  const digits = same(lo, hi) ? 4 : Math.ceil(Math.log10(size / (hi - lo))) + 2;
+  return (v) => String(Number(v.toPrecision(Math.min(15, Math.max(3, digits)))));
+}
+
+// Round numbers within a range, about five of them.
+function linearTicks(lo, hi) {
+  const rough = (hi - lo) / 5;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = power * [1, 2, 5, 10].find((m) => m * power >= rough);
+  const ticks = [];
+  // Counted in whole steps, so that rounding doesn't build up.
+  for (let k = Math.ceil(lo / step); k * step <= hi; k++) ticks.push(k * step);
+  return ticks;
+}
+
+// A range a little wider than the data, or about a single value.
+function padded(values) {
+  const [lo, hi] = [Math.min(...values), Math.max(...values)];
+  const pad = same(lo, hi) ? Math.abs(lo) / 10 || 1 : 0.05 * (hi - lo);
+  return [lo - pad, hi + pad];
+}
+
+// Clear a plot and draw its frame and axis labels; return the frame's edges.
+function startPlot(target, xLabel, yLabel, margin = MARGIN, height = HEIGHT) {
+  target.replaceChildren();
+  target.setAttribute("viewBox", `0 0 ${WIDTH} ${height}`);
+  const [left, right] = [margin.left, WIDTH - margin.right];
+  const [top, bottom] = [margin.top, height - margin.bottom];
+  target.append(
+    svg("rect", { x: left, y: top, width: right - left, height: bottom - top, class: "frame" }),
+    svg("text", { x: (left + right) / 2, y: height - 6, "text-anchor": "middle" }, xLabel),
+  );
+  const middle = (top + bottom) / 2;
+  const turned = { x: 14, y: middle, "text-anchor": "middle", transform: `rotate(-90 14 ${middle})` };
+  if (yLabel) target.append(svg("text", turned, yLabel));
+  return { left, right, top, bottom };
+}
+
+function selectable(mark, { title, select }) {
+  mark.append(svg("title", {}, title));
+  mark.addEventListener("click", select);
+  return mark;
+}
+
+// A measure against one parameter, for marks { x, value, title, select }.
+export function drawPoints(target, marks, xLabel, yLabel, joined) {
+  const found = marks.filter((m) => m.value != null);
+  const { left, right, top, bottom } = startPlot(target, xLabel, yLabel);
+  if (!found.length) return;
+  const [x0, x1] = padded(marks.map((m) => m.x));
+  const [y0, y1] = padded(found.map((m) => m.value));
+  const [xText, yText] = [numberFor(x0, x1), numberFor(y0, y1)];
+  const px = (x) => left + ((x - x0) / (x1 - x0)) * (right - left);
+  const py = (y) => bottom - ((y - y0) / (y1 - y0)) * (bottom - top);
+  for (const x of linearTicks(x0, x1)) {
+    target.append(
+      svg("line", { x1: px(x), x2: px(x), y1: bottom, y2: bottom + 4, class: "tick" }),
+      svg("text", { x: px(x), y: bottom + 18, "text-anchor": "middle" }, xText(x)),
+    );
+  }
+  for (const y of linearTicks(y0, y1)) {
+    target.append(
+      svg("line", { x1: left, x2: right, y1: py(y), y2: py(y), class: "grid" }),
+      svg("text", { x: left - 6, y: py(y) + 4, "text-anchor": "end" }, yText(y)),
+    );
+  }
+  if (joined) {
+    const line = found.map((m) => `${px(m.x)},${py(m.value)}`).join(" ");
+    target.append(svg("polyline", { points: line, class: "series" }));
+  }
+  const r = found.length > 200 ? 2 : 4;
+  for (const m of found) {
+    const at = { cx: px(m.x), cy: py(m.value) };
+    const mark = svg("g", { class: "mark" });
+    // An unseen larger circle makes a point easier to hit.
+    mark.append(svg("circle", { ...at, r: r + 5, class: "target" }), svg("circle", { ...at, r }));
+    target.append(selectable(mark, m));
+  }
+}
+
+// A measure over a grid of two parameters, as cells coloured more strongly the larger it is, for marks
+// { x, y, value, title, select }. The colour bar carries the measure's name.
+export function drawMap(target, marks, xLabel, yLabel, valueLabel) {
+  const margin = { ...MARGIN, right: 104 };
+  const { left, right, top, bottom } = startPlot(target, xLabel, yLabel, margin);
+  const sorted = (key) => [...new Set(marks.map((m) => m[key]))].sort((a, b) => a - b);
+  const [xs, ys] = [sorted("x"), sorted("y")];
+  const [w, h] = [(right - left) / xs.length, (bottom - top) / ys.length];
+  const values = marks.map((m) => m.value).filter((v) => v != null);
+  const [lo, hi] = [Math.min(...values), Math.max(...values)];
+  const flat = !values.length || same(lo, hi);
+  const text = numberFor(lo, hi);
+  const [xText, yText] = [numberFor(xs[0], xs.at(-1)), numberFor(ys[0], ys.at(-1))];
+  const shade = (f) => `color-mix(in oklab, var(--link-color) ${12 + 88 * f}%, var(--panel-background-color))`;
+  const gap = Math.min(w, h) > 8 ? 1 : 0;
+  for (const m of marks) {
+    const cell = svg("rect", {
+      x: left + xs.indexOf(m.x) * w + gap,
+      y: bottom - (ys.indexOf(m.y) + 1) * h + gap,
+      width: w - 2 * gap,
+      height: h - 2 * gap,
+      class: m.value == null ? "mark missing" : "mark",
+    });
+    if (m.value != null) cell.style.fill = shade(flat ? 0.5 : (m.value - lo) / (hi - lo));
+    target.append(selectable(cell, m));
+  }
+  // As many labels as fit.
+  const everyX = Math.ceil(48 / w);
+  const everyY = Math.ceil(16 / h);
+  xs.forEach((x, i) => {
+    if (i % everyX) return;
+    const at = { x: left + (i + 0.5) * w, y: bottom + 18, "text-anchor": "middle" };
+    target.append(svg("text", at, xText(x)));
+  });
+  ys.forEach((y, j) => {
+    if (j % everyY) return;
+    const at = { x: left - 6, y: bottom - (j + 0.5) * h + 4, "text-anchor": "end" };
+    target.append(svg("text", at, yText(y)));
+  });
+  if (!values.length) return;
+  const steps = flat ? 1 : 24;
+  const tall = (bottom - top) / steps;
+  for (let k = 0; k < steps; k++) {
+    const y = bottom - (k + 1) * tall;
+    const step = svg("rect", { x: right + 14, y, width: 12, height: tall + 0.5 });
+    step.style.fill = shade(steps > 1 ? k / (steps - 1) : 0.5);
+    target.append(step);
+  }
+  target.append(svg("text", { x: right + 30, y: bottom }, text(lo)));
+  if (!flat) target.append(svg("text", { x: right + 30, y: top + 10 }, text(hi)));
+  const [x, y] = [WIDTH - 8, (top + bottom) / 2];
+  const turned = { x, y, "text-anchor": "middle", transform: `rotate(-90 ${x} ${y})` };
+  target.append(svg("text", turned, valueLabel));
+}
+
+// Sensitivity indices, a row per parameter, for series { label, values, errors, colour }.
+export function drawIndices(target, names, series) {
+  const row = 44;
+  const longest = Math.max(...names.map((name) => name.length));
+  const margin = { left: Math.min(160, 20 + 7 * longest), right: 16, top: 30, bottom: 44 };
+  const height = margin.top + margin.bottom + row * names.length;
+  const { left, right, top, bottom } = startPlot(target, "share of the measure's variance (1 = all of it)", "", margin, height);
+  const ends = series.flatMap((s) =>
+    s.values.flatMap((v, i) => [v - (s.errors[i] ?? 0), v + (s.errors[i] ?? 0)]),
+  );
+  // Estimates can fall a little outside 0 to 1.
+  const [x0, x1] = [Math.min(0, ...ends) - 0.02, Math.max(1, ...ends) + 0.02];
+  const px = (x) => left + ((x - x0) / (x1 - x0)) * (right - left);
+  for (const x of linearTicks(x0, x1)) {
+    target.append(
+      svg("line", { x1: px(x), x2: px(x), y1: top, y2: bottom, class: "grid" }),
+      svg("text", { x: px(x), y: bottom + 18, "text-anchor": "middle" }, String(Number(x.toPrecision(3)))),
+    );
+  }
+  names.forEach((name, i) => {
+    const y = top + (i + 0.5) * row;
+    target.append(svg("text", { x: left - 8, y: y + 4, "text-anchor": "end" }, name));
+    series.forEach((s, k) => {
+      const at = y + (k - (series.length - 1) / 2) * 14;
+      const [value, error] = [s.values[i], s.errors[i]];
+      const mark = svg("g", { class: "index" });
+      if (error != null) {
+        const span = { x1: px(value - error), x2: px(value + error), y1: at, y2: at };
+        mark.append(svg("line", { ...span, stroke: s.colour, "stroke-width": 2 }));
+      }
+      const interval = error == null ? "" : ` ± ${error.toFixed(3)}`;
+      mark.append(
+        svg("circle", { cx: px(value), cy: at, r: 5, fill: s.colour }),
+        svg("title", {}, `${s.label} index of ${name}: ${value.toFixed(3)}${interval}`),
+      );
+      target.append(mark);
+    });
+  });
+  series.forEach((s, k) => {
+    const x = 14 + 190 * k;
+    target.append(
+      svg("circle", { cx: x, cy: 14, r: 5, fill: s.colour }),
+      svg("text", { x: x + 10, y: 18 }, s.label),
+    );
+  });
 }

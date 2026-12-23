@@ -305,6 +305,12 @@ def test_matlab_is_found_in_the_newest_standard_install(tmp_path, monkeypatch):
     assert backends.find_matlab(str(tmp_path / "missing")) is None
 
 
+def test_sweeps_have_their_own_command(tmp_path):
+    (tmp_path / "sweep.json").write_text("{}")
+    assert backends.command("python", "py", tmp_path)[-2:] == ["sweep", str(tmp_path)]
+    assert "visualpdeResearch.sweep(" in backends.command("matlab", "m", tmp_path)[-1]
+
+
 def test_matlab_commands_quote_paths():
     script = backends.command("matlab", "matlab", Path("/runs/it's here"))[-1]
     assert "visualpdeResearch.run('/runs/it''s here')" in script
@@ -544,3 +550,81 @@ def test_a_run_with_white_noise_has_no_convergence_check(client):
     assert "white noise" in client.json("GET", f"/api/runs/{name}/convergence")["refused"]
     status, _ = client.request("POST", f"/api/runs/{name}/convergence", {"coarser": 1, "finer": 1})
     assert status == 400
+
+
+def sweep_of(client, **changes):
+    """Start a sweep of a finished heat equation run."""
+    body = {"spec": example("heat-1d"), "options": {"backend": "python", "spacing": 0.1}}
+    run = client.json("POST", "/api/runs", body)["name"]
+    client.wait(run, lambda r: r["state"] == "done")
+    grid = {"type": "grid", "ranges": {"k": [0.5, 1], "m": [1, 3]}, "counts": {"k": 2, "m": 3}}
+    return {"run": run, "design": grid, "measures": {}} | changes
+
+
+def test_a_sweep_goes_from_a_run_to_its_measures(client):
+    own = {"heat": {"expression": "T^2", "reduce": "integral"}}
+    name = client.json("POST", "/api/sweeps", sweep_of(client, measures=own))["name"]
+    finished = client.wait(name, lambda r: r["state"] not in ("starting", "running"))
+    assert finished["state"] == "done", client.request("GET", f"/api/runs/{name}/log")
+    assert finished["sweep"] == {"parameters": ["k", "m"], "design": "grid"}
+    assert finished["progress"]["done"] == finished["progress"]["total"] == 6
+
+    sweep = client.json("GET", f"/api/runs/{name}/sweep")
+    assert set(sweep["quantities"]) == {"mean_T", "max_T", "min_T", "std_T", "heat"}
+    assert sweep["samples"][-1] == [1, 3] and sweep["errors"] == {}
+    for when in ("end", "mean", "max", "min", "0"):
+        path = f"/api/runs/{name}/measure?quantity=heat&when={when}"
+        answer = client.json("GET", path)
+        assert len(answer["values"]) == 6 and answer["indices"] is None
+    assert client.request("GET", f"/api/runs/{name}/measure?quantity=no&when=end")[0] == 404
+    assert client.request("GET", f"/api/runs/{name}/measure?quantity=heat&when=999")[0] == 400
+
+    outline = client.json("GET", f"/api/runs/{name}/samples/5/result")
+    assert len(outline["t"]) == 1
+    status, frame = client.request("GET", f"/api/runs/{name}/samples/5/frame?species=T&index=0")
+    assert status == 200 and len(frame) == 4 * len(outline["axes"][0])
+    assert client.request("GET", f"/api/runs/{name}/samples/6/result")[0] == 404
+    levels = {"coarser": 0, "finer": 2}
+    assert client.request("POST", f"/api/runs/{name}/convergence", levels)[0] == 400
+
+    # Resuming a finished sweep finds nothing left to solve.
+    assert client.json("POST", f"/api/runs/{name}/resume")["state"] in ("starting", "running")
+    client.wait(name, lambda r: r["state"] == "done")
+    assert client.json("POST", f"/api/runs/{name}/delete")["deleted"] == [name]
+
+
+def test_a_sensitivity_analysis_gives_indices_for_any_measure(client):
+    design = {"type": "sobol", "ranges": {"k": [0.01, 0.02], "m": [1, 2]}, "n": 16}
+    name = client.json("POST", "/api/sweeps", sweep_of(client, design=design))["name"]
+    client.wait(name, lambda r: r["state"] == "done")
+    answer = client.json("GET", f"/api/runs/{name}/measure?quantity=std_T&when=end")
+    assert len(answer["values"]) == 16 * 4 and answer["problem"] is None
+    assert len(answer["indices"]["total"]) == 2
+    # Every run starts from the same largest value, so nothing explains its variance.
+    answer = client.json("GET", f"/api/runs/{name}/measure?quantity=max_T&when=0")
+    assert answer["indices"] is None and "same in every run" in answer["problem"]
+
+
+def test_sweeps_with_mistakes_are_refused_before_they_start(client):
+    body = sweep_of(client)
+    before = client.json("GET", "/api/runs")
+    ranges = {"k": [0, 1], "m": [1, 2]}
+    for changes in (
+        {"measures": {"bad": {"expression": "mystery", "reduce": "mean"}}},
+        {"measures": {"mean_T": {"expression": "T", "reduce": "mean"}}},
+        {"measures": {"two words": {"expression": "T", "reduce": "mean"}}},
+        {"design": {"type": "grid", "ranges": {}, "counts": {}}},
+        {"design": {"type": "grid", "ranges": ranges, "counts": {"k": 1000, "m": 1000}}},
+        {"design": {"type": "sobol", "ranges": ranges, "n": 100}},
+        {"design": "grid"},
+        {"design": {"type": "grid", "ranges": [1], "counts": {}}},
+        {"design": {"type": "grid", "ranges": {"k": [None, 1]}, "counts": {"k": 2}}},
+        {"design": {"type": "grid", "ranges": {"k": [0, 1]}, "counts": {"k": float("inf")}}},
+        {"measures": ["T"]},
+        {"measures": {"bad": {"expression": 1, "reduce": "mean"}}},
+        {"measures": {"bad": {"expression": "", "reduce": "mean"}}},
+        {"measures": {"bad": {"reduce": "mean"}}},
+        {"run": 5},
+    ):
+        assert client.request("POST", "/api/sweeps", body | changes)[0] == 400, changes
+    assert client.json("GET", "/api/runs") == before

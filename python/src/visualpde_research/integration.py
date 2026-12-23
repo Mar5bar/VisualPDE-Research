@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -32,12 +32,15 @@ class Solution:
     options : dict
         The numerical choices that were used: ``method``, ``gridType``, ``spacing`` and
         ``rtol``/``atol`` or ``dt``.
+    quantities : dict
+        The value of each quantity asked of `solve` at every output time, by name.
     """
 
     t: np.ndarray
     grid: Grid
     fields: dict[str, np.ndarray]
     options: dict[str, Any]
+    quantities: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 def solve(
@@ -48,6 +51,7 @@ def solve(
     rtol: float | None = None,
     atol: float | None = None,
     dt: float | None = None,
+    quantities: dict[str, dict[str, str]] | None = None,
 ) -> Solution:
     """Integrate a semi-discretised problem in time.
 
@@ -77,6 +81,10 @@ def solve(
         The time step for the fixed-step schemes. Defaults to the spec's ``solver.dt``, then
         the step the web used (``provenance.web.dt``). A step is shortened to land on each
         output time.
+    quantities : dict, optional
+        Numbers to compute at every output time: ``{name: {"expression": ..., "reduce": ...}}``,
+        where ``reduce`` is ``"mean"``, ``"integral"``, ``"max"``, ``"min"`` or ``"std"`` (the
+        standard deviation) over the domain.
 
     Returns
     -------
@@ -115,6 +123,10 @@ def solve(
             f"Output times must increase within [{ode.t0}, {t_end}], not {times.tolist()}"
         )
 
+    # Compiled first, so that a mistake in one is found before the solve.
+    measures = {
+        name: ode.quantity(q["expression"], q["reduce"]) for name, q in (quantities or {}).items()
+    }
     options: dict[str, Any] = {
         "method": chosen,
         "gridType": ode.grid_type,
@@ -146,7 +158,11 @@ def solve(
         ys = result.y.T
     frames = [ode.fields(t, y) for t, y in zip(times, ys, strict=True)]
     fields = {name: np.stack([f[name] for f in frames]) for name in ode.problem.species_names}
-    return Solution(times, ode.grid, fields, options)
+    measured = {
+        name: np.array([measure(t, y) for t, y in zip(times, ys, strict=True)])
+        for name, measure in measures.items()
+    }
+    return Solution(times, ode.grid, fields, options, measured)
 
 
 def _fixed_step(ode: SemiDiscrete, times: np.ndarray, dt: float, scheme: str) -> list[np.ndarray]:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import mimetypes
+import os
 import secrets
 import signal
 import subprocess
@@ -24,6 +25,8 @@ from ..discretisation import constant_value
 from ..problem import Problem
 from ..run_directory import read_outline
 from ..spec import SpecError
+from ..sweeps import run_folder
+from . import measures
 from . import settings as hub_settings
 from .backends import executables
 from .editor import check
@@ -150,6 +153,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._json([runs.summary(n) | checks.get(n, {}) for n in runs.names()])
             case "POST", ["runs"]:
                 self._json({"name": self._create_run(self._body())})
+            case "POST", ["sweeps"]:
+                self._json({"name": self._create_sweep(self._body())})
+            case "POST", ["runs", name, "resume"]:
+                runs.resume(name, self._executable(runs.options(name)))
+                self._json(runs.summary(name))
+            case "GET", ["runs", name, "sweep"]:
+                directory = self._finished_sweep(name)
+                definition = json.loads((directory / "sweep.json").read_text(encoding="utf-8"))
+                self._json(measures.describe(directory, definition))
+            case "GET", ["runs", name, "measure"]:
+                directory = self._finished_sweep(name)
+                self._json(measures.evaluate(directory, self.query["quantity"], self.query["when"]))
+            case "GET", ["runs", name, "samples", index, ("result" | "frame") as part]:
+                path = run_folder(runs.directory(name), int(index)) / "result.h5"
+                if part == "result":
+                    self._json(_result_outline(path))
+                else:
+                    self._send_frame(path)
             case "GET", ["runs", name]:
                 directory = runs.directory(name)
                 spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
@@ -183,12 +204,7 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", ["runs", name, "result"]:
                 self._json(_result_outline(runs.directory(name) / "result.h5"))
             case "GET", ["runs", name, "frame"]:
-                frame = _frame(
-                    runs.directory(name) / "result.h5",
-                    self.query["species"],
-                    int(self.query["index"]),
-                )
-                self._send(HTTPStatus.OK, "application/octet-stream", frame.tobytes())
+                self._send_frame(runs.directory(name) / "result.h5")
             case _:
                 self._not_found()
 
@@ -199,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
             "needsSetup": "workspace" not in settings,
             "workspace": str(self.server.runs.workspace),
             "backends": executables(settings.get("matlab")),
+            "processors": os.cpu_count() or 1,
+            "sensitivity": measures.has_salib(),
         }
 
     def _save_settings(self, changes: dict[str, Any]) -> None:
@@ -223,6 +241,33 @@ class Handler(BaseHTTPRequestHandler):
         name = runs.create(spec, options)
         runs.start(name, executable)
         return name
+
+    def _create_sweep(self, body: dict[str, Any]) -> str:
+        """Start a sweep of a finished run's parameters."""
+        runs = self.server.runs
+        if not isinstance(body.get("run"), str):
+            raise ValueError("Expected the name of the run to sweep")
+        source = runs.directory(body["run"])
+        spec = json.loads((source / "spec.json").read_text(encoding="utf-8"))
+        options = runs.options(body["run"])
+        executable = self._executable(options)
+        samples = measures.choose_samples(body.get("design", {}))
+        quantities = measures.all_measures(spec, body.get("measures", {}))
+        name = runs.create_sweep(spec, options, samples, quantities)
+        runs.start(name, executable)
+        return name
+
+    def _finished_sweep(self, name: str) -> Path:
+        directory = self.server.runs.directory(name)
+        if not (directory / "quantities.h5").is_file():
+            raise KeyError(name)
+        return directory
+
+    def _send_frame(self, path: Path) -> None:
+        if not path.exists():
+            raise KeyError(path)
+        frame = _frame(path, self.query["species"], int(self.query["index"]))
+        self._send(HTTPStatus.OK, "application/octet-stream", frame.tobytes())
 
     def _executable(self, options: dict[str, Any]) -> str:
         backend = str(options.get("backend"))
