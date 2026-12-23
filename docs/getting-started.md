@@ -19,7 +19,7 @@ VisualPDE Research takes the same model and helps you to answer those questions:
 
 We also want you to understand the numerics, not just run them. The tools explain what each choice does, and what the results do and don't tell you, using your own model as the example.
 
-You don't need to write any code. Everything happens in **the hub**, a page in your browser that looks like VisualPDE but runs on your own computer. If you do write code, the same models run from Python and MATLAB scripts.
+You don't need to write any code. Everything happens in **the hub**, a page in your browser that looks like VisualPDE but runs on your own computer. If you do write code, the same models run from Python, MATLAB and Julia scripts.
 
 > **VisualPDE Research is in early development.** Expect changes, and please [tell us](https://github.com/Mar5bar/VisualPDE-Research/issues) about anything that goes wrong or doesn't make sense.
 
@@ -49,7 +49,7 @@ The first time, the script offers to install [uv](https://docs.astral.sh/uv/), a
 
 Keep the terminal open whilst you use the hub. Closing it stops the hub, and any runs that haven't finished.
 
-**MATLAB is optional.** If you have it, the hub normally finds it for you, and you can choose Python or MATLAB for each run.
+**MATLAB and Julia are optional.** If you have either, the hub normally finds it for you, and you can choose which to use for each run. The Julia backend is still being built, and its first run takes several minutes to set up.
 
 ## Your first run
 

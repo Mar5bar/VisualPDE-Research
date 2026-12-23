@@ -35,7 +35,10 @@ packages = ["src/visualpde_research"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 tmp_path_retention_policy = "failed"
-markers = ["matlab: runs MATLAB too (slow; deselect with -m 'not matlab')"]
+markers = [
+    "matlab: runs MATLAB too (slow; deselect with -m 'not matlab')",
+    "julia: runs Julia too (slow; deselect with -m 'not julia')",
+]
 # Don't rely on the editable-install .pth file: on iCloud-synced folders macOS can flag it
 # hidden, and Python 3.13 then skips it.
 pythonpath = ["src"]

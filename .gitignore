@@ -10,3 +10,8 @@ __pycache__/
 python/uv.lock.bak
 *.asv
 
+
+# Resolved for the version of Julia in use
+julia/**/Manifest*.toml
+julia/app/setup.lock
+julia/app/installed.txt

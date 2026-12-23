@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-KEYS = {"workspace", "matlab"}
+KEYS = {"workspace", "matlab", "julia"}
 
 
 def default_path() -> Path:

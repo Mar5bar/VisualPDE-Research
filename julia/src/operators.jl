@@ -1,0 +1,119 @@
+# Second-order finite differences along one axis of a grid, in place.
+#
+# Boundary conditions enter through ghosts, the values one step beyond each end of the axis:
+#
+# - periodic: the node one period away;
+# - Neumann and Robin, du/dn = g: the mirror image, u_ghost = u_inner + 2 h g;
+# - Dirichlet: quadratic extrapolation, so that the centred first derivative at the boundary is
+#   the second-order one-sided difference;
+# - ghost: the value given.
+#
+# Divergence terms use the conservative flux form, with half control volumes at non-periodic
+# boundaries (the standard vertex-centred finite-volume scheme).
+
+"""
+The nodes along one axis of a field, as linear indices.
+
+A node's neighbours are `step` away. `inner` lists the ranges of nodes that have both, and
+`lows` and `highs` the nodes at each end.
+"""
+struct Line
+    h::Float64
+    step::Int
+    inner::Vector{UnitRange{Int}}
+    lows::StepRange{Int,Int}
+    highs::StepRange{Int,Int}
+end
+
+function Line(grid::Grid, d)
+    shape = size(grid)
+    step = prod(shape[1:(d-1)])
+    block = step * shape[d]
+    inner = [(b+step+1):(b+block-step) for b in 0:block:(prod(shape)-1)]
+    return Line(grid_spacing(grid)[d], step, inner, side_nodes(grid, d)...)
+end
+
+"""
+Set the ghosts beyond the ends of an axis.
+
+`kind` holds the types of boundary condition, and `g` the normal derivatives for Neumann and
+Robin ends, or the values for ghost ends. `repeated` says whether the last node of a periodic
+axis repeats the first.
+"""
+function ghosts!(lo, hi, u, line::Line, kind, g, repeated)
+    if kind[1] == "periodic"
+        s = repeated ? line.step : 0
+        copyto!(lo, view(u, line.highs .- s))
+        copyto!(hi, view(u, line.lows .+ s))
+        return nothing
+    end
+    ends = ((lo, line.lows, line.step), (hi, line.highs, -line.step))
+    for (e, (ghost, nodes, s)) in enumerate(ends), k in eachindex(nodes)
+        i = nodes[k]
+        ghost[k] = if kind[e] == "dirichlet"
+            3 * u[i] - 3 * u[i+s] + u[i+2s]
+        elseif kind[e] == "ghost"
+            value_at(g[e], k)
+        else
+            u[i+s] + 2 * line.h * value_at(g[e], k)
+        end
+    end
+end
+
+"""Set `out` to a combination `f(lo, u, hi)` of each node's value and its neighbours'."""
+function combine!(f::F, out, u, line::Line, lo, hi) where {F}
+    s = line.step
+    for range in line.inner
+        @inbounds @simd for i in range
+            out[i] = f(u[i-s], u[i], u[i+s])
+        end
+    end
+    for (k, (first, last)) in enumerate(zip(line.lows, line.highs))
+        out[first] = f(lo[k], u[first], u[first+s])
+        out[last] = f(u[last-s], u[last], hi[k])
+    end
+end
+
+"""
+The difference for a derivative, from the values `a`, `b` and `c` at three nodes in a row.
+
+It is the first (`""`), backward (`"b"`), forward (`"f"`) or second (`"2"`) derivative.
+"""
+function difference(which, h)
+    which == "" && return (a, b, c) -> (c - a) / 2h
+    which == "b" && return (a, b, c) -> (b - a) / h
+    which == "f" && return (a, b, c) -> (c - b) / h
+    return (a, b, c) -> (c - 2b + a) / h^2
+end
+
+derivative!(out, u, line::Line, lo, hi, which) =
+    combine!(difference(which, line.h), out, u, line, lo, hi)
+
+"""Set `out` to a derivative, given the neighbours `lo` and `hi` of every node."""
+difference!(out, lo, u, hi, h, which) = map!(difference(which, h), out, lo, vec(u), hi)
+
+"""Add `d/dx (D du/dx)` along an axis to `total`, with `D` a number or a field."""
+function add_flux_divergence!(total, u, D, line::Line, lo, hi, periodic, repeated)
+    s, h = line.step, line.h
+    # The flux from node i to node j, which is one step up, times h.
+    @inline flux(i, j) = 0.5 * (value_at(D, j) + value_at(D, i)) * (u[j] - u[i])
+    for range in line.inner
+        @inbounds @simd for i in range
+            total[i] += (flux(i, i + s) - flux(i - s, i)) / h^2
+        end
+    end
+    for (k, (first, last)) in enumerate(zip(line.lows, line.highs))
+        up, down = flux(first, first + s), flux(last - s, last)
+        if periodic && repeated
+            total[first] += (up - down) / h^2
+            total[last] += (up - down) / h^2
+        elseif periodic
+            seam = flux(last, first)
+            total[first] += (up - seam) / h^2
+            total[last] += (seam - down) / h^2
+        else
+            total[first] += (2 * up - value_at(D, first) * (u[first+s] - lo[k])) / h^2
+            total[last] += (value_at(D, last) * (hi[k] - u[last-s]) - 2 * down) / h^2
+        end
+    end
+end

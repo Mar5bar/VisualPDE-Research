@@ -12,6 +12,10 @@ The hub uses the first free port from 8737 to 8746. If they are all taken, choos
 
 The run's page shows the error. The full output of the backend is in `log.txt` in the run's folder. If MATLAB fails to start, check that it opens normally and that its licence is current.
 
+## A Julia run doesn't seem to start
+
+The first Julia run on a computer sets up its packages, which takes several minutes and needs an internet connection. The run's log says when this is happening. If it was interrupted, start the run again.
+
 ## A run is taking too long
 
 Press **Cancel**. A finer grid or an explicit method on a stiff problem are the usual causes: see [Numerical choices](numerics.md).

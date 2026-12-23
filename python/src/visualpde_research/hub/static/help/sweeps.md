@@ -44,4 +44,4 @@ Every run must succeed for the indices to be calculated. If some fail, choose th
 
 A sweep can be cancelled, and **Resume** then solves only the runs that are missing. Each keeps only its final state, so that large sweeps don't fill your disk.
 
-A sweep is a folder like any other run. `quantities.h5` holds the measures at every saved time, and `runs/0001`, `runs/0002` and so on hold the runs. Read it with `visualpde_research.read_sweep` in Python or `visualpdeResearch.readSweep` in MATLAB. To run one without the hub, for example on a cluster, use `visualpde-research sweep <folder>` or `visualpdeResearch.sweep(folder)`.
+A sweep is a folder like any other run. `quantities.h5` holds the measures at every saved time, and `runs/0001`, `runs/0002` and so on hold the runs. Read it with `visualpde_research.read_sweep` in Python, `visualpdeResearch.readSweep` in MATLAB or `VisualPDEResearch.read_sweep` in Julia. To run one without the hub, for example on a cluster, use `visualpde-research sweep <folder>`, `visualpdeResearch.sweep(folder)` or `VisualPDEResearch.run_sweep(folder)`.

@@ -196,6 +196,7 @@ async function loadState() {
   $("workspace").textContent = state.workspace;
   $("workspace-input").value = state.workspace;
   $("matlab-input").value = state.settings.matlab ?? "";
+  $("julia-input").value = state.settings.julia ?? "";
   $("backends").replaceChildren(
     ...Object.entries(state.backends).map(([name, path]) => {
       const item = document.createElement("li");
@@ -227,6 +228,7 @@ async function saveSettings() {
       body: {
         workspace: $("workspace-input").value,
         matlab: $("matlab-input").value || null,
+        julia: $("julia-input").value || null,
       },
     });
     await loadState();

@@ -1,17 +1,17 @@
 # VisualPDE Research: notes for Claude
 
 ## What this is
-VisualPDE Research turns models built on VisualPDE.com into research-grade simulations in MATLAB, Python and, later, Julia. See `docs/proposal.md` for the aims and work packages, `docs/decisions/` for the ADRs, and `docs/known-gaps.md` for deferred work and known issues (check it before starting a task, and keep it current). The grant PDF (`application.pdf`) is local only and must never be committed (it is in `.gitignore` and `.git/info/exclude`).
+VisualPDE Research turns models built on VisualPDE.com into research-grade simulations in MATLAB, Python and Julia (still being built: ADR 0017). See `docs/proposal.md` for the aims and work packages, `docs/decisions/` for the ADRs, and `docs/known-gaps.md` for deferred work and known issues (check it before starting a task, and keep it current). The grant PDF (`application.pdf`) is local only and must never be committed (it is in `.gitignore` and `.git/info/exclude`).
 
 ## Repositories
 - **This repo** (`Mar5bar/VisualPDE-Research`) is a monorepo: `spec/`, `fixtures/`, `python/`, `matlab/` and `julia/`.
 - **The VisualPDE website repo** holds the converter `sim/scripts/RD/research_export.js` (web options → spec), its tests in `sim/scripts/tests/research_export.test.mjs` (run with `bash sim/scripts/tests/run.sh`), and the fixture dump script `sim/scripts/tests/dump_research_fixtures.mjs`. Research work there happens on the `visualpde-research` branch. Locally, the website checkout is `../VisualPDECanary-copy-for-merging`; the git data of the older `../VisualPDECanary` is damaged, so don't use it.
 
 ## Rules
-- **The spec is the source of truth.** Change `spec/visualpde-research.schema.json`, `spec/README.md`, the converter's `SPEC_VERSION` and every backend's version constant together (`python/src/visualpde_research/spec.py`, `matlab/+visualpdeResearch/specVersion.m`). Then run `scripts/sync_fixtures.sh` and commit the fixture diff.
+- **The spec is the source of truth.** Change `spec/visualpde-research.schema.json`, `spec/README.md`, the converter's `SPEC_VERSION` and every backend's version constant together (`python/src/visualpde_research/spec.py`, `matlab/+visualpdeResearch/specVersion.m`, `julia/src/spec.jl`). Then run `scripts/sync_fixtures.sh` and commit the fixture diff.
 - Never hand-edit `fixtures/`. Regenerate it instead.
 - The backends mirror each other. A feature added to one gets at least a stub and a test in the other.
-- Spec keys are camelCase. Python code is snake_case. MATLAB code is camelCase in the `+visualpdeResearch` package.
+- Spec keys are camelCase. Python code is snake_case. MATLAB code is camelCase in the `+visualpdeResearch` package. Julia code is snake_case, and `julia/` must also work as a package by itself, as it will be published.
 - Use British spelling in docs, comments and user-facing text (discretisation, normalised, colour).
 - Expressions use the web syntax (`^` for powers, `ind(...)`, `H(...)`). See `spec/README.md`. User names (species, parameters) shadow built-in constants such as `e`.
 - Don't commit or push without asking.
@@ -27,6 +27,7 @@ Read `docs/style.md` before writing code. The essentials:
 ```bash
 cd python && uv run pytest && uv run ruff format --check && uv run ruff check && uv run pyright   # Python (add -m "not matlab" to skip the slow Python–MATLAB comparison)
 matlab -batch "addpath('matlab'); runtests('matlab/tests')"                  # MATLAB (repo root)
+julia --project=julia -e 'using Pkg; Pkg.test(; julia_args=["--check-bounds=auto"])'   # Julia (repo root); compare with Python with uv run pytest -m julia
 scripts/sync_fixtures.sh ../VisualPDECanary-copy-for-merging                 # regenerate fixtures
 ```
 Bash's sandbox cannot write to this directory from the VisualPDE session, so these commands need to run unsandboxed (MATLAB is also killed silently inside the sandbox).

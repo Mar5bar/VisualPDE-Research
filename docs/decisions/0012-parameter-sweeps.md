@@ -28,7 +28,7 @@ A sweep is too large to treat as many separate hub runs. MATLAB takes several se
 
 **The backend writes `quantities.h5`:** `/t` and `/quantities/<name>`, each of shape `[number of runs, nt]`. A run that fails leaves NaN there and its error in its own `status.json`, and the sweep carries on. `status.json` and `progress.jsonl` at the top level count finished runs.
 
-**One process runs the whole sweep:** `python -m visualpde_research sweep <dir>` and `visualpdeResearch.sweep(dir)`. Python spreads the runs over worker processes. MATLAB uses `parfor`, which runs one at a time without the Parallel Computing Toolbox. A sweep is `done` unless every run failed, and `status.json` then counts the failures as `failed`. Running a sweep again skips the runs already done, so an interrupted one resumes.
+**One process runs the whole sweep:** `python -m visualpde_research sweep <dir>` and `visualpdeResearch.sweep(dir)`, or `main.jl sweep <dir>` in Julia. Python spreads the runs over worker processes, and Julia over threads. MATLAB uses `parfor`, which runs one at a time without the Parallel Computing Toolbox. A sweep is `done` unless every run failed, and `status.json` then counts the failures as `failed`. Running a sweep again skips the runs already done, so an interrupted one resumes.
 
 **Sensitivity analysis is a design and a calculation on top.** `sensitivity_samples` chooses the samples, either backend runs them, and `sensitivity_indices` reads `quantities.h5` and gives first-order and total indices, with confidence intervals for Sobol's method. SALib's intervals for eFAST are unreliable, by its own warning, so they are left out. Both functions use SALib, an optional dependency of the Python package (`visualpde-research[sensitivity]`).
 

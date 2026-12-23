@@ -312,10 +312,30 @@ def test_matlab_is_found_in_the_newest_standard_install(tmp_path, monkeypatch):
     assert backends.find_matlab(str(tmp_path / "missing")) is None
 
 
+def test_julia_is_found_in_the_newest_standard_install(tmp_path, monkeypatch):
+    for release in ("Julia-1.9", "Julia-1.12"):
+        executable = tmp_path / release / "bin" / "julia"
+        executable.parent.mkdir(parents=True)
+        executable.touch(mode=0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(backends, "JULIA_INSTALLS", (str(tmp_path / "Julia-*/bin/julia"),))
+    assert backends.find_julia() == str(tmp_path / "Julia-1.12" / "bin" / "julia")
+    chosen = str(tmp_path / "Julia-1.9" / "bin" / "julia")
+    assert backends.find_julia(chosen) == chosen
+    assert backends.find_julia(str(tmp_path / "missing")) is None
+
+
+def test_julia_runs_the_script_in_the_repository(tmp_path):
+    command = backends.command("julia", "julia", tmp_path)
+    assert command[0] == "julia" and command[-2:] == ["run", str(tmp_path)]
+    assert Path(command[-3]).is_file()
+
+
 def test_sweeps_have_their_own_command(tmp_path):
     (tmp_path / "sweep.json").write_text("{}")
     assert backends.command("python", "py", tmp_path)[-2:] == ["sweep", str(tmp_path)]
     assert "visualpdeResearch.sweep(" in backends.command("matlab", "m", tmp_path)[-1]
+    assert backends.command("julia", "j", tmp_path)[-2:] == ["sweep", str(tmp_path)]
 
 
 def test_matlab_commands_quote_paths():

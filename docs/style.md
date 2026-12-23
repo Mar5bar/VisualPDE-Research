@@ -40,4 +40,8 @@ These rules apply to every backend and to anyone writing code here, human or age
 
 ## Julia
 
-Follow the principles above and the [Julia style guide](https://docs.julialang.org/en/v1/manual/style-guide/) once the backend starts.
+- Follow the [Julia style guide](https://docs.julialang.org/en/v1/manual/style-guide/), and format with JuliaFormatter (`julia/.JuliaFormatter.toml`). Lines are at most 100 characters.
+- Exported names get docstrings that start with the signature, then list the arguments or fields. Private helpers get a single line or nothing.
+- The package must work without the rest of the repository (ADR 0017), so its tests and examples use no files outside `julia/`.
+- In code that runs at every step, work in place and allocate nothing that grows with the grid.
+- Tests mirror the Python tests, one file per topic.

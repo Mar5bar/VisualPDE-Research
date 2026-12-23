@@ -1,0 +1,5 @@
+indent = 4
+margin = 100
+whitespace_in_kwargs = false
+always_for_in = true
+trailing_comma = true

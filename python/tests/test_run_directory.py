@@ -6,7 +6,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import EXAMPLES, FIXTURES, REPO, find_matlab, load
+from conftest import EXAMPLES, FIXTURES, REPO, find_julia, find_matlab, load
+from test_extensions import png
 
 from visualpde_research import (
     SPEC_VERSION,
@@ -143,27 +144,63 @@ def supported(spec: dict) -> bool:
 
 
 MATLAB = find_matlab()
+JULIA = find_julia()
+
+
+def web_options(spec: dict) -> dict:
+    """Options for five steps as in the browser."""
+    web = spec["provenance"]["web"]
+    dt = web["dt"]
+    # Two output times keep the files small: some fixtures have large grids.
+    return {
+        "gridType": "web",
+        "method": web["timesteppingScheme"],
+        "dt": dt,
+        "tEnd": 5 * dt,
+        "outputTimes": [0, 5 * dt],
+    }
+
+
+def fixture_cases() -> dict:
+    """Return the spec, options and tolerance for every fixture that Python supports."""
+    cases = {}
+    for path in FIXTURES:
+        spec = load(path)
+        if path.stem == "CatGasDamper":
+            # A condition's edge falls on grid nodes, where rounding would decide its side.
+            spec["parameters"]["Ls"]["value"] = "0.2713"
+        if supported(spec):
+            cases[path.stem] = (spec, web_options(spec), 1e-9)
+    return cases
+
+
+def check_agreement(tmp_path: Path, cases: dict, backend: str) -> None:
+    """Compare a backend's results with Python's, to each case's tolerance."""
+    for name, (_, _, tolerance) in cases.items():
+        py, _ = read_result(tmp_path / "python" / name / "result.h5")
+        other, meta = read_result(tmp_path / backend / name / "result.h5")
+        assert meta["backend"] == backend
+        for key in ("method", "gridType", "space"):
+            assert other.options.pop(key) == py.options.pop(key), name
+        assert other.options.keys() == py.options.keys(), name
+        for key, value in py.options.items():
+            np.testing.assert_allclose(other.options[key], value, rtol=1e-12, err_msg=name)
+        np.testing.assert_allclose(other.t, py.t, atol=1e-12, err_msg=name)
+        for d, axis in enumerate(py.grid.axes):
+            np.testing.assert_allclose(other.grid.axes[d], axis, atol=1e-12, err_msg=name)
+        for species, field in py.fields.items():
+            assert field.shape == (len(py.t), *py.grid.shape), name
+            scale = max(1.0, float(np.abs(field).max()))
+            np.testing.assert_allclose(
+                other.fields[species], field, rtol=0, atol=tolerance * scale, err_msg=name
+            )
 
 
 @pytest.mark.matlab
 @pytest.mark.skipif(MATLAB is None, reason="MATLAB is not installed")
 def test_python_and_matlab_agree(tmp_path):
     """Both backends solve the same run directories (ADR 0005) and give the same results."""
-    cases = {}
-    for path in FIXTURES:
-        spec = load(path)
-        if supported(spec):
-            web = spec["provenance"]["web"]
-            dt = web["dt"]
-            # Two output times keep the files small: some fixtures have large grids.
-            options = {
-                "gridType": "web",
-                "method": web["timesteppingScheme"],
-                "dt": dt,
-                "tEnd": 5 * dt,
-                "outputTimes": [0, 5 * dt],
-            }
-            cases[path.stem] = (spec, options, 1e-9)
+    cases = fixture_cases()
     for path in EXAMPLES:
         options = {"tEnd": 1, "outputTimes": [0, 1], "rtol": 1e-9, "atol": 1e-11}
         cases[path.stem] = (load(path), options, 1e-5)
@@ -194,49 +231,90 @@ def test_python_and_matlab_agree(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
-    for name, (_, _, tolerance) in cases.items():
-        py, _ = read_result(tmp_path / "python" / name / "result.h5")
-        ml, meta = read_result(tmp_path / "matlab" / name / "result.h5")
-        assert meta["backend"] == "matlab"
-        for key in ("method", "gridType", "space"):
-            assert ml.options.pop(key) == py.options.pop(key), name
-        assert ml.options.keys() == py.options.keys(), name
-        for key, value in py.options.items():
-            np.testing.assert_allclose(ml.options[key], value, rtol=1e-12, err_msg=name)
-        np.testing.assert_allclose(ml.t, py.t, atol=1e-12, err_msg=name)
-        for d, axis in enumerate(py.grid.axes):
-            np.testing.assert_allclose(ml.grid.axes[d], axis, atol=1e-12, err_msg=name)
-        for species, field in py.fields.items():
-            assert field.shape == (len(py.t), *py.grid.shape), name
-            scale = max(1.0, float(np.abs(field).max()))
-            np.testing.assert_allclose(
-                ml.fields[species], field, rtol=0, atol=tolerance * scale, err_msg=name
-            )
+    check_agreement(tmp_path, cases, "matlab")
+
+
+@pytest.mark.julia
+@pytest.mark.skipif(JULIA is None, reason="Julia is not installed")
+def test_python_and_julia_agree(tmp_path):
+    """Both backends solve the same run directories (ADR 0005) and give the same results."""
+    cases = fixture_cases()
+    for path in EXAMPLES:
+        for method in ("RK45", "BDF"):
+            options = {"tEnd": 1, "outputTimes": [0, 1], "rtol": 1e-9, "atol": 1e-11}
+            options |= {"method": method} | ({"spacing": 2} if "2d" in path.stem else {})
+            cases[f"{path.stem}-{method}"] = (load(path), options, 1e-5)
+    cases["lopsided"] = (lopsided(), {"spacing": 1, "tEnd": 1, "outputTimes": [1]}, 1e-5)
+    pictured = lopsided()
+    pictured["images"] = {"I_S": png([[[255, 0, 0, 255], [0, 90, 0, 9]], [[0, 0, 7, 255]] * 2])}
+    pictured["species"][1]["initialCondition"] = "I_S + I_SA(y, x)*RANDN_2"
+    cases["pictured"] = (pictured, {"spacing": 1, "tEnd": 0.1, "outputTimes": [0, 0.1]}, 1e-5)
+    assert len(cases) > 150
+
+    for name, (spec, options, _) in cases.items():
+        for backend in ("python", "julia"):
+            make_run(tmp_path / backend / name, spec, options | {"backend": backend})
+        run(tmp_path / "python" / name)
+    app = REPO / "julia" / "app"
+    directories = [str(tmp_path / "julia" / name) for name in cases]
+    # The command line installs the packages if they are missing. The rest run in one process.
+    script = (
+        "using OrdinaryDiffEqBDF, PNGFiles, VisualPDEResearch; foreach(VisualPDEResearch.run, ARGS)"
+    )
+    for arguments in ([app / "main.jl", "run", directories[0]], ["-e", script, *directories[1:]]):
+        command = [str(JULIA), f"--project={app}", "--startup-file=no", *map(str, arguments)]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=1800)
+        assert result.returncode == 0, result.stdout + result.stderr
+    check_agreement(tmp_path, cases, "julia")
+
+
+def check_sweeps(directory: Path, backend: str, commands: list[list[str]]) -> None:
+    """Solve a sweep with Python, and then by ``commands`` with another backend.
+
+    They must solve the one in ``directory / backend``, and resume Python's in
+    ``directory / "python"``, which leaves nothing to do.
+    """
+    quantities = {"total": {"expression": "u + v", "reduce": "integral"}}
+    quantities["peak"] = {"expression": "v", "reduce": "max"}
+    options = {"spacing": 2, "tEnd": 20, "outputTimes": [10, 20], "rtol": 1e-9, "atol": 1e-11}
+    samples = grid_samples({"a": [0.03, 0.037], "b": [0.055, 0.06]})
+    for name in ("python", backend):
+        write_sweep(directory / name, lopsided(), samples, quantities, options)
+    run_sweep(directory / "python")
+    first = directory / "python" / "runs" / "0001" / "result.h5"
+    before = first.stat().st_mtime_ns
+    for command in commands:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=900)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert first.stat().st_mtime_ns == before
+    py, other = read_sweep(directory / "python"), read_sweep(directory / backend)
+    assert py.errors == other.errors == {}
+    np.testing.assert_allclose(other.t, py.t)
+    for name, values in py.quantities.items():
+        np.testing.assert_allclose(other.quantities[name], values, rtol=1e-5)
 
 
 @pytest.mark.matlab
 @pytest.mark.skipif(MATLAB is None, reason="MATLAB is not installed")
 def test_python_and_matlab_sweeps_agree(tmp_path):
     """Both backends solve the same sweep, and MATLAB resumes one that Python did."""
-    quantities = {"total": {"expression": "u + v", "reduce": "integral"}}
-    quantities["peak"] = {"expression": "v", "reduce": "max"}
-    options = {"spacing": 2, "tEnd": 20, "outputTimes": [10, 20], "rtol": 1e-9, "atol": 1e-11}
-    samples = grid_samples({"a": [0.03, 0.037], "b": [0.055, 0.06]})
-    for backend in ("python", "matlab"):
-        write_sweep(tmp_path / backend, lopsided(), samples, quantities, options)
-    run_sweep(tmp_path / "python")
     script = (
         f"addpath('{REPO / 'matlab'}'); visualpdeResearch.sweep('{tmp_path / 'matlab'}'); "
         f"visualpdeResearch.sweep('{tmp_path / 'python'}');"
     )
-    before = (tmp_path / "python" / "runs" / "0001" / "result.h5").stat().st_mtime_ns
-    result = subprocess.run(
-        [str(MATLAB), "-batch", script], capture_output=True, text=True, timeout=900
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert (tmp_path / "python" / "runs" / "0001" / "result.h5").stat().st_mtime_ns == before
-    py, ml = read_sweep(tmp_path / "python"), read_sweep(tmp_path / "matlab")
-    assert py.errors == ml.errors == {}
-    np.testing.assert_allclose(ml.t, py.t)
-    for name, values in py.quantities.items():
-        np.testing.assert_allclose(ml.quantities[name], values, rtol=1e-5)
+    check_sweeps(tmp_path, "matlab", [[str(MATLAB), "-batch", script]])
+
+
+@pytest.mark.julia
+@pytest.mark.skipif(JULIA is None, reason="Julia is not installed")
+def test_python_and_julia_sweeps_agree(tmp_path):
+    """Both backends solve the same sweep, and each resumes one that the other did."""
+    app = REPO / "julia" / "app"
+    options = [f"--project={app}", "--startup-file=no", "--threads=2"]
+    command = [str(JULIA), *options, str(app / "main.jl"), "sweep"]
+    folders = [tmp_path / "julia", tmp_path / "python"]
+    check_sweeps(tmp_path, "julia", [[*command, str(folder)] for folder in folders])
+    first = tmp_path / "julia" / "runs" / "0001" / "result.h5"
+    before = first.stat().st_mtime_ns
+    run_sweep(tmp_path / "julia")
+    assert first.stat().st_mtime_ns == before

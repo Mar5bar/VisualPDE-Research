@@ -1,0 +1,9 @@
+[deps]
+FileWatching = "7b1f6079-737a-58dc-b8bc-7a2ca5c1b5ee"
+OrdinaryDiffEqBDF = "6ad6398a-0878-4a85-9266-38940aa047c8"
+PNGFiles = "f57f5aa1-a3ce-4bc8-8ab9-96f992907883"
+Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
+VisualPDEResearch = "06f5e73c-2cd3-4922-b657-ce505ed9c853"
+
+[sources]
+VisualPDEResearch = {path = ".."}

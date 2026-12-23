@@ -250,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
             "settings": settings,
             "needsSetup": "workspace" not in settings,
             "workspace": str(self.server.runs.workspace),
-            "backends": executables(settings.get("matlab")),
+            "backends": executables(settings),
             "processors": os.cpu_count() or 1,
             "sensitivity": measures.has_salib(),
         }
@@ -305,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _executable(self, options: dict[str, Any]) -> str:
         backend = str(options.get("backend"))
-        executable = executables(self.server.settings.get("matlab")).get(backend)
+        executable = executables(self.server.settings).get(backend)
         if executable is None:
             raise ValueError(f"The {backend} backend is not available on this computer")
         return executable

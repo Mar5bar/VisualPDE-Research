@@ -13,6 +13,7 @@ A run is a directory. Whoever starts the run (the hub, a script or a person) wri
 ```
 python -m visualpde_research run <dir>
 matlab -batch "addpath('<repo>/matlab'); visualpdeResearch.run('<dir>')"
+julia --project=<repo>/julia/app <repo>/julia/app/main.jl run <dir>
 ```
 
 The backend writes everything else.
@@ -26,14 +27,14 @@ The backend writes everything else.
 | `result.h5` | backend | The solution (below). Written only on success. |
 | `log.txt` | caller | The backend's stdout and stderr. |
 
-`result.h5` holds, with shapes as a row-major reader (h5py, HDF5.jl) sees them:
+`result.h5` holds, with shapes as a row-major reader (h5py) sees them:
 
 - `/t` of shape `[nt]`, and `/x`, `/y`, `/z` (as many as the dimension) of shape `[nx]`, `[ny]`, `[nz]`;
 - `/species/<name>` of shape `[nt, (nz,) (ny,) nx]`, one dataset per species;
 - `/quantities/t` and `/quantities/<name>` of shape `[nt]`, if `run.json` asks for quantities. These cover every output time even when only the final state is stored;
 - root attributes `specVersion`, `backend`, `backendVersion`, `method`, `gridType`, `space`, `spacing`, `rtol`, `atol`, `dt` (those that apply) and `wallTime`. Strings and numbers; `spacing` has one entry per dimension. Readers must accept a number stored as an array of one element, which is how MATLAB writes them.
 
-MATLAB is column-major, so it writes `/species/<name>` as an array of size `[nx, ny, nt]`, which row-major readers see as `[nt, ny, nx]`.
+MATLAB and Julia are column-major, so they write `/species/<name>` as an array of size `[nx, ny, nt]`, which row-major readers see as `[nt, ny, nx]`.
 
 A backend exits with status 0 exactly when `status.json` says `done`. A backend that is killed cannot always record it, so a caller that sees the process end while `status.json` still says `running` treats the run as cancelled.
 

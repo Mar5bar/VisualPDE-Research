@@ -22,4 +22,12 @@ MATLAB takes a while to start, so a short MATLAB run spends most of its time sta
 
 ## Julia
 
-A Julia backend is planned.
+The Julia backend is still being built. It solves the same models as Python, with finite differences. It can't yet use spectral methods, ETDRK4 or the symplectic method.
+
+You need Julia 1.10 or later, from [julialang.org](https://julialang.org/downloads/). If you give a path under **Settings → Julia executable**, the hub uses that and nothing else. Otherwise it looks for:
+
+1. A `julia` command on your `PATH`.
+2. The one that Julia's installer, juliaup, puts in `.juliaup/bin` in your home folder.
+3. The newest version in the standard place for your system, such as `/Applications/Julia-1.12.app` on macOS.
+
+**The first run takes several minutes,** as Julia downloads and compiles the packages it needs. The run's log says so. After that, a run takes a second or two to start, or about four with BDF, so Julia suits long runs best.

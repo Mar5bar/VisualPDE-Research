@@ -1,0 +1,182 @@
+# Fields that expressions use, computed from others: derivatives, integrals, and the values of
+# species and images at other points. Each is computed at most once per state.
+
+abstract type Computed end
+
+struct Derivative <: Computed
+    reads::Vector{Symbol}
+    species::Int
+    axis::Int
+    which::String
+end
+
+"""A species' values elsewhere, `u[X, Y]`."""
+struct Elsewhere <: Computed
+    reads::Vector{Symbol}
+    species::Symbol
+    points::Vector{Coefficient}
+    scratch::Vector{Array{Float64}}
+    grid::Grid
+    periods::Vector{Int}
+end
+
+"""An image's values, with its lowest corner and lengths in the domain's coordinates."""
+struct ImageValues <: Computed
+    reads::Vector{Symbol}
+    pixels::Matrix{Float64}
+    points::Vector{Coefficient}
+    scratch::Vector{Array{Float64}}
+    lows::Vector{Float64}
+    lengths::Vector{Float64}
+end
+
+struct Integral <: Computed
+    reads::Vector{Symbol}
+    integrand::Coefficient
+    scratch::Array{Float64}
+    weights::Array{Float64}
+end
+
+at_points(c, values) =
+    Tuple(evaluate!(out, p, values, eachindex(out)) for (out, p) in zip(c.scratch, c.points))
+
+"""Set `out` to the values that a computed field takes, given those it reads."""
+compute!(out, c::Elsewhere, values, mask) =
+    interpolate!(out, c.grid, values[c.species], at_points(c, values), c.periods)
+compute!(out, c::ImageValues, values, mask) =
+    sample!(out, c.pixels, c.lows, c.lengths, at_points(c, values)...)
+function compute!(out, c::Integral, values, mask)
+    f = evaluate!(c.scratch, c.integrand, values, eachindex(c.scratch))
+    inside(i) = isnothing(mask) || mask.inside[i]
+    return sum(i -> inside(i) ? value_at(f, i) * c.weights[i] : 0.0, eachindex(c.weights))
+end
+
+function sample!(out, pixels, lows, lengths, x, y=lows[end])
+    for k in eachindex(out)
+        across = (value_at(x, k) - lows[1]) / lengths[1]
+        out[k] = pixel(pixels, across, (value_at(y, k) - lows[end]) / lengths[end])
+    end
+    return out
+end
+
+"""
+What an expression in a problem may name, and how to compile it.
+
+`values` holds what never changes. Random fields and images join it as expressions need them, and
+the rest of what they need joins `computed`.
+"""
+struct Scope
+    read::Function
+    spec::Dict{String,Any}
+    grid::Grid
+    constants::Dict{Symbol,Float64}
+    values::Dict{Symbol,Any}
+    computed::Dict{Symbol,Computed}
+    # The names given to the parts of expressions that are computed fields.
+    given::Dict{Expr,Symbol}
+    species::Vector{Symbol}
+    periods::Matrix{Int} # [species, axis]
+    lows::Vector{Float64}
+    weights::Array{Float64}
+end
+
+"""Compile an expression that may use the names `allowed` as well as those that never change."""
+function compile(scope::Scope, expression, allowed::Set{Symbol})
+    here = zeros(Int, dimension(scope.grid))
+    written = moved(scope, scope.read(expression), here, allowed)
+    parsed = name_computed(scope, written, allowed)
+    used = names_in(parsed)
+    # The user's names start with a letter, unlike those of computed fields.
+    is_known(name) = name in allowed || haskey(scope.values, name) || startswith(string(name), "__")
+    unknown = sort!([string(name) for name in used if !is_known(name)])
+    unsupported = filter(name -> name == "dt" || occursin(RANDOM_NAME, name), unknown)
+    if !isempty(unsupported)
+        throw(
+            UnsupportedError(
+                "$(join(unsupported, ", ")) can't be used in $expression: the time step dt " *
+                "can only be used in the equations, and random fields only in initial " *
+                "conditions (use WhiteNoise elsewhere)",
+            ),
+        )
+    elseif !isempty(unknown)
+        throw(ArgumentError("Undefined name(s) $(join(unknown, ", ")) in $expression"))
+    end
+    is_number(name) = !(name in scope.species) && get(scope.values, name, nothing) isa Float64
+    all(is_number, used) && return evaluate(parsed, scope.values)
+    return Compiled(parsed)
+end
+
+"""Replace the parts of an expression that are computed fields by names for them."""
+name_computed(scope::Scope, parsed::Float64, allowed) = parsed
+function name_computed(scope::Scope, parsed::Symbol, allowed)
+    is_image = occursin(IMAGE_NAME, string(parsed))
+    (!is_image || parsed in allowed || haskey(scope.values, parsed)) && return parsed
+    here = [Symbol(AXIS_NAMES[d]) for d in 1:dimension(scope.grid)]
+    return name_computed(scope, Expr(:call, :At, parsed, here...), allowed)
+end
+function name_computed(scope::Scope, parsed::Expr, allowed)
+    f, args... = parsed.args
+    if !(f in (:At, :Int))
+        named = Expr(:call, f)
+        for a in args
+            push!(named.args, name_computed(scope, a, allowed))
+        end
+        return named
+    end
+    haskey(scope.given, parsed) && return scope.given[parsed]
+    field = f == :Int ? integral(scope, args[1], allowed) : elsewhere(scope, args..., allowed)
+    name = Symbol("__", length(scope.given))
+    # Even a constant's integral waits for the mask to be known.
+    if f == :At && issubset(field.reads, keys(scope.values))
+        scope.values[name] = compute!(zeros(size(scope.grid)), field, scope.values, nothing)
+    else
+        scope.computed[name] = field
+    end
+    scope.given[parsed] = name
+    return name
+end
+
+function integral(scope::Scope, integrand, allowed)
+    f = compile(scope, integrand, allowed)
+    return Integral(names_read(f), f, zeros(size(scope.grid)), scope.weights)
+end
+
+function elsewhere(scope::Scope, field, args...)
+    (; grid, species, constants) = scope
+    at, allowed = args[1:(end-1)], args[end]
+    axes = 1:dimension(grid)
+    if length(at) < length(axes)
+        throw(ArgumentError("$field needs a point with $(length(axes)) coordinates"))
+    end
+    points = Coefficient[compile(scope, at[d], allowed) for d in axes]
+    reads = unique!(reduce(vcat, names_read.(points)))
+    scratch = [zeros(size(grid)) for _ in axes]
+    i = findfirst(==(field), species)
+    if !isnothing(i) && field in allowed
+        return Elsewhere([reads; field], field, points, scratch, grid, scope.periods[i, :])
+    end
+    image = match(IMAGE_NAME, string(field))
+    isnothing(image) && throw(ArgumentError("$field[...] needs a species before the bracket"))
+    uri = get(get(scope.spec, "images", Dict()), image[1], nothing)
+    if isnothing(uri)
+        throw(UnsupportedError("The spec doesn't include the image $(image[1]) that it uses"))
+    end
+    sides = [constants[Symbol("L_", AXIS_NAMES[d])] for d in axes]
+    return ImageValues(reads, image_channel(uri, image[2]), points, scratch, scope.lows, sides)
+end
+
+names_read(::Float64) = Symbol[]
+names_read(c::Compiled) = c.args
+
+"""Return the given names and all those they are computed from."""
+function reached(names, computed)
+    found = Set{Symbol}()
+    stack = collect(Symbol, names)
+    while !isempty(stack)
+        name = pop!(stack)
+        name in found && continue
+        push!(found, name)
+        haskey(computed, name) && append!(stack, computed[name].reads)
+    end
+    return found
+end

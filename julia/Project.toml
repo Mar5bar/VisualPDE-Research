@@ -1,0 +1,47 @@
+name = "VisualPDEResearch"
+uuid = "06f5e73c-2cd3-4922-b657-ce505ed9c853"
+version = "0.0.1"
+
+[deps]
+ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
+Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+NaNMath = "77ba4419-2d1f-58cd-9bb1-8ffee604a2e3"
+OrdinaryDiffEqLowOrderRK = "1344f307-1e59-4825-a18e-ace9aa3fa4c6"
+PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+RuntimeGeneratedFunctions = "7e49a35a-f44a-4d26-94aa-eba1b4ca6b47"
+SciMLBase = "0bca4576-84f4-4d90-8ffe-ffa030f20462"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
+SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
+
+[weakdeps]
+OrdinaryDiffEqBDF = "6ad6398a-0878-4a85-9266-38940aa047c8"
+PNGFiles = "f57f5aa1-a3ce-4bc8-8ab9-96f992907883"
+
+[extensions]
+VisualPDEResearchBDFExt = "OrdinaryDiffEqBDF"
+VisualPDEResearchPNGExt = "PNGFiles"
+
+[compat]
+ADTypes = "1"
+HDF5 = "0.17"
+JSON = "1"
+NaNMath = "1"
+OrdinaryDiffEqBDF = "2"
+OrdinaryDiffEqLowOrderRK = "2"
+PrecompileTools = "1"
+RuntimeGeneratedFunctions = "0.5"
+SciMLBase = "3"
+OrdinaryDiffEqTsit5 = "2"
+PNGFiles = "0.4"
+SpecialFunctions = "2"
+julia = "1.10"
+
+[extras]
+OrdinaryDiffEqTsit5 = "b1df2697-797e-41e3-8120-5422d3b24e4a"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["OrdinaryDiffEqBDF", "OrdinaryDiffEqTsit5", "PNGFiles", "Test"]

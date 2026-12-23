@@ -17,8 +17,8 @@ jobs:
       - run: uv run ruff check
       - run: uv run pyright
       # Validates every fixture, solves the portable ones, and checks the run directory.
-      # The Python–MATLAB comparison is skipped here, as this job has no MATLAB.
-      - run: uv run pytest -q
+      # The comparisons with MATLAB and Julia run locally.
+      - run: uv run pytest -q -m "not matlab and not julia"
 
   matlab:
     # setup-matlab is licence-free only in public repositories; until then this job is skipped.
@@ -31,3 +31,18 @@ jobs:
         with:
           source-folder: matlab
           select-by-folder: matlab/tests
+
+  julia:
+    # Waits, like MATLAB's, until the repository is public, as there is no CI budget.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        version: ["1.10", "1"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v2
+      - run: julia --project=julia -e 'using Pkg; Pkg.test()'

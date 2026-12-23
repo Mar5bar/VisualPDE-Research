@@ -22,10 +22,12 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - **Bundle the schema into the wheel** before the first release (`spec.py:schema_path`). Hatch's `force-include` broke editable installs, so it needs another approach (e.g. a build hook that copies the schema in).
 - A species named after a built-in function (e.g. `H`) shadows it, so calls to that function fail. The web reserves these names.
 
-## Solvers (both backends)
+## Solvers (every backend)
 
+- **Eventually: an optimisation pass on every backend.** A large, separate piece of work across Python, MATLAB and Julia, not yet started. Until then, each backend's code stays simple rather than tuned. ADR 0017 has some timings to start from.
 - `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (which the converter never writes).
 - Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly. The comparison between Python and MATLAB covers them on the two examples only, not the presets.
+- In Python, a time step of 0 in `run.json` never finishes, and a parameter called `dx` or `dy` changes the spacing by which derivatives of expressions are divided. Julia refuses the first and divides by the grid's own spacing. MATLAB is unchecked.
 - Spectral space refuses derivatives of expressions, and of species beyond `u_x` and `u_xx` (ADR 0018).
 - `symplectic` (ADR 0016) suits only models whose species split into two groups that drive each other, 6 of the presets as they stand. Hamiltonian models that don't split, such as the nonlinear Schrödinger equation, would need an implicit method. Unlike the other methods, its default time step can differ between the backends by rounding.
 - In spectral space, integrals and means still use the trapezoidal rule, which is only second order for a species that is zero at the boundary. The hub's snapshots of a convergence check still interpolate linearly, so they overstate the differences between spectral solutions when the spacing doesn't divide every side.
@@ -46,6 +48,15 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - CI runs the MATLAB tests, but the Python–MATLAB comparison (`test_python_and_matlab_agree`) runs only locally, where both are installed.
 - Species names become struct field names in `sol.fields`, so a name that isn't a valid MATLAB identifier (e.g. `end`) fails there.
 
+## Julia
+
+- **Not ported yet** (ADR 0017): spectral space, `ETDRK4` and `symplectic`, and evaluating an expression at every node of a state, as Python's `SemiDiscrete.expression` does. The hub offers these choices for Julia, and the run then fails with the reason.
+- **Before publishing it in the General registry:** check whether the registry needs `[compat]` entries for standard libraries, choose a licence (the repository has none, and the registry needs one in `julia/`), and write a documentation site.
+- `load_spec` makes only the checks that `Problem` relies on, not those of the full schema. For example, it ignores keys that it doesn't know.
+- A species can't be called `t` or `dt`, which Python allows.
+- `julia/examples/gray-scott-2d.json` is a copy of the one in `spec/examples`, so that the package stands alone. A test checks that they match.
+- The Python–Julia comparison runs only where both are installed. Windows, Linux and Julia 1.10 are untested.
+
 ## Run directory and hub (ADRs 0005 and 0006)
 
 - Renaming a file into place while a reader holds it open fails on Windows; neither backend retries, and Windows is untested.
@@ -64,9 +75,10 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - The hub typesets names with SymPy, which reads suffixes as modifiers: `u__2` appears as $u^2$ and `xhat` as $\hat{x}$. Products written number-last show that way (`u 0.5`).
 - The hub's sweep pages (ADR 0012) have been exercised only in a simulated browser, so their look is unchecked.
 - A sweep's measures are fixed when it starts. Expressions of the final states could be evaluated afterwards without solving again.
-- The hub's sweeps use equally spaced values only. Python and MATLAB scripts can give any list.
+- The hub's sweeps use equally spaced values only. Scripts can give any list.
 - MATLAB reports a parallel sweep's progress in batches, of a fiftieth of the runs or more, and its time estimate in the hub ignores the Parallel Computing Toolbox.
 - MATLAB sweeps may fail on a thread-based pool (`parpool("Threads")`), whose workers might not support HDF5 files. A process-based pool, the default, should work.
+- A Julia sweep runs in one process, so running out of memory in one run stops them all. Resuming it solves the rest.
 - Cancelling a sweep loses the samples in progress, which resuming solves again.
 - Cancelling a run on Windows uses `taskkill /T`; Windows is untested.
 - The hub chooses free ports from 8737, but the website tries only the port it last learnt from `?hubPort=` (default 8737). A hub on another port needs its Simulator button pressed once.

@@ -176,15 +176,15 @@ export function sweepPanels({ api, getJson, duration, colourTable, started }) {
       return;
     }
     const { run, wallTime, state } = source;
-    const python = run.options.backend === "python";
-    const workers = python ? Math.min(runs, Math.max(1, state.processors - 1)) : 1;
+    const matlab = run.options.backend === "matlab";
+    const workers = matlab ? 1 : Math.min(runs, Math.max(1, state.processors - 1));
     const count = `${runs.toLocaleString("en-GB")} ${runs === 1 ? "run" : "runs"}`;
     const seconds = (runs * wallTime) / workers;
     $("sweep-cost").textContent =
       `${count}: ${seconds < 1 ? "" : "about "}${duration(seconds)}, from this run's ${duration(wallTime)}` +
-      (python
-        ? workers > 1 ? `, solving ${workers} at once.` : "."
-        : ", one after another. MATLAB is quicker with the Parallel Computing Toolbox.") +
+      (matlab
+        ? ", one after another. MATLAB is quicker with the Parallel Computing Toolbox."
+        : workers > 1 ? `, solving ${workers} at once.` : ".") +
       " Other parameter values may take longer.";
   }
 

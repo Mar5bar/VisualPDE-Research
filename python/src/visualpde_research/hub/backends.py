@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
+from typing import Any
 
-BACKENDS = ("python", "matlab")
+BACKENDS = ("python", "matlab", "julia")
 
 # Standard install locations, newest release last once sorted.
 MATLAB_INSTALLS = (
@@ -17,11 +19,19 @@ MATLAB_INSTALLS = (
     "C:/Program Files/MATLAB/R*/bin/matlab.exe",
 )
 
+JULIA_INSTALLS = (
+    "~/.juliaup/bin/julia",
+    "/Applications/Julia-*.app/Contents/Resources/julia/bin/julia",
+    "/opt/julia*/bin/julia",
+    "~/AppData/Local/Programs/Julia-*/bin/julia.exe",
+)
+
 # Where this package lives, added to the backend's path in case its environment can't find it.
 PYTHON_CODE = Path(__file__).resolve().parents[2]
 
-# The MATLAB package, when running from a checkout of the repository.
+# The MATLAB and Julia packages, when running from a checkout of the repository.
 MATLAB_CODE = Path(__file__).resolve().parents[4] / "matlab"
+JULIA_CODE = Path(__file__).resolve().parents[4] / "julia" / "app"
 
 
 def find_matlab(setting: str | None = None) -> str | None:
@@ -29,7 +39,7 @@ def find_matlab(setting: str | None = None) -> str | None:
     if setting:
         if setting.endswith(".app"):  # the macOS application, as users tend to give it
             setting = str(Path(setting) / "bin" / "matlab")
-        return setting if os.access(setting, os.X_OK) and Path(setting).is_file() else None
+        return _runnable(setting)
     found = shutil.which("matlab")
     if found:
         return found
@@ -37,10 +47,39 @@ def find_matlab(setting: str | None = None) -> str | None:
     return installs[-1] if installs else None
 
 
-def executables(matlab_setting: str | None = None) -> dict[str, str | None]:
+def find_julia(setting: str | None = None) -> str | None:
+    """Find Julia: the setting, then PATH, then juliaup's, then the newest standard install."""
+    if setting:
+        if setting.endswith(".app"):
+            setting = str(Path(setting) / "Contents" / "Resources" / "julia" / "bin" / "julia")
+        return _runnable(setting)
+    found = shutil.which("julia")
+    if found:
+        return found
+    for pattern in JULIA_INSTALLS:
+        if installs := glob.glob(str(Path(pattern).expanduser())):
+            return max(installs, key=_version_numbers)
+    return None
+
+
+def _runnable(path: str) -> str | None:
+    return path if os.access(path, os.X_OK) and Path(path).is_file() else None
+
+
+def _version_numbers(path: str) -> list[int]:
+    # As numbers, so that 1.12 is newer than 1.9.
+    return [int(n) for n in re.findall(r"\d+", path)]
+
+
+def executables(settings: dict[str, Any]) -> dict[str, str | None]:
     """Each backend's executable, or None where it can't be found or can't run."""
-    matlab = find_matlab(matlab_setting) if (MATLAB_CODE / "+visualpdeResearch").is_dir() else None
-    return {"python": sys.executable, "matlab": matlab}
+    has_matlab = (MATLAB_CODE / "+visualpdeResearch").is_dir()
+    has_julia = (JULIA_CODE / "main.jl").is_file()
+    return {
+        "python": sys.executable,
+        "matlab": find_matlab(settings.get("matlab")) if has_matlab else None,
+        "julia": find_julia(settings.get("julia")) if has_julia else None,
+    }
 
 
 def environment() -> dict[str, str]:
@@ -62,6 +101,11 @@ def command(backend: str, executable: str, directory: Path) -> list[str]:
         code, target = _matlab_text(MATLAB_CODE), _matlab_text(directory)
         script = f"addpath({code}); visualpdeResearch.{action}({target})"
         return [executable, "-batch", script]
+    if backend == "julia":
+        # A sweep solves a run on each thread. One processor is left for everything else.
+        threads = max(1, (os.cpu_count() or 2) - 1)
+        options = [f"--project={JULIA_CODE}", "--startup-file=no", f"--threads={threads}"]
+        return [executable, *options, str(JULIA_CODE / "main.jl"), action, str(directory)]
     raise ValueError(f"Unknown backend {backend!r}; expected one of {BACKENDS}")
 
 

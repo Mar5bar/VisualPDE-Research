@@ -2,7 +2,7 @@
 
 Research-ready numerical solution of PDEs, starting from [VisualPDE](https://visualpde.com).
 
-You build and explore a model in the browser, then export it to run with robust solvers in MATLAB or Python (and later Julia). The exported code supports convergence tests, parameter sweeps, sensitivity analysis and richer geometries. It also helps you learn the numerical analysis needed to trust the results. See [`docs/proposal.md`](docs/proposal.md) for the project's aims and work packages.
+You build and explore a model in the browser, then export it to run with robust solvers in Python, MATLAB or Julia. The exported code supports convergence tests, parameter sweeps, sensitivity analysis and richer geometries. It also helps you learn the numerical analysis needed to trust the results. See [`docs/proposal.md`](docs/proposal.md) for the project's aims and work packages.
 
 **New here?** [Getting started](docs/getting-started.md) explains what this is for, how to install it, and how to make a first run.
 
@@ -14,7 +14,7 @@ You build and explore a model in the browser, then export it to run with robust 
 VisualPDE (website repo)                    this repo
   options ──research_export.js──▶ spec JSON ──▶ python/   (visualpde_research)
                                       │     └─▶ matlab/   (+visualpdeResearch)
-                                      │     └─▶ julia/    (WP3)
+                                      │     └─▶ julia/    (VisualPDEResearch)
                                       ▼
                        spec/visualpde-research.schema.json  (source of truth)
 ```
@@ -25,7 +25,7 @@ VisualPDE (website repo)                    this repo
 | [`fixtures/`](fixtures/) | Every VisualPDE preset as a spec (generated), with [`coverage.md`](fixtures/coverage.md). |
 | [`python/`](python/) | The Python package. |
 | [`matlab/`](matlab/) | The MATLAB package. |
-| [`julia/`](julia/) | The Julia port (planned). |
+| [`julia/`](julia/) | The Julia package, still being built. |
 | [`docs/getting-started.md`](docs/getting-started.md) | How to install it and make a first run. |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records. |
 | [`docs/style.md`](docs/style.md) | Code style for all backends. |
@@ -40,13 +40,18 @@ cd python && uv sync && uv run pytest
 # MATLAB (from the repo root)
 matlab -batch "addpath('matlab'); runtests('matlab/tests')"
 
-# Solve a run directory (docs/decisions/0005-run-directory.md) with either backend
+# Julia (from the repo root)
+julia --project=julia -e 'using Pkg; Pkg.test(; julia_args=["--check-bounds=auto"])'
+
+# Solve a run directory (docs/decisions/0005-run-directory.md) with any backend
 uv run --directory python visualpde-research run <absolute path to dir>
 matlab -batch "addpath('matlab'); visualpdeResearch.run('<dir>')"
+julia --project=julia/app julia/app/main.jl run <dir>
 
 # Solve a parameter sweep, or a sensitivity analysis (docs/decisions/0012-parameter-sweeps.md)
 uv run --directory python visualpde-research sweep <absolute path to dir>
 matlab -batch "addpath('matlab'); visualpdeResearch.sweep('<dir>')"
+julia --project=julia/app --threads=auto julia/app/main.jl sweep <dir>   # a run on each thread
 
 # Open the hub, a web interface for every backend (docs/decisions/0006-hub.md); its help pages
 # are in python/src/visualpde_research/hub/static/help
