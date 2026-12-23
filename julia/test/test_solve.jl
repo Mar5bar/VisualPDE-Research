@@ -138,3 +138,37 @@ end
     undefined = model([("u", "mystery", "0", [NEUMANN, NEUMANN])], [["0"]])
     @test_throws "mystery" discretise(Problem(undefined))
 end
+
+"""The rates by the general method, which models without a kernel use."""
+function general_rates(ode, t, y)
+    rates = similar(y)
+    set_state!(ode, t, y, nothing)
+    for i in ode.dynamic
+        set_rate!(ode, i)
+        gather!(rates, ode.blocks[i], ode.rate, ode.runs[i])
+    end
+    return rates
+end
+
+@testset "one loop gives the general method's rates on the $grid_type grid" for grid_type in
+                                                                                ("vertex", "web")
+    robin, ghost = condition("robin", "u*v"), condition("ghost", "x*u")
+    sides = (
+        ([DIRICHLET, robin, NEUMANN, ghost], [NEUMANN, DIRICHLET, robin, NEUMANN]),
+        ([PERIODIC, PERIODIC, NEUMANN, robin], [PERIODIC, PERIODIC, DIRICHLET, robin]),
+        (fill(PERIODIC, 4), fill(PERIODIC, 4)),
+    )
+    diffusion = [["1 + u*v", "0.1"], ["x*y", "2"]]
+    for (of_u, of_v) in sides, spacing in (0.05, 0.3)
+        species = [
+            ("u", "u_x*v + u_yb*v_yy + t*H(x - 0.5)", "sin(3*x + y)", of_u),
+            ("v", "(u*v_x)_y + (v)_xf2 - v^3", "cos(x*y)", of_v),
+        ]
+        spec = model(species, diffusion; bounds=[[0, 1], [0, 1.2]])
+        spec["species"][2]["timescale"] = "1 + u^2"
+        ode = discretise(Problem(spec); spacing, grid_type)
+        @test !isnothing(ode.kernel)
+        y = ode.y0 .+ 0.1 .* sin.(eachindex(ode.y0) .^ 2)
+        @test rhs!(similar(y), ode, 0.3, y) ≈ general_rates(ode, 0.3, y) rtol = 1e-12
+    end
+end

@@ -2,7 +2,7 @@ using OrdinaryDiffEqBDF: OrdinaryDiffEqBDF
 using Test
 using PNGFiles: PNGFiles
 using VisualPDEResearch
-using VisualPDEResearch: jacobian_sparsity, rhs!
+using VisualPDEResearch: gather!, jacobian_sparsity, rhs!, set_rate!, set_state!
 
 include("models.jl")
 

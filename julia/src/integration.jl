@@ -250,6 +250,27 @@ function adaptive(f::RightHandSide, times, method, rtol, atol)
     return result.u
 end
 
+"""Set `out` to `y + h * k`."""
+function advance!(out, y, h, k)
+    in_parts(eachindex(out, y, k)) do part
+        @inbounds @simd ivdep for i in part
+            out[i] = y[i] + h * k[i]
+        end
+    end
+end
+
+"""Add the weighted mean of the four slopes of `rungeKutta4`, times `h`, to `y`."""
+function finish_step!(y, h, k1, k2, k3, k4)
+    in_parts(eachindex(y, k1, k2, k3, k4)) do part
+        @inbounds @simd ivdep for i in part
+            y[i] += h / 6 * (k1[i] + 2 * (k2[i] + k3[i]) + k4[i])
+        end
+    end
+end
+
+"""Whether every value is finite, by a sum that uses vector instructions, unlike `all`."""
+all_finite(y) = isfinite(sum(value -> 0 * value, y))
+
 function fixed_step(f::RightHandSide, times, dt, scheme)
     t, y = f.ode.t0, copy(f.ode.y0)
     k1, k2, k3, k4, stage = (similar(y) for _ in 1:5)
@@ -278,17 +299,17 @@ function fixed_step(f::RightHandSide, times, dt, scheme)
                 slope!(k2, stage, t + h / 2)
                 @. y += h * k2
             else
-                @. stage = y + h / 2 * k1
+                advance!(stage, y, h / 2, k1)
                 slope!(k2, stage, t + h / 2)
-                @. stage = y + h / 2 * k2
+                advance!(stage, y, h / 2, k2)
                 slope!(k3, stage, t + h / 2)
-                @. stage = y + h * k3
+                advance!(stage, y, h, k3)
                 slope!(k4, stage, t + h)
-                @. y += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+                finish_step!(y, h, k1, k2, k3, k4)
             end
             t += h
             is_moving(f.ode.mask) && settle!(f.ode, t, y)
-            if !all(isfinite, y)
+            if !all_finite(y)
                 error("$scheme blew up at t = $t: dt = $dt may be too large to be stable")
             end
         end

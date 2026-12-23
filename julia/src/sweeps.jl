@@ -200,13 +200,16 @@ function solve_all(directory, workers)
     reporting = ReentrantLock()
     # The workers report, as they may leave no thread free for another task.
     @sync for _ in 1:clamp(workers, 1, max(1, length(waiting)))
-        Threads.@spawn for folder in queue
-            problem = solve_one(folder)
-            lock(reporting) do
-                done += 1
-                report()
-                isnothing(problem) || println("Run $(basename(folder)) failed: $problem")
-                flush(stdout)
+        Threads.@spawn begin
+            task_local_storage(:one_thread, true)
+            for folder in queue
+                problem = solve_one(folder)
+                lock(reporting) do
+                    done += 1
+                    report()
+                    isnothing(problem) || println("Run $(basename(folder)) failed: $problem")
+                    flush(stdout)
+                end
             end
         end
     end

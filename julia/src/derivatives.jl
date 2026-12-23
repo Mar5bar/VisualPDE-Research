@@ -187,15 +187,22 @@ end
 Set `out` to the values `offset` nodes along an axis from every node.
 
 `g(e, k)` gives the boundary data at place `k` along end `e`, and `period` is the number of nodes in
-a period, or 0.
+a period, or 0. Away from the ends, only `nodes` are set, or every node without them.
 """
-function along!(out, u, line::Line, offset, kind, g, period)
+function along!(out, u, line::Line, offset, kind, g, period, nodes=nothing)
     s = line.step
     n = (first(line.highs) - first(line.lows)) ÷ s + 1
     # Right except near the ends, where the node that far along is on another line.
     moved = offset * s
-    count = max(0, length(u) - abs(moved))
-    copyto!(out, max(1, 1 - moved), u, max(1, 1 + moved), count)
+    if isnothing(nodes)
+        count = max(0, length(u) - abs(moved))
+        copyto!(out, max(1, 1 - moved), u, max(1, 1 + moved), count)
+    else
+        @inbounds @simd ivdep for i in nodes
+            # Those too close to an end are set below.
+            out[i] = u[clamp(i + moved, 1, length(u))]
+        end
+    end
     e = offset > 0 ? 2 : 1
     ends, inwards = (line.lows, line.highs)[e], e == 1 ? s : -s
     for (k, edge) in enumerate(ends), p in 0:min(abs(offset), n-1)

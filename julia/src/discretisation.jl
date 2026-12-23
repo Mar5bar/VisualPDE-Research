@@ -80,6 +80,8 @@ struct SemiDiscrete
     mask::Union{Mask,Nothing}
     # Each species' unknowns, as nodes of the grid and as positions in y.
     nodes::Vector{Vector{Int}}
+    runs::Vector{Vector{UnitRange{Int}}} # the same nodes, as ranges
+    others::Vector{Vector{Int}} # and the rest of the nodes
     blocks::Vector{UnitRange{Int}}
     # The initial values of species that never change, which they keep at Dirichlet nodes.
     frozen::Dict{Symbol,Array{Float64}}
@@ -94,6 +96,7 @@ struct SemiDiscrete
     ghosts::Matrix{Ghosts} # [species, axis]
     current_ghosts::Matrix{Bool}
     spectral::Union{SpectralSpace,Nothing}
+    kernel::Union{Kernel,Nothing}
     rate::Array{Float64}
     coefficient::Array{Float64}
 end
@@ -244,6 +247,7 @@ function discretise(problem::Problem; spacing=nothing, grid_type="vertex", space
         unknown_nodes(inside, boundaries[i, :], lines, repeated)
     end
     ends = cumsum(length.(nodes))
+    blocks = [(last-length(n)+1):last for (n, last) in zip(nodes, ends)]
     ghosts = map(CartesianIndices(boundaries)) do index
         n = isnothing(mask) ? length(lines[index[2]].lows) : length(volumes)
         Ghosts(zeros(n), zeros(n), (zeros(n), zeros(n)))
@@ -270,7 +274,9 @@ function discretise(problem::Problem; spacing=nothing, grid_type="vertex", space
         uses_dt,
         mask,
         nodes,
-        [(last-length(n)+1):last for (n, last) in zip(nodes, ends)],
+        runs.(nodes),
+        [findall(!in(BitSet(n)), 1:length(volumes)) for n in nodes],
+        blocks,
         frozen,
         scope,
         noisy,
@@ -280,6 +286,7 @@ function discretise(problem::Problem; spacing=nothing, grid_type="vertex", space
         ghosts,
         falses(size(ghosts)),
         is_spectral ? SpectralSpace(grid, kinds) : nothing,
+        kernel(scope, equations, dynamic, mask, repeated, noisy, nodes, blocks, lines),
         zeros(size(grid)),
         zeros(size(grid)),
     )
@@ -449,6 +456,11 @@ given by index, are set.
 """
 function rhs!(dydt, ode::SemiDiscrete, t, y, noise=nothing; dt=nothing, species=ode.dynamic)
     (; rate, values) = ode
+    if !isnothing(ode.kernel) && species == ode.dynamic
+        set_dynamic!(ode, t, y; near_ends=true)
+        set_step!(ode, dt)
+        return run!(dydt, ode.kernel, ode, y)
+    end
     set_state!(ode, t, y, dt)
     for name in ode.noisy
         values[name] = isnothing(noise) ? 0.0 : noise[name]
@@ -461,7 +473,7 @@ function rhs!(dydt, ode::SemiDiscrete, t, y, noise=nothing; dt=nothing, species=
             end
         end
         is_moving(ode.mask) && (rate .= ifelse.(ode.mask.inside, rate, 0.0))
-        gather!(dydt, ode.blocks[i], rate, ode.nodes[i])
+        gather!(dydt, ode.blocks[i], rate, ode.runs[i])
     end
     return dydt
 end
@@ -478,19 +490,43 @@ function fields(ode::SemiDiscrete, t, y; dt=nothing)
     return Dict(string(u) => copy(ode.values[u]) for u in ode.names)
 end
 
+"""Set the field `u` at some nodes to a number, or to another field's values."""
+function place!(u, nodes, value)
+    for i in nodes
+        @inbounds u[i] = value_at(value, i)
+    end
+end
+
+"""Return increasing whole numbers as ranges of consecutive ones."""
+function runs(nodes)
+    breaks = findall(>(1), diff(nodes))
+    isempty(nodes) && return UnitRange{Int}[]
+    return [nodes[a]:nodes[b] for (a, b) in zip([1; breaks .+ 1], [breaks; length(nodes)])]
+end
+
 """Set the unknowns `y[block]` from the field `u` at their nodes."""
-function gather!(y, block, u, nodes)
+function gather!(y, block, u, runs)
     checkbounds(y, block)
-    @inbounds @simd for k in eachindex(nodes)
-        y[block[k]] = u[nodes[k]]
+    from = first(block)
+    for run in runs
+        offset = from - first(run)
+        @inbounds @simd for i in run
+            y[i+offset] = u[i]
+        end
+        from += length(run)
     end
 end
 
 """Set the field `u` at some nodes from the unknowns `y[block]`."""
-function scatter!(u, nodes, y, block)
+function scatter!(u, runs, y, block)
     checkbounds(y, block)
-    @inbounds @simd ivdep for k in eachindex(nodes)
-        u[nodes[k]] = y[block[k]]
+    from = first(block)
+    for run in runs
+        offset = from - first(run)
+        @inbounds @simd for i in run
+            u[i] = y[i+offset]
+        end
+        from += length(run)
     end
 end
 
@@ -498,7 +534,7 @@ end
 function settle!(ode::SemiDiscrete, t, y)
     set_dynamic!(ode, t, y)
     for i in ode.dynamic
-        gather!(y, ode.blocks[i], ode.values[ode.names[i]], ode.nodes[i])
+        gather!(y, ode.blocks[i], ode.values[ode.names[i]], ode.runs[i])
     end
     return y
 end
@@ -510,8 +546,12 @@ function start_noise(ode::SemiDiscrete)
     return Noise(Twister(seed(ode.problem.spec) + 1), ode.noisy, ode.volumes, fields)
 end
 
-"""Set the full field of every dynamic species from the unknowns."""
-function set_dynamic!(ode::SemiDiscrete, t, y)
+"""
+Set the full field of every dynamic species from the unknowns.
+
+With `near_ends`, set only what a [`Kernel`](@ref) reads, and leave the middle as it was.
+"""
+function set_dynamic!(ode::SemiDiscrete, t, y; near_ends=false)
     values = ode.values
     values[:t] = Float64(t)
     empty!(ode.current)
@@ -520,8 +560,12 @@ function set_dynamic!(ode::SemiDiscrete, t, y)
         name = ode.names[i]
         u = values[name]
         # A frozen species may take its own value as its Dirichlet value, as drawn masks do.
-        haskey(ode.frozen, name) ? copyto!(u, ode.frozen[name]) : fill!(u, 0)
-        scatter!(u, ode.nodes[i], y, ode.blocks[i])
+        place!(u, ode.others[i], get(ode.frozen, name, 0.0))
+        if near_ends
+            copy_at!(u, y, ode.kernel.close[i]...)
+        else
+            scatter!(u, ode.runs[i], y, ode.blocks[i])
+        end
         for (d, line) in enumerate(ode.lines)
             if is_periodic(ode.boundaries[i, d]) && ode.repeated[d]
                 view(u, line.highs) .= view(u, line.lows)
@@ -537,14 +581,18 @@ function set_dynamic!(ode::SemiDiscrete, t, y)
     end
 end
 
-"""Set every species' full field from the unknowns."""
-function set_state!(ode::SemiDiscrete, t, y, dt)
-    set_dynamic!(ode, t, y)
+function set_step!(ode::SemiDiscrete, dt)
     if !isnothing(dt) && !haskey(ode.constants, :dt)
         ode.values[:dt] = Float64(dt)
     elseif ode.uses_dt
         throw(ArgumentError("The equations use the time step dt: pass its value"))
     end
+end
+
+"""Set every species' full field from the unknowns."""
+function set_state!(ode::SemiDiscrete, t, y, dt)
+    set_dynamic!(ode, t, y)
+    set_step!(ode, dt)
     for i in ode.algebraic
         set_rate!(ode, i)
         u = copyto!(ode.values[ode.names[i]], ode.rate)
@@ -640,7 +688,7 @@ function compute!(out, ode::SemiDiscrete, field::Derivative)
     return out
 end
 
-function compute!(out, ode::SemiDiscrete, field::Shifted)
+function compute!(out, ode::SemiDiscrete, field::Shifted, nodes=nothing)
     (; species, axis, offset, source) = field
     b, line, u = ode.boundaries[species, axis], ode.lines[axis], ode.values[source]
     data = boundary_data(ode, species, axis)
@@ -653,7 +701,7 @@ function compute!(out, ode::SemiDiscrete, field::Shifted)
     across = axis < length(offset) ? offset[end] : 0
     wrap = period(length(offset))
     g(e, k) = across == 0 ? value_at(data[e], k) : continued(data[e], k, across, wrap)
-    return along!(out, u, line, offset[axis], b.kind, g, period(axis))
+    return along!(out, u, line, offset[axis], b.kind, g, period(axis), nodes)
 end
 
 """Set `ode.rate` to the right-hand side of species `i`'s equation, over its timescale."""
@@ -663,6 +711,16 @@ function set_rate!(ode::SemiDiscrete, i)
     foreach(name -> resolve!(ode, name), ode.reads[i])
     every = eachindex(rate)
     fill_values!(rate, equation.reaction, values, every)
+    # Along both axes at once, away from the ends.
+    in_one_pass(j) =
+        length(ode.lines) == 2 &&
+        isnothing(ode.spectral) &&
+        isnothing(mask) &&
+        all(D -> D isa Float64 && D != 0, view(equation.diffusion, j, :))
+    for (j, u) in enumerate(ode.names)
+        in_one_pass(j) || continue
+        add_inner_divergence!(rate, values[u], Tuple(equation.diffusion[j, :]), Tuple(ode.lines))
+    end
     for (d, line) in enumerate(ode.lines), (j, u) in enumerate(ode.names)
         equation.diffusion[j, d] === 0.0 && continue
         D = evaluate!(coefficient, equation.diffusion[j, d], values, every)
@@ -672,8 +730,9 @@ function set_rate!(ode::SemiDiscrete, i)
         end
         g, b = current_ghosts(ode, j, d), ode.boundaries[j, d]
         if isnothing(mask)
+            in_one_pass(j) || add_inner_divergence!(rate, values[u], D, line)
             repeated = ode.repeated[d]
-            add_flux_divergence!(rate, values[u], D, line, g.lo, g.hi, is_periodic(b), repeated)
+            add_end_divergence!(rate, values[u], D, line, g.lo, g.hi, is_periodic(b), repeated)
         else
             mirrored = b.kind[1] != "dirichlet"
             outside = mask.outside[d]

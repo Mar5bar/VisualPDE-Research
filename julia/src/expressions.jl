@@ -202,6 +202,7 @@ end
 
 """An expression compiled into a loop over nodes, and the names of the fields it reads."""
 struct Compiled
+    parsed::Parsed
     loop::Any
     args::Vector{Symbol}
 end
@@ -221,7 +222,7 @@ function Compiled(parsed::Parsed)
         end
         return nothing
     end)
-    return Compiled(@RuntimeGeneratedFunction(loop), args)
+    return Compiled(parsed, @RuntimeGeneratedFunction(loop), args)
 end
 
 # The prefix keeps the user's names apart from Julia's.

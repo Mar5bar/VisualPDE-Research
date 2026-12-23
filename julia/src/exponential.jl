@@ -3,42 +3,74 @@
 using LinearAlgebra: cond, eigen
 
 # FFTW's transforms from nodes to modes and back, and the number of points that each one counts in
-# a period of n unknowns. A periodic axis's modes are its cosines and then its sines, all real.
+# a period of n unknowns. Where only some axes are periodic, the modes along those are cosines and
+# then sines, all real.
 const TO_MODES = Dict(:periodic => FFTW.R2HC, :even => FFTW.REDFT00, :odd => FFTW.RODFT00)
 const FROM_MODES = Dict(:periodic => FFTW.HC2R, :even => FFTW.REDFT00, :odd => FFTW.RODFT00)
 const PERIOD = Dict(:periodic => identity, :even => n -> 2 * (n - 1), :odd => n -> 2 * (n + 1))
 
-"""Turns one species' unknowns into the amplitudes of the modes of the Laplacian, and back."""
-struct Transform{N,F,B}
+"""
+Turns one species' unknowns into the amplitudes of the modes of the Laplacian, and back.
+
+If every axis is periodic, the modes are complex, and half of them, as the rest are conjugates.
+"""
+struct Transform{T,N,F,B}
     nodes::Array{Float64,N}
-    modes::Array{Float64,N}
+    modes::Array{T,N}
     forward::F
     backward::B
     period::Float64
 end
 
 function Transform(shape, symmetries)
-    nodes, modes = zeros(shape), zeros(shape)
+    nodes = zeros(shape)
+    period = Float64(prod(PERIOD[s](n) for (s, n) in zip(symmetries, shape)))
+    if all(==(:periodic), symmetries)
+        forward = FFTW.plan_rfft(nodes)
+        modes = forward * nodes
+        return Transform(nodes, modes, forward, FFTW.plan_brfft(modes, shape[1]), period)
+    end
+    modes = zeros(shape)
     forward = FFTW.plan_r2r(nodes, map(s -> TO_MODES[s], symmetries))
     backward = FFTW.plan_r2r(modes, map(s -> FROM_MODES[s], symmetries))
-    period = prod(PERIOD[s](n) for (s, n) in zip(symmetries, shape))
-    return Transform(nodes, modes, forward, backward, Float64(period))
+    return Transform(nodes, modes, forward, backward, period)
 end
 
-function to_modes!(modes, transform::Transform, nodes)
+function to_modes!(amplitudes, transform::Transform, nodes)
     copyto!(transform.nodes, nodes)
     mul!(transform.modes, transform.forward, transform.nodes)
-    @. transform.modes /= transform.period
-    copyto!(modes, transform.modes)
+    return unpack!(amplitudes, transform.modes, 1 / transform.period)
 end
 
-function from_modes!(nodes, transform::Transform, modes)
-    copyto!(transform.modes, modes)
+function from_modes!(nodes, transform::Transform, amplitudes)
+    pack!(transform.modes, amplitudes)
     mul!(transform.nodes, transform.backward, transform.modes)
     # Rounding can turn a zero into a tiny negative number, whose root is undefined.
     negligible = 1e-14 * maximum(abs, transform.nodes)
-    copyto!(nodes, transform.nodes)
-    nodes .= ifelse.(abs.(nodes) .< negligible, 0.0, nodes)
+    @inbounds @simd for i in eachindex(nodes, vec(transform.nodes))
+        value = transform.nodes[i]
+        nodes[i] = ifelse(abs(value) < negligible, 0.0, value)
+    end
+    return nodes
+end
+
+"""Set `amplitudes` to the real numbers in `modes`, times `scale`."""
+unpack!(amplitudes, modes::Array{Float64}, scale) = amplitudes .= vec(modes) .* scale
+function unpack!(amplitudes, modes::Array{ComplexF64}, scale)
+    checkbounds(amplitudes, 2 * length(modes))
+    @inbounds @simd for k in eachindex(modes)
+        amplitudes[2k-1], amplitudes[2k] = scale * real(modes[k]), scale * imag(modes[k])
+    end
+    return amplitudes
+end
+
+"""Undo [`unpack!`](@ref), but for the scale. Mixing complex eigenvectors leaves rounding."""
+pack!(modes::Array{Float64}, amplitudes) = vec(modes) .= real.(amplitudes)
+function pack!(modes::Array{ComplexF64}, amplitudes)
+    checkbounds(amplitudes, 2 * length(modes))
+    @inbounds @simd for k in eachindex(modes)
+        modes[k] = complex(real(amplitudes[2k-1]), real(amplitudes[2k]))
+    end
 end
 
 """The wavenumber of each of the modes along an axis with `count` unknowns."""
@@ -57,10 +89,14 @@ if the diffusion matrix's eigenvalues are.
 """
 struct LinearPart{T}
     rates::Vector{T}
+    # The rates without repeats, and the place in them of each mode's.
+    distinct::Vector{T}
+    places::Vector{Int}
     blocks::Vector{UnitRange{Int}} # each dynamic species' part of the unknowns
+    parts::Vector{UnitRange{Int}} # and of the modes
     # A species that doesn't diffuse isn't transformed, which would round its values.
     transforms::Vector{Union{Transform,Nothing}}
-    coupled::Vector{UnitRange{Int}} # the blocks of the species that cross-diffuse
+    coupled::Vector{UnitRange{Int}} # the parts of the species that cross-diffuse
     mixing::Matrix{T}
     unmixing::Matrix{T}
     scratch::Vector{T}
@@ -113,6 +149,7 @@ function linear_part(ode::SemiDiscrete)
     diffusivities[coupled, :] .= values
 
     transforms, rates = Union{Transform,Nothing}[], eltype(values)[]
+    parts = UnitRange{Int}[]
     for (m, i) in enumerate(dynamic)
         shape = Tuple(
             size(grid, d) - Dict(:periodic => ode.repeated[d], :even => 0, :odd => 2)[s] for
@@ -127,29 +164,40 @@ function linear_part(ode::SemiDiscrete)
             along = reshape(k .^ 2, ntuple(a -> a == d ? length(k) : 1, length(shape)))
             rate .-= diffusivities[m, d] .* along
         end
-        append!(rates, vec(rate))
         moves = m in coupled || any(!=(0), diffusivities[m, :])
         push!(transforms, moves ? Transform(shape, symmetries[m]) : nothing)
+        start = length(rates) + 1
+        append!(rates, mode_rates(transforms[end], rate))
+        push!(parts, start:length(rates))
     end
-    blocks = ode.blocks[dynamic]
+    distinct = unique(rates)
+    place = Dict(z => k for (k, z) in enumerate(distinct))
     return LinearPart(
         rates,
-        blocks,
+        distinct,
+        [place[z] for z in rates],
+        ode.blocks[dynamic],
+        parts,
         transforms,
-        blocks[coupled],
+        parts[coupled],
         mixing,
         inv(mixing),
         similar(rates),
     )
 end
 
+"""Return the rate of each amplitude, given those of the modes along each axis."""
+mode_rates(transform, rate) = vec(rate)
+mode_rates(transform::Transform{ComplexF64}, rate) =
+    repeat(vec(selectdim(rate, 1, 1:size(transform.modes, 1))); inner=2)
+
 """Set `v` to the amplitudes of the modes in the unknowns `y`."""
 function to_modes!(v, linear::LinearPart, y)
-    for (block, transform) in zip(linear.blocks, linear.transforms)
+    for (block, part, transform) in zip(linear.blocks, linear.parts, linear.transforms)
         if isnothing(transform)
-            copyto!(view(v, block), view(y, block))
+            copyto!(view(v, part), view(y, block))
         else
-            to_modes!(view(v, block), transform, view(y, block))
+            to_modes!(view(v, part), transform, view(y, block))
         end
     end
     return mix!(v, linear.unmixing, linear.coupled)
@@ -157,10 +205,14 @@ end
 
 """Set the unknowns `y` from the amplitudes `v` of the modes."""
 function from_modes!(y, linear::LinearPart, v)
-    mixed = mix!(copyto!(linear.scratch, v), linear.mixing, linear.coupled)
-    y .= real.(mixed)
-    for (block, transform) in zip(linear.blocks, linear.transforms)
-        isnothing(transform) || from_modes!(view(y, block), transform, view(y, block))
+    (; coupled, scratch) = linear
+    mixed = isempty(coupled) ? v : mix!(copyto!(scratch, v), linear.mixing, coupled)
+    for (block, part, transform) in zip(linear.blocks, linear.parts, linear.transforms)
+        if isnothing(transform)
+            view(y, block) .= real.(view(mixed, part))
+        else
+            from_modes!(view(y, block), transform, view(mixed, part))
+        end
     end
     return y
 end
@@ -225,8 +277,10 @@ function step!(out, s::Exponential, t, v, h, n1)
     # Each set is as large as the solution. The step and its half are in use, and perhaps their
     # doubles soon.
     length(s.coefficients) > 4 && !haskey(s.coefficients, rounded) && empty!(s.coefficients)
-    e, e2, q, f1, f2, f3 =
-        get!(() -> etdrk4_coefficients(rounded .* s.linear.rates), s.coefficients, rounded)
+    e, e2, q, f1, f2, f3 = get!(s.coefficients, rounded) do
+        (; distinct, places) = s.linear
+        map(c -> c[places], etdrk4_coefficients(rounded .* distinct))
+    end
     @. a = e2 * v + h * q * n1
     rest!(n2, s, t + h / 2, a)
     @. b = e2 * v + h * q * n2

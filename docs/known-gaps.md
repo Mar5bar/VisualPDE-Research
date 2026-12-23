@@ -27,7 +27,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Solvers (every backend)
 
-- **Optimisation** (ADR 0019). Python and Julia have been profiled, but MATLAB has not. `BDF` still spends most of its time factorising, which an iterative solver would avoid if it had a good preconditioner. The parts of equations that are repeated are computed once in Python only.
+- **Optimisation** (ADR 0019). Python and Julia have been profiled, but MATLAB has not. `BDF` still spends most of its time factorising, which an iterative solver would avoid if it had a good preconditioner. The parts of equations that are repeated are computed once in Python only. Julia's single loop (`kernel.jl`) doesn't cover masks, algebraic species or species that disagree on which axes are periodic.
 - `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (which the converter never writes).
 - Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly. The comparisons of the backends cover them on the two examples only, not the presets.
 - A constant divided by zero, such as `1/0`, is refused by name in Python. In Julia the solve fails, saying that it blew up.

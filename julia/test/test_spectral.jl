@@ -33,7 +33,7 @@ end
     u = [sin(3.0 * i^2 + j^3) for i in 1:6, j in 1:7]
     for symmetries in ((:periodic, :even), (:odd, :periodic), (:even, :odd))
         transform = Transform(size(u), symmetries)
-        modes = to_modes!(similar(u), transform, u)
+        modes = to_modes!(zeros(sizeof(transform.modes) ÷ 8), transform, u)
         @test close_to(from_modes!(similar(u), transform, modes), u; atol=1e-14)
     end
 end

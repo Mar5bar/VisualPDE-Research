@@ -11,6 +11,26 @@
 # Divergence terms use the conservative flux form, with half control volumes at non-periodic
 # boundaries (the standard vertex-centred finite-volume scheme).
 
+# The least work that is worth a thread of its own, in numbers to compute.
+const WORK_PER_THREAD = 20_000
+
+"""
+Call `f` with ranges that make up `range`, on several threads if there is enough work.
+
+`work` is how many numbers `f` computes for each member of `range`. A task that has `:one_thread` in
+its local storage uses no others, as in a sweep, whose runs share the threads out already.
+"""
+function in_parts(f::F, range, work=1) where {F}
+    count = min(Threads.nthreads(), length(range) * work ÷ WORK_PER_THREAD)
+    if count <= 1 || haskey(task_local_storage(), :one_thread)
+        return f(range)
+    end
+    Threads.@threads for k in 1:count
+        f(range[((k-1)*length(range)÷count+1):(k*length(range)÷count)])
+    end
+    return nothing
+end
+
 """
 The nodes along one axis of a field, as linear indices.
 
@@ -92,6 +112,11 @@ derivative!(out, u, line::Line, lo, hi, which) =
 """Set `out` to a derivative, given the neighbours `lo` and `hi` of every node."""
 difference!(out, lo, u, hi, h, which) = map!(difference(which, h), out, lo, vec(u), hi)
 
+"""
+Add `d/dx (D du/dx)` along an axis to `total` at the nodes that aren't at its ends.
+
+`D` is a number or a field. With a pair of numbers and of lines, add both axes' at once.
+"""
 function add_inner_divergence!(total, u, D::Float64, line::Line)
     s, scale = line.step, D / line.h^2
     for range in line.inner
@@ -110,12 +135,30 @@ function add_inner_divergence!(total, u, D, line::Line)
     end
 end
 
-"""Add `d/dx (D du/dx)` along an axis to `total`, with `D` a number or a field."""
-function add_flux_divergence!(total, u, D, line::Line, lo, hi, periodic, repeated)
+function add_inner_divergence!(total, u, D::NTuple{2,Float64}, (along, across)::NTuple{2,Line})
+    a, b, s = D[1] / along.h^2, D[2] / across.h^2, across.step
+    columns = length(along.inner)
+    for (column, range) in enumerate(along.inner)
+        if 1 < column < columns
+            @inbounds @simd for i in range
+                total[i] += a * (u[i+1] + u[i-1]) + b * (u[i+s] + u[i-s]) - 2 * (a + b) * u[i]
+            end
+            for i in (first(range) - 1, last(range) + 1)
+                total[i] += b * (u[i+s] - 2 * u[i] + u[i-s])
+            end
+        else
+            @inbounds @simd for i in range
+                total[i] += a * (u[i+1] - 2 * u[i] + u[i-1])
+            end
+        end
+    end
+end
+
+"""Add `d/dx (D du/dx)` along an axis to `total` at the nodes at its ends."""
+function add_end_divergence!(total, u, D, line::Line, lo, hi, periodic, repeated)
     s, h = line.step, line.h
     # The flux from node i to node j, which is one step up, times h.
     @inline flux(i, j) = 0.5 * (value_at(D, j) + value_at(D, i)) * (u[j] - u[i])
-    add_inner_divergence!(total, u, D, line)
     for (k, (first, last)) in enumerate(zip(line.lows, line.highs))
         up, down = flux(first, first + s), flux(last - s, last)
         if periodic && repeated
