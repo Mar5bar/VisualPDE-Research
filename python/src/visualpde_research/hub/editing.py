@@ -34,8 +34,8 @@ MATLAB_KEYWORDS = frozenset(
     )
 )
 MATLAB_LONGEST = 63
-# The derivative that a species' name may carry: u_x, u_yy, u_xb.
-_DERIVATIVE = re.compile(r"_(?:xx|yy|zz|[xyz](?:[bf]2?)?)")
+# The derivative that a species' name may carry: u_x, u_xy, u_xb.
+_DERIVATIVE = re.compile(r"_(?:[xyz]+|[xyz][bf]2?)")
 _LOOKS_DERIVED = re.compile(rf"{_DERIVATIVE.pattern}$")
 _IDENTIFIER = re.compile(r"[A-Za-z]\w*")
 _WORD = re.compile(rf"\b{_IDENTIFIER.pattern}\b")
@@ -91,10 +91,10 @@ def edit(spec: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
 
 
 def derivative_axis(word: str, species: Iterable[str]) -> str | None:
-    """Return the axis along which a word such as ``u_xx`` differentiates one of the species."""
+    """Return the last axis along which a word such as ``u_xy`` differentiates a species."""
     for name in species:
         if word.startswith(name) and _DERIVATIVE.fullmatch(word, len(name)):
-            return word[len(name) + 1]
+            return max(a for a in word[len(name) + 1 :] if a in COORDINATES)
     return None
 
 

@@ -6,6 +6,10 @@ function [Y, dt] = symplectic(ode, times, dt)
 %   model's fastest oscillation turns by one radian.
 
 groups = ode.separate();
+if isempty(dt) && ode.usesDt
+    error("visualpdeResearch:solve", ...
+        "symplectic can't choose the time step of equations that use it: pass dt.");
+end
 if isempty(dt)
     dt = resolvingStep(ode, groups, times(end) - ode.t0);
 end
@@ -21,7 +25,6 @@ kicked = cumsum(kick);
 [first, second] = deal(groups.nodes);
 t = ode.t0;
 y = ode.y0;
-rate = ode.rhs(t, y, [], groups(1).species);
 Y = zeros(numel(y), numel(times));
 for k = 1:numel(times)
     gap = times(k) - t;
@@ -30,13 +33,14 @@ for k = 1:numel(times)
         steps = ceil(gap / dt - 1e-9);
     end
     h = gap / max(steps, 1);
+    rate = ode.rhs(t, y, [], groups(1).species, h);
     for step = 1:steps
         start = t + (step - 1) * h;
         for s = 1:numel(kick)
             y(first) = y(first) + drift(s) * h * rate;
             y(second) = y(second) + ...
-                kick(s) * h * ode.rhs(start + drifted(s) * h, y, [], groups(2).species);
-            rate = ode.rhs(start + kicked(s) * h, y, [], groups(1).species);
+                kick(s) * h * ode.rhs(start + drifted(s) * h, y, [], groups(2).species, h);
+            rate = ode.rhs(start + kicked(s) * h, y, [], groups(1).species, h);
         end
         % The next step starts with these rates, as the second group has stopped changing.
         y(first) = y(first) + drift(end) * h * rate;

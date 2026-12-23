@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://visualpde.com/research/spec/0.1.2/schema.json",
+  "$id": "https://visualpde.com/research/spec/0.1.3/schema.json",
   "title": "VisualPDE Research problem specification",
   "description": "A language-neutral description of a system of PDEs. Each species u_i satisfies  tau_i d(u_i)/dt = sum_j div(D_ij grad u_j) + f_i  (dynamic)  or  tau_i u_i = sum_j div(D_ij grad u_j) + f_i  (algebraic). DRAFT v0: expect breaking changes before 1.0.",
   "type": "object",

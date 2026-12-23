@@ -4,16 +4,16 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Converter (`sim/scripts/RD/research_export.js` in the VisualPDE repo)
 
-- **Spec 0.1.2** isn't implemented in the converter: see the [plan](converter-plan.md). Until then its exports have no images, so presets that use them are refused, and no seeds.
+- **Untested in a real browser** since it was rebuilt: the export buttons, reading images and the handoff to the hub. Run `node --test research-export.test.mjs` in `sim/scripts/tests/preset-smoke` there.
 - **Noisy grid-step warning.** "The domain is not a whole number of grid steps" fires on about 1 in 5 presets, e.g. `heatEquation`. It's accurate, but it may need demoting to an informational note once the solvers define how they handle `L_x`.
-- **Invalid species names.** Unnamed slots are filled with `u`, `v`, `w`, …, whereas the web uses placeholders, and the web resets invalid names (e.g. `2u`) to the defaults while the converter passes them through.
-- **Periodic at one end.** `NavierStokes` and `differentialStiffness` export a species as periodic at only one end of an axis. The browser appears to clamp an unlisted side when the opposite one is given (`clampSpeciesToEdgeShader`), which is closer to a zero Neumann condition, so check what the converter should write.
+- **Names the web reserves.** The converter replaces unusable species names with the defaults, as the web does, but doesn't know the names that the web's shaders reserve. Exports from the page are unaffected, as the web has already replaced those.
+- **Combinations of conditions on a masked domain.** The web applies them on the sides of the box, but the spec applies them on the mask's boundary (ADR 0010), and the converter doesn't warn. No preset has them.
 - **`outputs.plot`** is not scanned for web-only features.
 - **The export buttons are hidden.** "Research spec" and "Open in hub" sit in the developer tools and appear only after `?research` (ADR 0006). A visible "Export to VisualPDE Research" button, and a download of generated code, wait until the backends are ready for general users. They aren't on the live website at all yet, so the hub's **New run** page, its help and `docs/getting-started.md` say that sending a model is on its way: update all three when it is.
 
 ## Spec
 
-- **Not defined:** `dt` in expressions, second-order one-sided derivatives (`u_xf2`), and initial states loaded from a file (`Banner`). `Conway` is a cellular automaton whose algebraic species uses its own last value, which the spec doesn't allow.
+- **Not defined:** initial states loaded from a file (`Banner`), and GLSL functions beyond those in `spec/README.md`, such as `step` and `mix`. `Conway` is a cellular automaton whose algebraic species uses its own last value, which the spec doesn't allow.
 - **Anisotropic diffusion length** isn't checked against `domain.dimension` by the schema or by `Problem`; `discretise` checks it in both backends.
 
 ## Python
@@ -24,8 +24,9 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Solvers (both backends)
 
-- `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (`NavierStokes`, `differentialStiffness`).
+- `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (which the converter never writes).
 - Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly. The comparison between Python and MATLAB covers them on the two examples only, not the presets.
+- Spectral space refuses derivatives of expressions, and of species beyond `u_x` and `u_xx` (ADR 0018).
 - `symplectic` (ADR 0016) suits only models whose species split into two groups that drive each other, 6 of the presets as they stand. Hamiltonian models that don't split, such as the nonlinear Schrödinger equation, would need an implicit method. Unlike the other methods, its default time step can differ between the backends by rounding.
 - In spectral space, integrals and means still use the trapezoidal rule, which is only second order for a species that is zero at the boundary. The hub's snapshots of a convergence check still interpolate linearly, so they overstate the differences between spectral solutions when the spacing doesn't divide every side.
 - The comparison between Python and MATLAB doesn't cover images, which the fixtures leave out. Each backend's own tests do.

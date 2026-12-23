@@ -1,4 +1,4 @@
-function [fn, used] = compileExpression(text, allowed, substitutions, special)
+function [fn, used] = compileExpression(text, allowed, substitutions, special, shift)
 %COMPILEEXPRESSION Compile a web-syntax expression into a function of named fields.
 %   [fn, used] = visualpdeResearch.compileExpression(text, allowed, substitutions) translates
 %   text (spec/README.md) into fn = @(v) ..., which reads each name n from the field v.v_n,
@@ -11,19 +11,55 @@ function [fn, used] = compileExpression(text, allowed, substitutions, special)
 %   holds its value. special("Int", f) is Int(f), special(u, [a b]) is u[a, b] or, for an
 %   image, u(a, b), and special(name, []) is a name that isn't in allowed; it returns "" for
 %   one it doesn't know.
+%
+%   Derivatives of expressions, such as (D*u_x)_x, are differences of the expression evaluated
+%   some half steps away along each axis (docs/decisions/0018). There, special takes the shift as
+%   its last argument, also for names in allowed, and returns "" for one that is the same
+%   everywhere. shift evaluates the whole expression that far away.
 
 arguments
     text (1,1) string
     allowed (1,:) string
     substitutions dictionary = dictionary(string.empty, string.empty)
-    special function_handle = @(~, ~) ""
+    special function_handle = @(~, ~, ~) ""
+    shift (1,2) double = [0 0]
 end
 
-[code, used] = translate(text, allowed, substitutions, special, 0);
-fn = str2func("@(v) visualpdeResearch.web.nanIfComplex(" + code + ")");
+[code, used] = translate(text, allowed, substitutions, special, 0, shift);
+fn = asFunction("visualpdeResearch.web.nanIfComplex(" + code + ")");
 end
 
-function [code, used] = translate(text, allowed, substitutions, special, depth)
+function fn = asFunction(code)
+% The function of v that evaluates translated code. MATLAB nests brackets at most 32 deep, so
+% deeper brackets, such as those of min(min(min(...))), are split into functions of their own.
+deepest = 30;
+text = char(code);
+depth = cumsum((text == '(') - (text == ')'));
+if max(depth) <= deepest
+    fn = str2func("@(v) " + code);
+    return
+end
+level = deepest / 2;
+parts = {};
+outer = "";
+next = 1;
+for open = find(text == '(' & depth == level)
+    closing = open - 1 + find(depth(open:end) < level, 1);
+    if max(depth(open:closing)) <= deepest
+        continue
+    end
+    % A function's name goes with its brackets, which may hold several arguments.
+    name = regexp(text(1:open - 1), '[A-Za-z][\w.]*$', "match", "once");
+    first = open - numel(name);
+    parts{end + 1} = asFunction(string(text(first:closing))); %#ok<AGROW>
+    outer = outer + text(next:first - 1) + "parts{" + numel(parts) + "}(v)";
+    next = closing + 1;
+end
+whole = str2func("@(v, parts) " + outer + text(next:end));
+fn = @(v) whole(v, parts);
+end
+
+function [code, used] = translate(text, allowed, substitutions, special, depth, shift)
 if depth > numEntries(substitutions)
     error("visualpdeResearch:expression", ...
         "The substitutions refer to each other in a cycle: %s", strjoin(keys(substitutions), ", "));
@@ -34,6 +70,14 @@ used = string.empty;
 k = 1;
 while k <= numel(tokens)
     tok = tokens(k);
+    [suffix, last] = derivativeSuffix(tokens, k);
+    if suffix ~= ""
+        operand = strjoin(tokens(k:last - 1), " ");
+        [parts(k), inner] = differentiated(operand, suffix);
+        used = [used inner]; %#ok<AGROW>
+        k = last + 1;
+        continue
+    end
     if ~isempty(regexp(tok, "^[A-Za-z_]", "once"))
         next = "";
         if k < numel(tokens)
@@ -47,7 +91,7 @@ while k <= numel(tokens)
                     "Write a value elsewhere as %s[X, Y], without brackets or commas inside: %s", ...
                     tok, text);
             end
-            name = special(tok, args);
+            name = special(tok, args, shift);
             if name == ""
                 error("visualpdeResearch:expression", "Can't evaluate %s%s...) in %s", tok, next, text);
             end
@@ -58,14 +102,28 @@ while k <= numel(tokens)
             parts(k) = functionName(tok, text);
             if any(tok == ["Bump" "Gauss"])
                 % These read the coordinates from the fields as well as their arguments.
-                parts(k) = parts(k) + "(v,";
+                fields = "v";
+                if any(shift)
+                    fields = "visualpdeResearch.web.moved(v," + mat2str(shift) + ")";
+                end
+                parts(k) = parts(k) + "(" + fields + ",";
                 k = k + 1;
             end
+        elseif any(tok == allowed) && any(shift) && any(tok == ["x" "y"])
+            parts(k) = compose("(v.v_%s+(%g)*v.v_d%s)", tok, shift(tok == ["x" "y"]) / 2, tok);
+            used = [used tok "d" + tok]; %#ok<AGROW>
         elseif any(tok == allowed)
-            parts(k) = "v.v_" + tok;
-            used(end + 1) = tok; %#ok<AGROW>
+            name = tok;
+            if any(shift)
+                moved = special(tok, [], shift);
+                if moved ~= ""
+                    name = moved;
+                end
+            end
+            parts(k) = "v.v_" + name;
+            used(end + 1) = name; %#ok<AGROW>
         elseif numEntries(substitutions) > 0 && isKey(substitutions, tok)
-            [inner, innerUsed] = translate(substitutions(tok), allowed, substitutions, special, depth + 1);
+            [inner, innerUsed] = translate(substitutions(tok), allowed, substitutions, special, depth + 1, shift);
             parts(k) = "(" + inner + ")";
             used = [used innerUsed]; %#ok<AGROW>
         elseif tok == "pi"
@@ -73,7 +131,7 @@ while k <= numel(tokens)
         elseif tok == "e"
             parts(k) = "exp(1)";
         else
-            name = special(tok, []);
+            name = special(tok, [], shift);
             if name == ""
                 error("visualpdeResearch:expression", "Undefined name %s in %s", tok, text);
             end
@@ -89,6 +147,55 @@ while k <= numel(tokens)
 end
 code = join(parts, "");
 used = reshape(unique(used), 1, []); % a row, for callers to loop over
+
+    function [total, names] = differentiated(operand, suffix)
+        % The difference that approximates a derivative of an expression.
+        axisNames = ["x" "y"];
+        [offsets, weights, orders] = visualpdeResearch.nodeWeights(suffix, [0 0], true);
+        missing = axisNames(orders > 0 & ~ismember(axisNames, allowed));
+        if ~isempty(missing)
+            error("visualpdeResearch:expression", "The domain has no %s, in %s", missing(1), text);
+        end
+        terms = strings(1, numel(weights));
+        names = "d" + axisNames(orders > 0);
+        for j = 1:numel(weights)
+            [term, reads] = translate( ...
+                operand, allowed, substitutions, special, depth, shift + offsets(j, :));
+            terms(j) = compose("(%.17g).*(%s)", weights(j), term);
+            names = [names reads]; %#ok<AGROW>
+        end
+        if any(startsWith(names, ["RAND" "WhiteNoise"]))
+            error("visualpdeResearch:expression", ...
+                "Random fields have no derivatives, in %s", text);
+        end
+        steps = compose("v.v_d%s.^%d", axisNames(:), orders(:));
+        total = "((" + strjoin(terms, "+") + ")./(" + strjoin(steps(orders > 0), ".*") + "))";
+    end
+end
+
+function [suffix, last] = derivativeSuffix(tokens, first)
+% The suffix of a derivative of an expression that starts at a token, as in (D*u_x)_x or
+% sin(u)_x, and where it is. The suffix is "" if there is none.
+suffix = "";
+last = first;
+open = first;
+if tokens(first) ~= "("
+    open = first + 1;
+    isCall = open <= numel(tokens) && tokens(open) == "(" && ...
+        ~isempty(regexp(tokens(first), "^[A-Za-z]", "once"));
+    if ~isCall
+        return
+    end
+end
+depth = cumsum((tokens == "(") - (tokens == ")"));
+closing = find(depth < depth(open) & (1:numel(tokens)) > open, 1);
+if isempty(closing) || closing == numel(tokens)
+    return
+end
+if ~isempty(regexp(tokens(closing + 1), "^_([xy]([fb]2?)?)+$", "once"))
+    last = closing + 1;
+    suffix = extractAfter(tokens(last), 1);
+end
 end
 
 function [args, last] = bracketed(tokens, first, text)
@@ -107,11 +214,12 @@ end
 end
 
 function name = functionName(tok, text)
-builtin = ["sin" "cos" "tan" "asin" "acos" "atan" "exp" "log" "sqrt" "sinh" "cosh" "tanh" ...
+builtin = ["sin" "cos" "tan" "asin" "acos" "exp" "log" "sqrt" "sinh" "cosh" "tanh" ...
     "abs" "sign" "floor" "ceil" "mod"];
 % The web's own functions; min and max take any number of arguments, unlike MATLAB's.
-web = dictionary(["H" "ind" "Bump" "Gauss" "fract" "pow" "min" "max"], ...
-    ["H" "ind" "Bump" "Gauss" "fract" "pow" "minimum" "maximum"]);
+web = dictionary( ...
+    ["H" "ind" "Bump" "Gauss" "fract" "pow" "min" "max" "atan" "clamp" "smoothstep"], ...
+    ["H" "ind" "Bump" "Gauss" "fract" "pow" "minimum" "maximum" "atan" "clamp" "smoothstep"]);
 if any(tok == builtin)
     name = tok;
 elseif isKey(web, tok)

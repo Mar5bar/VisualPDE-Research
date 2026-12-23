@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Wave equation with initial data",
   "domain": {
     "dimension": 2,

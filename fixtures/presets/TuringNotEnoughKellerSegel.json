@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Transient patterns: Keller–Segel",
   "domain": {
     "dimension": 2,
@@ -125,7 +125,5 @@
     },
     "exportedAt": null
   },
-  "_warnings": [
-    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
-  ]
+  "_warnings": []
 }

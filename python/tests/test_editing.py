@@ -18,7 +18,7 @@ def gray_scott() -> dict:
 
 def rate(spec: dict) -> np.ndarray:
     ode = discretise(Problem(spec), spacing=10)
-    return ode.rhs(ode.t0, ode.y0)
+    return ode.rhs(ode.t0, ode.y0, dt=0.1)
 
 
 def errors(spec: dict) -> dict[str, str]:

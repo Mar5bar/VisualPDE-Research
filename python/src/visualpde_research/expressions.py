@@ -1,7 +1,8 @@
 """Parsing the VisualPDE expression language into SymPy, and compiling it for NumPy.
 
-See spec/README.md for the language. Integrals (`Int`) and values elsewhere (`At`) can't be
-evaluated node by node, so `discretisation` replaces them before compiling.
+See spec/README.md for the language. Integrals (`Int`), values elsewhere (`At`) and derivatives
+of expressions (`Diff`) can't be evaluated node by node, so `discretisation` replaces them before
+compiling.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import cast
 
 import numpy as np
 import sympy as sp
+from sympy.core.symbol import Str
 from sympy.parsing.sympy_parser import convert_xor, parse_expr, standard_transformations
 
 # Smoothed Heaviside (GLSL smoothstep over [-0.01, 0.01]), indicator, and the web's helpers.
@@ -28,6 +30,19 @@ either = sp.Function("either")
 # Int(f) is an integral over the domain, and At(u, x, y) is u[x, y], a value elsewhere.
 Int = sp.Function("Int")
 At = sp.Function("At")
+# Diff(f, "xf2") is (f)_xf2, a derivative of an expression (see `derivatives`).
+Diff = sp.Function("Diff")
+# SymPy's own Min and Max compare their arguments, which is slow, and refuse some.
+minimum = sp.Function("min")
+maximum = sp.Function("max")
+clamp = sp.Function("clamp")
+smoothstep = sp.Function("smoothstep")
+
+
+def _atan(*args: sp.Expr, evaluate: bool = False) -> sp.Basic:
+    """Return ``atan(s)``, or the angle of the point (x, y) for ``atan(y, x)``, as in GLSL."""
+    return (sp.atan2 if len(args) == 2 else sp.atan)(*args, evaluate=evaluate)
+
 
 FUNCTIONS = {
     "sin": sp.sin,
@@ -35,7 +50,7 @@ FUNCTIONS = {
     "tan": sp.tan,
     "asin": sp.asin,
     "acos": sp.acos,
-    "atan": sp.atan,
+    "atan": _atan,
     "exp": sp.exp,
     "log": sp.log,
     "sqrt": sp.sqrt,
@@ -48,9 +63,11 @@ FUNCTIONS = {
     "ceil": sp.ceiling,
     "fract": fract,
     "pow": sp.Pow,
-    "min": sp.Min,
-    "max": sp.Max,
+    "min": minimum,
+    "max": maximum,
     "mod": sp.Mod,
+    "clamp": clamp,
+    "smoothstep": smoothstep,
     "H": H,
     "ind": ind,
     "Bump": Bump,
@@ -63,6 +80,8 @@ _TRANSFORMS = (*standard_transformations, convert_xor)
 # A species or image evaluated elsewhere: u[x + dx, y] and I_S(x/2, y/2).
 _LOOKUP = re.compile(r"\b([A-Za-z]\w*)\s*\[([^\[\],]*),([^\[\],]*)\]")
 _IMAGE_CALL = re.compile(r"\b(I_[ST][RGBA]?)\s*\(")
+# What follows the closing bracket of a derivative of an expression, as in (D*u_x)_x.
+_SUFFIX = re.compile(r"\)_((?:[xyz](?:[fb]2?)?)+)\b")
 _IDENT = re.compile(r"\b[A-Za-z]\w*\b")
 # SymPy's parser evaluates Python, so anything outside the web syntax is refused before it
 # runs: other characters, names starting with an underscore, and attribute access.
@@ -92,13 +111,14 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
     ValueError
         If the expression can't be parsed, or isn't in the web syntax.
     """
-    outside = _OUTSIDE_SYNTAX.search(_LOOKUP.sub(r"\1(\2,\3)", expr))
+    outside = _OUTSIDE_SYNTAX.search(_SUFFIX.sub(")", _LOOKUP.sub(r"\1(\2,\3)", expr)))
     if outside:
         raise ValueError(f"Expression {expr!r} has {outside.group()!r}, outside the web syntax")
     if re.search(r"(?<![<>=!])=(?!=)", expr):
         raise ValueError(f"Expression {expr!r} has '=': write == to compare")
     user = set(names)
-    text = _LOOKUP.sub(r"__at(\1,(\2),(\3))", expr.strip())
+    text, suffixes = _rewrite_derivatives(expr.strip())
+    text = _LOOKUP.sub(r"__at(\1,(\2),(\3))", text)
     text = _IMAGE_CALL.sub(lambda m: m[0] if m[1] in user else f"__at({m[1]},", text)
     local: dict[str, object] = dict(FUNCTIONS)
     local.update({k: v for k, v in CONSTANTS.items() if k not in user})
@@ -107,7 +127,8 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
     # every remaining unknown identifier a plain Symbol (SymPy otherwise treats names like
     # S, N, E, I, Q as its own objects).
     text = _rewrite_logic(text)
-    local |= {"__both": both, "__either": either, "__at": At}
+    local |= {"__both": both, "__either": either, "__at": At, "__diff": Diff}
+    local |= {f"__suffix_{s}": Str(s) for s in suffixes}
     for name in sorted(set(_IDENT.findall(text)), key=len, reverse=True):
         if name in local and name not in user:
             continue
@@ -127,6 +148,25 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
         if len(call.args) != 1:
             raise ValueError(f"Int takes one argument, not {len(call.args)}, in {expr!r}")
     return cast(sp.Expr, parsed)
+
+
+def _rewrite_derivatives(text: str) -> tuple[str, set[str]]:
+    """Rewrite ``(f)_x`` as a call, and list the suffixes found."""
+    suffixes = set()
+    while match := _SUFFIX.search(text):
+        depth, start = 1, match.start()
+        while depth and start:
+            start -= 1
+            depth += {")": 1, "(": -1}.get(text[start], 0)
+        if depth:
+            raise ValueError(f"Unmatched bracket before _{match[1]} in {text!r}")
+        # In sin(u)_x, the derivative is of sin(u).
+        name = re.search(r"[A-Za-z]\w*$", text[:start])
+        start = name.start() if name else start
+        operand = text[start : match.start() + 1]
+        text = f"{text[:start]}__diff({operand},__suffix_{match[1]}){text[match.end() :]}"
+        suffixes.add(match[1])
+    return text, suffixes
 
 
 def _rewrite_logic(text: str) -> str:
@@ -154,16 +194,18 @@ def _rewrite_logic(text: str) -> str:
     return text
 
 
-# Bump and Gauss with the coordinates made explicit, and n-ary min/max that broadcast.
+# Bump and Gauss with the coordinates made explicit.
 _BumpXY = sp.Function("BumpXY")
 _GaussXY = sp.Function("GaussXY")
-_MinN = sp.Function("MinN")
-_MaxN = sp.Function("MaxN")
 
 
 def _heaviside(s: np.ndarray, edge: float = 0.0) -> np.ndarray:
-    # GLSL smoothstep(-0.01, 0.01, s - edge), as on the web.
-    r = np.clip((s - edge + 0.01) / 0.02, 0.0, 1.0)
+    # As on the web.
+    return _smoothstep(-0.01, 0.01, s - edge)
+
+
+def _smoothstep(low: np.ndarray | float, high: np.ndarray | float, s: np.ndarray) -> np.ndarray:
+    r = np.clip((s - low) / (high - low), 0.0, 1.0)
     return r * r * (3.0 - 2.0 * r)
 
 
@@ -184,13 +226,15 @@ def _gauss(
 _NUMPY = {
     "H": _heaviside,
     "ind": lambda c: np.asarray(c, dtype=float),
+    "clamp": lambda s, low, high: np.minimum(np.maximum(s, low), high),
+    "smoothstep": _smoothstep,
     "fract": lambda s: s - np.floor(s),
     "both": lambda *a: functools.reduce(np.logical_and, a),
     "either": lambda *a: functools.reduce(np.logical_or, a),
     "BumpXY": _bump,
     "GaussXY": _gauss,
-    "MinN": lambda *a: functools.reduce(np.minimum, a),
-    "MaxN": lambda *a: functools.reduce(np.maximum, a),
+    "min": lambda *a: functools.reduce(np.minimum, a),
+    "max": lambda *a: functools.reduce(np.maximum, a),
 }
 
 
@@ -280,7 +324,7 @@ def numpy_function(expr: sp.Basic, args: list[str]) -> Callable[..., np.ndarray]
     callable
         A function of the named arguments that works elementwise on arrays.
     """
-    flat = _comparisons_as_functions(expr).replace(sp.Min, _MinN).replace(sp.Max, _MaxN)
+    flat = _comparisons_as_functions(expr)
     # Python evaluates integer powers exactly, so 9^9^9 would never finish; floats overflow.
     flat = flat.xreplace({n: sp.Float(n) for n in flat.atoms(sp.Integer)})
     if flat.has(sp.zoo, sp.nan):
@@ -293,6 +337,7 @@ __all__ = [
     "FUNCTIONS",
     "At",
     "Bump",
+    "Diff",
     "Gauss",
     "H",
     "Int",

@@ -40,6 +40,28 @@ classdef CompileExpressionTest < matlab.unittest.TestCase
             tc.verifyEqual(evaluate("H(s, 1)", "s", s + 1), evaluate("H(s)", "s", s), "AbsTol", 1e-14);
         end
 
+        function clampSmoothstepAndAtanAreThoseOfGlsl(tc)
+            s = [-1 0 0.25 0.5 1 2];
+            tc.verifyEqual(evaluate("clamp(s, 0, 0.5)", "s", s), [0 0 0.25 0.5 0.5 0.5]);
+            tc.verifyEqual(evaluate("smoothstep(0, 1, s)", "s", s), [0 0 0.15625 0.5 1 1], "AbsTol", 1e-14);
+            tc.verifyEqual(evaluate("atan(y, x) + atan(1)", "x", -1, "y", 1), pi, "AbsTol", 1e-14);
+        end
+
+        function powAndFractAreThoseOfGlsl(tc)
+            tc.verifyEqual(evaluate("pow(s, 2)", "s", [1 2 3]), [1 4 9], "AbsTol", 1e-14);
+            tc.verifyEqual(evaluate("fract(s)", "s", [-0.25 0 1.5]), [0.75 0 0.5], "AbsTol", 1e-14);
+        end
+
+        function bracketsNestDeeperThanMatlabAllows(tc)
+            nested = "s";
+            for k = 1:70
+                nested = "min(" + nested + ", " + k + " + s*(1 - (0)))";
+            end
+            tc.verifyEqual(evaluate(nested + " + (" + nested + ")", "s", [1 2 3]), [2 4 6]);
+            brackets = join(repmat("(", 1, 70), "") + "s" + join(repmat(" + 1)", 1, 70), "");
+            tc.verifyEqual(evaluate("2*" + brackets, "s", [1 2 3]), 2 * [71 72 73]);
+        end
+
         function indicatorAndMinMaxBroadcast(tc)
             x = [0 0.5 1];
             tc.verifyEqual(evaluate("ind(x > 0.25)", "x", x), [0 1 1]);

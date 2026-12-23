@@ -1,6 +1,6 @@
 # The VisualPDE Research problem specification
 
-**Status: draft v0.1.2.** Expect breaking changes before 1.0. The schema is
+**Status: draft v0.1.3.** Expect breaking changes before 1.0. The schema is
 [`visualpde-research.schema.json`](visualpde-research.schema.json), and every code in this repository
 reads this format.
 
@@ -58,12 +58,15 @@ Expressions use the VisualPDE web syntax, so that they can be copied straight fr
 - **Domain size:** `L_x`, `L_y`, `L_z` (side lengths), `L` (the longest side), `L_min` (the shortest side).
 - **Names:** the parameters, the substitutions and the species.
 - **Functions:**
-  - `sin cos tan exp log sqrt sinh cosh tanh` and `abs`;
-  - `min(a,b)`, `max(a,b)`, `mod(a,b)`;
+  - `sin cos tan asin acos atan exp log sqrt sinh cosh tanh`, `abs`, `sign`, `floor` and `ceil`;
+  - `fract(s)`, the fractional part `s - floor(s)`, and `pow(a,b)`, the same as `a^b`;
+  - `atan(y,x)`, the angle of the point $(x, y)$;
+  - `min(a,b)`, `max(a,b)`, `mod(a,b)`, and `clamp(s,a,b)`, the value in $[a, b]$ nearest to `s`;
+  - `smoothstep(a,b,s)`, which rises from 0 at `s = a` to 1 at `s = b` as $3r^2 - 2r^3$, where $r = (s-a)/(b-a)$;
   - `H(s)` and `H(s, a)`, a Heaviside step at 0 or at `a`, smoothed (smoothstep) over a distance of 0.01 either side of it;
   - `ind(condition)`, which is 1 if the condition holds and 0 otherwise;
   - `Bump(X,Y,r)` and `Gauss(X,Y,s[,s_y[,rho]])`.
-- **Derivatives of species:** first derivatives `u_x`, `u_y` (centred by default) and second derivatives `u_xx`, `u_yy`. Species names therefore shouldn't end in `_x`, `_y`, `_xx` or `_yy`.
+- **Derivatives of species:** first derivatives `u_x`, `u_y` (centred by default) and second derivatives `u_xx`, `u_yy`. Species names therefore shouldn't end in `_` and then only `x` and `y`, such as `_x` or `_xy`.
 
 ### Extensions
 
@@ -77,12 +80,18 @@ Every code must support the language above. These extensions are optional, and a
 | `integral` | `Int(f)` | The integral of $f$ over the domain. Not in initial or boundary conditions. |
 | `nonLocal` | `u[X, Y]` | The value of `u` at the point $(X, Y)$, interpolated linearly. It wraps on periodic axes and otherwise holds the value at the end. In 1D, `Y` is ignored. Not in initial or boundary conditions. |
 | `oneSidedDerivative` | `u_xf`, `u_xb` | First-order forward and backward differences. |
+| `secondOrderOneSidedDerivative` | `u_xf2`, `u_xb2` | Second-order forward and backward differences, from three nodes. |
+| `expressionDerivative` | `(D*u_x)_x`, `u_xy` | Derivatives of an expression in brackets, or of a function (`sin(u)_x`), and mixed or higher derivatives of a species. The suffix is a sequence of `x` and `y`, each optionally followed by `f`, `b`, `f2` or `b2` for a one-sided difference. A code may discretise the centred ones as it likes, to second order or better. Random fields have no derivatives. |
+| `timeStep` | `dt` | The length of the time step being taken, in the equations of a problem to be solved with fixed steps. A code must refuse to solve it with a method that adapts its steps. Not in initial or boundary conditions. |
 | `gridSpacing`, `gridSpacingInInitialCondition` | `dx`, `dy` | The grid spacing. |
 | `ghostBCs` | `{"type": "ghost"}` | A boundary condition whose `value` is that of the node one grid step beyond the side. |
 
 `interior` and `exterior` are 1 on the grid's inner and outermost nodes respectively, and 0 elsewhere. They aren't listed in `features`.
 
-A code must refuse a feature it doesn't support. The codes here refuse `initialStateFile` (an initial state loaded from a file), the web's `dt`, and its second-order one-sided derivatives (`u_xf2`).
+A code must refuse a feature it doesn't support. The converter also lists what the web allows but this spec doesn't define, so that codes refuse it by name:
+
+- `initialStateFile`: an initial state loaded from a file.
+- `webFunctions`: any other function that the web's shaders have, such as `step` and `mix`.
 
 ## Masked domains
 
@@ -93,7 +102,7 @@ With `domain.shape` set to `mask`, the domain is the part of the box where `doma
 - Periodic and ghost conditions aren't allowed.
 - When a mask changes in time, points that join the domain start from the value outside: the Dirichlet value, or zero.
 
-ADRs [0010](../docs/decisions/0010-algebraic-species-masks-and-periodicity.md) and [0011](../docs/decisions/0011-extensions.md) say how the codes here discretise all this.
+ADRs [0010](../docs/decisions/0010-algebraic-species-masks-and-periodicity.md), [0011](../docs/decisions/0011-extensions.md) and [0018](../docs/decisions/0018-derivatives-of-expressions-and-the-time-step.md) say how the codes here discretise all this.
 
 ## Versioning
 

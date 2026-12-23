@@ -12,7 +12,9 @@ function sol = solve(ode, options)
 %                  (docs/decisions/0005-run-directory.md, 0007, 0013 and 0016), or the name of another
 %                  MATLAB ODE solver such as "ode23t". A problem with a mask that changes in
 %                  time needs a fixed-step scheme, and one with white noise needs
-%                  "forwardEuler"; they default to it (docs/decisions/0011).
+%                  "forwardEuler"; they default to it (docs/decisions/0011). One whose
+%                  equations use the time step dt needs a fixed-step scheme or "symplectic",
+%                  and defaults to "rungeKutta4" (docs/decisions/0018).
 %     tEnd         The end time. Required if the spec's time.end is null.
 %     outputTimes  The times at which to record the solution, increasing and within the time
 %                  span: the spec's outputTimes, or 101 equally spaced times if there are
@@ -51,6 +53,8 @@ fixedSteps = ["forwardEuler" "adamsBashforth2" "midpoint" "rungeKutta4"];
 default = "RK45";
 if ~isempty(ode.noise) || ~isempty(ode.settle)
     default = "forwardEuler";
+elseif ode.usesDt
+    default = "rungeKutta4";
 end
 method = string(firstOf(options.method, hint(hints, "method"), default));
 if ~isempty(ode.noise) && method ~= "forwardEuler"
@@ -60,6 +64,11 @@ if ~isempty(ode.settle) && ~any(method == fixedSteps)
     error("visualpdeResearch:solve", ...
         "A mask that changes in time needs a fixed-step method (%s), not %s.", ...
         strjoin(fixedSteps, ", "), method);
+end
+if ode.usesDt && ~any(method == [fixedSteps "symplectic"])
+    error("visualpdeResearch:solve", ...
+        "The equations use the time step dt, so they need a method with fixed steps (%s), not %s.", ...
+        strjoin([fixedSteps "symplectic"], ", "), method);
 end
 times = options.outputTimes;
 if isempty(times) && isempty(options.tEnd) && isfield(spec, "time") && isfield(spec.time, "outputTimes")
@@ -111,11 +120,15 @@ else
         Y = adaptive(ode, times, tEnd, method, used);
     end
 end
+dt = [];
+if isfield(used, "dt")
+    dt = used.dt;
+end
 fields = struct();
 names = ode.problem.speciesNames;
 frames = cell(1, numel(times));
 for k = 1:numel(times)
-    frames{k} = ode.fields(times(k), Y(:, k));
+    frames{k} = ode.fields(times(k), Y(:, k), dt);
 end
 frames = [frames{:}];
 for name = names
@@ -123,7 +136,7 @@ for name = names
 end
 quantities = struct();
 for name = string(fieldnames(measures))'
-    quantities.(name) = arrayfun(@(k) measures.(name)(times(k), Y(:, k)), 1:numel(times));
+    quantities.(name) = arrayfun(@(k) measures.(name)(times(k), Y(:, k), dt), 1:numel(times));
 end
 sol = struct("t", times, "grid", ode.grid, "fields", fields, "options", used, ...
     "quantities", quantities);
@@ -149,7 +162,6 @@ Y = deval(result, times);
 end
 
 function Y = fixedStep(ode, times, dt, scheme)
-f = ode.rhs;
 if ~isempty(ode.noise)
     draw = ode.noise();
 end
@@ -162,10 +174,11 @@ for k = 1:numel(times)
     % Shorten the last step before each output time to land on it exactly.
     while target - t > 1e-12 * max(1, abs(target))
         h = min(dt, target - t);
+        f = @(t, y) ode.rhs(t, y, [], [], h);
         if isempty(ode.noise)
             k1 = f(t, y);
         else
-            k1 = f(t, y, draw(h));
+            k1 = ode.rhs(t, y, draw(h), [], h);
         end
         switch scheme
             case "forwardEuler"

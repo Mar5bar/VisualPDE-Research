@@ -51,6 +51,12 @@ def test_heaviside_is_the_web_smoothstep():
     np.testing.assert_allclose(evaluate("H(s, 1)", s=s + 1), evaluate("H(s)", s=s))
 
 
+def test_pow_and_fract_are_those_of_glsl():
+    s = np.array([-0.25, 0, 1.5])
+    np.testing.assert_allclose(evaluate("pow(s, 2)", s=s), s**2)
+    np.testing.assert_allclose(evaluate("fract(s)", s=s), [0.75, 0, 0.5])
+
+
 def test_indicator_and_minmax_broadcast():
     x = np.array([0.0, 0.5, 1.0])
     np.testing.assert_allclose(evaluate("ind(x > 0.25)", x=x), [0, 1, 1])

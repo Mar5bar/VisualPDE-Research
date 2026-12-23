@@ -240,9 +240,9 @@ class _Progress:
         self.last = -math.inf
 
     def watch(self, rhs: Callable[..., np.ndarray]) -> Callable[..., np.ndarray]:
-        def watched(t: float, *rest: Any) -> np.ndarray:
+        def watched(t: float, *rest: Any, **named: Any) -> np.ndarray:
             self.report(t)
-            return rhs(t, *rest)
+            return rhs(t, *rest, **named)
 
         return watched
 

@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Generalised wave pinning",
   "domain": {
     "dimension": 2,
@@ -196,9 +196,5 @@
     },
     "exportedAt": null
   },
-  "_warnings": [
-    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
-    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
-    "Uses image sampling I_S/I_T, which the research spec does not yet define."
-  ]
+  "_warnings": []
 }

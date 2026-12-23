@@ -10,9 +10,10 @@ import numpy as np
 import sympy as sp
 from sympy.printing.latex import LatexPrinter
 
+from ..derivatives import species_derivative
 from ..discretisation import IMAGE_NAME, RANDOM_NAME, SemiDiscrete, discretise, domain_bounds
 from ..expressions import At, parse_expression
-from ..integration import FIXED_STEP
+from ..integration import FIXED_STEP, USE_DT
 from ..problem import Problem
 from ..spec import SUPPORTED_FEATURES, SpecError, validate_spec
 from .editing import BUILT_IN, COORDINATES, derivative_axis
@@ -30,7 +31,8 @@ _FEATURES = {
     "images": _IMAGE,
     "integral": re.compile(r"\bInt\s*\("),
     "nonLocal": re.compile(r"\w\s*\["),
-    "gridSpacing": re.compile(r"\bd[xyt]\b"),
+    "gridSpacing": re.compile(r"\bd[xy]\b"),
+    "timeStep": re.compile(r"\bdt\b"),
 }
 # What can make an expression of uniform species vary in space, or change in time.
 _VARYING = re.compile(
@@ -45,9 +47,10 @@ def check(spec: dict[str, Any]) -> dict[str, Any]:
     where ``path`` names the field at fault (``species.0.reaction``) or is empty for the spec as
     a whole. ``needs`` says what the editor should ask for: the ``features`` in use, the
     ``images``, whether there is a ``random`` seed, the only ``methods`` that can solve it (None
-    for any), why the choices in ``unsuitable`` can't, and whether the solution will stay
-    ``uniform`` (`_uniform`). The last three are absent until the spec has no errors. A valid spec
-    also has ``bounds``, the evaluated ends of each side, or None if they can't be evaluated.
+    for any), whether the equations use the time step (``usesStep``), why the choices in
+    ``unsuitable`` can't, and whether the solution will stay ``uniform`` (`_uniform`). The last
+    four are absent until the spec has no errors. A valid spec also has ``bounds``, the evaluated
+    ends of each side, or None if they can't be evaluated.
     """
     try:
         validate_spec(spec)
@@ -102,13 +105,16 @@ def _check_model(spec: dict[str, Any], needs: dict[str, Any]) -> dict[str, Any]:
         # leave no nodes on one that coarse.
         masked = spec["domain"].get("shape", "box") == "mask"
         ode = discretise(problem, spacing=None if masked else COARSE)
-        ode.rhs(ode.t0, ode.y0)
+        ode.rhs(ode.t0, ode.y0, dt=1.0)
     except (ValueError, NotImplementedError, ArithmeticError, TypeError) as exc:
         return _failed(getattr(exc, "path", ""), exc) | {"tex": tex, "needs": needs}
     if ode.noise is not None:
         needs["methods"] = ["forwardEuler"]
+    elif ode.settle is not None:
+        needs["methods"] = list(FIXED_STEP)
     else:
-        needs["methods"] = None if ode.settle is None else list(FIXED_STEP)
+        needs["methods"] = list(USE_DT) if ode.uses_dt else None
+    needs["usesStep"] = ode.uses_dt
     needs["unsuitable"] = _unsuitable(problem, ode)
     needs["uniform"] = _uniform(spec, ode)
     return {"errors": [], "tex": tex, "needs": needs}
@@ -140,7 +146,7 @@ def _uniform(spec: dict[str, Any], ode: SemiDiscrete) -> dict[str, Any] | None:
     if any(_VARYING.search(str(e)) for p, e in _expressions(spec) if not p.startswith("domain")):
         return None
     size = max(1.0, float(np.abs(ode.y0).max(initial=0)))
-    changes = bool(np.abs(ode.rhs(ode.t0, ode.y0)).max(initial=0) > 1e-12 * size)
+    changes = bool(np.abs(ode.rhs(ode.t0, ode.y0, dt=1.0)).max(initial=0) > 1e-12 * size)
     sealed = all(
         c["type"] == "periodic" or (c["type"] == "neumann" and str(c["value"]).strip() == "0")
         for s in spec["species"]
@@ -192,16 +198,29 @@ def _undefined(parsed: sp.Basic, spec: dict[str, Any], names: list[str]) -> str 
 def used_features(spec: dict[str, Any]) -> list[str]:
     """List the extensions a valid spec uses, keeping any listed that the hub doesn't know."""
     names = {s["name"] for s in spec["species"]}
-    one_sided = re.compile(rf"\b({'|'.join(map(re.escape, names))})_[xy][bf]\b")
-    patterns = _FEATURES | {"oneSidedDerivative": one_sided}
+    one_sided = rf"\b({'|'.join(map(re.escape, names))})_[xy][bf]"
+    patterns = _FEATURES | {
+        "oneSidedDerivative": re.compile(rf"{one_sided}\b"),
+        "secondOrderOneSidedDerivative": re.compile(rf"{one_sided}2\b"),
+    }
     initial, elsewhere = set(), set()
     for path, text in _expressions(spec):
         found = {name for name, pattern in patterns.items() if pattern.search(str(text))}
         (initial if path.endswith(".initialCondition") else elsewhere).update(found)
     features = elsewhere | {f"{name}InInitialCondition" for name in initial - elsewhere}
+    if any(_differentiates(str(text), names) for _, text in _expressions(spec)):
+        features.add("expressionDerivative")
     if any(c["type"] == "ghost" for s in spec["species"] for c in s["boundaryConditions"].values()):
         features.add("ghostBCs")
     return sorted(features | (set(spec.get("features", [])) - SUPPORTED_FEATURES))
+
+
+def _differentiates(text: str, species: set[str]) -> bool:
+    """Say whether an expression has a derivative such as ``(u^2)_x``, ``u_xy`` or ``u_xxx``."""
+    if re.search(r"\)_[xy]", text):
+        return True
+    found = (species_derivative(word, species) for word in re.findall(r"\b[A-Za-z]\w*", text))
+    return any(f and re.fullmatch(r"(?!(.)\1?$)[xyz]+", f[1]) for f in found)
 
 
 def _failed(path: str, error: object) -> dict[str, Any]:
@@ -254,6 +273,7 @@ class _Printer(LatexPrinter):
         own = {
             "Int": self._integral,
             "At": self._value_elsewhere,
+            "Diff": self._derivative,
             "ind": self._indicator,
             "both": lambda e: self._joined(e, r" \wedge ", "either"),
             "either": lambda e: self._joined(e, r" \vee ", "both"),
@@ -272,6 +292,9 @@ class _Printer(LatexPrinter):
         field, *point = (self._print(a) for a in expr.args)
         return rf"{field}\left({', '.join(point)}\right)"
 
+    def _derivative(self, expr: Any) -> str:
+        return rf"\left({self._print(expr.args[0])}\right)_{{{expr.args[1]}}}"
+
     def _indicator(self, expr: Any) -> str:
         return rf"\mathbb{{1}}\left[{self._print(expr.args[0])}\right]"
 
@@ -283,7 +306,7 @@ class _Printer(LatexPrinter):
         return sign.join(parts)
 
     def _print_Symbol(self, expr: Any, style: str = "plain") -> str:  # noqa: N802
-        if expr.name in ("dx", "dy"):
+        if expr.name in ("dx", "dy", "dt"):
             return rf"\Delta {expr.name[1]}"
         if expr.name.startswith("WhiteNoise"):
             number = expr.name.removeprefix("WhiteNoise").strip("_")

@@ -408,7 +408,7 @@ classdef SolveTest < matlab.unittest.TestCase
                 tc.verifyTrue(all(cellfun(@(f) all(isfinite(f), "all"), values)), files(k).name);
                 ran = ran + 1;
             end
-            tc.verifyGreaterThanOrEqual(ran, 182);
+            tc.verifyGreaterThanOrEqual(ran, 224);
         end
     end
 

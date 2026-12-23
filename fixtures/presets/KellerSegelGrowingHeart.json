@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Keller–Segel in a growing heart",
   "domain": {
     "dimension": 2,
@@ -127,7 +127,6 @@
     "exportedAt": null
   },
   "_warnings": [
-    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results.",
     "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported."
   ]
 }

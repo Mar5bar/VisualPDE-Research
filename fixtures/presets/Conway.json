@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Conway's Game of Life",
   "domain": {
     "dimension": 2,
@@ -106,9 +106,6 @@
     "exportedAt": null
   },
   "_warnings": [
-    "Cellular automata mode has no PDE interpretation and is not supported.",
-    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define.",
-    "Uses non-local evaluation u[x,y], which the research spec does not yet define.",
-    "Uses the grid spacing or timestep (dx, dy, dt), which the research spec does not yet define."
+    "Cellular automata mode has no PDE interpretation and is not supported."
   ]
 }

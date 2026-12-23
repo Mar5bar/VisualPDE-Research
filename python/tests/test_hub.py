@@ -787,7 +787,7 @@ def test_features_in_use_match_those_the_converter_lists():
     for path in FIXTURES:
         spec = load(path)
         assert editor.used_features(spec | {"features": []}) == sorted(
-            set(spec["features"]) - {"initialStateFile"}
+            set(spec["features"]) & SUPPORTED_FEATURES
         ), path.stem
 
 
@@ -799,6 +799,7 @@ def test_checks_follow_the_extensions_as_they_are_typed():
         "images": [],
         "random": False,
         "methods": None,
+        "usesStep": False,
         "unsuitable": {"symplectic": needs["unsuitable"]["symplectic"]},
         "uniform": None,
     }
@@ -808,6 +809,16 @@ def test_checks_follow_the_extensions_as_they_are_typed():
     spec["species"][0]["reaction"] = "WhiteNoise"
     needs = editor.check(spec)["needs"]
     assert "whiteNoise" in needs["features"] and needs["methods"] == ["forwardEuler"]
+    spec["species"][0] |= {"reaction": "-T/dt + (T^2)_x + T_xf2", "initialCondition": "x"}
+    result = editor.check(spec)
+    assert result["errors"] == []
+    assert result["needs"]["features"] == [
+        "expressionDerivative",
+        "secondOrderOneSidedDerivative",
+        "timeStep",
+    ]
+    assert result["needs"]["usesStep"] and result["needs"]["methods"][0] == "rungeKutta4"
+    assert r"\left(T^{2}\right)_{x}" in result["tex"] and r"\Delta t" in result["tex"]
 
 
 def test_a_missing_image_is_asked_for_beside_its_field():

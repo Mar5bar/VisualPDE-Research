@@ -16,6 +16,8 @@ from .grid import Grid
 _IMPLICIT = {"BDF", "Radau"}
 # The browser's schemes, which take a fixed step dt (docs/decisions/0007).
 FIXED_STEP = ("forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4")
+# The methods that can solve equations that use dt (docs/decisions/0018).
+USE_DT = ("rungeKutta4", "midpoint", "adamsBashforth2", "forwardEuler", "symplectic")
 # The method S6 of Blanes and Moan (2002, J. Comput. Appl. Math. 142, 313-330), as steps of
 # the first group of species (_DRIFT) between those of the second (_KICK).
 _DRIFT = (0.0792036964311957, 0.353172906049774, -0.0420650803577195)
@@ -77,7 +79,9 @@ def solve(
         (docs/decisions/0005-run-directory.md and 0007), or any other method of
         `scipy.integrate.solve_ivp`. A problem with a mask that changes in time needs a
         fixed-step scheme, and one with white noise needs ``"forwardEuler"``; they default
-        to it (docs/decisions/0011).
+        to it (docs/decisions/0011). One whose equations use the time step ``dt`` needs a
+        fixed-step scheme or ``"symplectic"``, and defaults to ``"rungeKutta4"``
+        (docs/decisions/0018).
     t_end : float, optional
         The end time. Required if the spec's ``time.end`` is null.
     output_times : array_like, optional
@@ -112,12 +116,18 @@ def solve(
     spec = ode.problem.spec
     hints = spec.get("solver", {})
     needs_steps = ode.noise is not None or ode.settle is not None
-    chosen: str = _first(method, hints.get("method"), "forwardEuler" if needs_steps else "RK45")
+    default = "forwardEuler" if needs_steps else "rungeKutta4" if ode.uses_dt else "RK45"
+    chosen: str = _first(method, hints.get("method"), default)
     if ode.noise is not None and chosen != "forwardEuler":
         raise ValueError(f"White noise needs the method forwardEuler, not {chosen}")
     if ode.settle is not None and chosen not in FIXED_STEP:
         raise ValueError(
             f"A mask that changes in time needs a fixed-step method {FIXED_STEP}, not {chosen}"
+        )
+    if ode.uses_dt and chosen not in USE_DT:
+        raise ValueError(
+            f"The equations use the time step dt, so they need a method with fixed steps {USE_DT}, "
+            f"not {chosen}"
         )
     if ode.space == "spectral" and chosen in _IMPLICIT:
         raise ValueError(f"{chosen} is too slow in spectral space: use ETDRK4 or RK45")
@@ -154,6 +164,10 @@ def solve(
     elif chosen == "symplectic":
         groups = ode.separate()
         dt = _first(dt, hints.get("dt"))
+        if dt is None and ode.uses_dt:
+            raise ValueError(
+                "symplectic can't choose the time step of equations that use it: pass dt"
+            )
         if dt is None:
             dt = _resolving_step(ode, groups, times[-1] - ode.t0)
         options["dt"] = dt
@@ -170,10 +184,10 @@ def solve(
             if tolerances[1] <= 0:  # SciPy would never finish where the solution is zero
                 raise ValueError(f"{chosen} needs an absolute tolerance above zero")
             ys = _solve_ivp(ode, chosen, times, t_end, *tolerances)
-    frames = [ode.fields(t, y) for t, y in zip(times, ys, strict=True)]
+    frames = [ode.fields(t, y, options.get("dt")) for t, y in zip(times, ys, strict=True)]
     fields = {name: np.stack([f[name] for f in frames]) for name in ode.problem.species_names}
     measured = {
-        name: np.array([measure(t, y) for t, y in zip(times, ys, strict=True)])
+        name: np.array([measure(t, y, options.get("dt")) for t, y in zip(times, ys, strict=True)])
         for name, measure in measures.items()
     }
     return Solution(times, ode.grid, fields, options, measured)
@@ -297,7 +311,6 @@ def _etdrk4_coefficients(z: np.ndarray) -> tuple[np.ndarray, ...]:
 
 def _fixed_step(ode: SemiDiscrete, times: np.ndarray, dt: float, scheme: str) -> list[np.ndarray]:
     draw = None if ode.noise is None else ode.noise()
-    f = ode.rhs
     t, y = ode.t0, ode.y0.copy()
     previous: tuple[np.ndarray, float] | None = None  # AB2's slope and step from the last step
     out = []
@@ -305,6 +318,7 @@ def _fixed_step(ode: SemiDiscrete, times: np.ndarray, dt: float, scheme: str) ->
         # Shorten the last step before each output time to land on it exactly.
         while target - t > 1e-12 * max(1.0, abs(target)):
             h = min(dt, target - t)
+            f = functools.partial(ode.rhs, dt=h)
             k1 = f(t, y) if draw is None else f(t, y, draw(h))
             match scheme:
                 case "forwardEuler":
@@ -373,22 +387,23 @@ def _symplectic(
     """Integrate with a fourth-order symplectic method (docs/decisions/0016)."""
     first, second = groups
     t, y = ode.t0, ode.y0.copy()
-    # Each group's rates depend on time as if it moved with the other group.
-    rate = ode.rhs(t, y, None, first.species)
     out = []
     for target in times:
         gap = target - t
         steps = int(np.ceil(gap / dt - 1e-9)) if gap > 1e-12 * max(1.0, abs(target)) else 0
+        h = gap / max(steps, 1)
+        # Each group's rates depend on time as if it moved with the other group.
+        rate = ode.rhs(t, y, None, first.species, h)
         for k in range(steps):
-            h = gap / steps
             start = t + k * h
             drifted = kicked = 0.0
             for drift, kick in zip(_DRIFT, _KICK, strict=False):
                 y[first.nodes] += drift * h * rate
                 drifted += drift
-                y[second.nodes] += kick * h * ode.rhs(start + drifted * h, y, None, second.species)
+                at = start + drifted * h
+                y[second.nodes] += kick * h * ode.rhs(at, y, None, second.species, h)
                 kicked += kick
-                rate = ode.rhs(start + kicked * h, y, None, first.species)
+                rate = ode.rhs(start + kicked * h, y, None, first.species, h)
             # The next step starts with these rates, as the second group has stopped changing.
             y[first.nodes] += _DRIFT[-1] * h * rate
             if not np.isfinite(y).all():

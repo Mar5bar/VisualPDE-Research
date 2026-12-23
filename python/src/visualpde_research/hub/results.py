@@ -73,8 +73,9 @@ def field(directory: Path, expression: str, index: int) -> np.ndarray:
         return stored(path, expression, index)
     ode = _discretised(directory)
     y = _unknowns(path, ode, index)
-    t = outline(path)["t"][index]
-    return _working(expression, lambda: ode.expression(expression)(t, y))
+    found = outline(path)
+    t, dt = found["t"][index], found["attributes"].get("dt")
+    return _working(expression, lambda: ode.expression(expression)(t, y, dt))
 
 
 def history(directory: Path, expression: str, reduce: str) -> dict[str, Any]:
@@ -85,7 +86,8 @@ def history(directory: Path, expression: str, reduce: str) -> dict[str, Any]:
     """
     path = directory / "result.h5"
     ode = _discretised(directory)
-    times = outline(path)["t"]
+    found = outline(path)
+    times, dt = found["t"], found["attributes"].get("dt")
 
     def evaluate() -> dict[str, Any]:
         measure = ode.quantity(expression, reduce)
@@ -93,7 +95,7 @@ def history(directory: Path, expression: str, reduce: str) -> dict[str, Any]:
             f"abs({expression})", reduce if reduce in ("mean", "integral") else "max"
         )
         states = ((t, _unknowns(path, ode, k)) for k, t in enumerate(times))
-        values, sizes = np.transpose([(measure(t, y), size(t, y)) for t, y in states])
+        values, sizes = np.transpose([(measure(t, y, dt), size(t, y, dt)) for t, y in states])
         return {
             "t": times,
             # JSON has no NaN or infinity.

@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Gray–Scott",
   "domain": {
     "dimension": 2,
@@ -121,7 +121,6 @@
     "exportedAt": null
   },
   "_warnings": [
-    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported.",
-    "Uses image sampling I_S/I_T, which the research spec does not yet define."
+    "The domain is not a whole number of grid steps, so the web simulates a slightly smaller domain (webPoints × spacing) than the one exported."
   ]
 }

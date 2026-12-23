@@ -69,7 +69,9 @@ def all_measures(spec: dict[str, Any], own: dict[str, dict[str, str]]) -> dict[s
         ode = discretise(Problem(spec))
         for name, measure in own.items():
             try:
-                ode.quantity(measure["expression"], measure["reduce"])(ode.t0, ode.y0)
+                # Any step will do, as only the expression is being checked.
+                step = 1.0 if ode.uses_dt else None
+                ode.quantity(measure["expression"], measure["reduce"])(ode.t0, ode.y0, step)
             except (ValueError, NotImplementedError, ArithmeticError, TypeError) as exc:
                 raise ValueError(f"The measure {name} doesn't work: {exc}") from exc
     return standard | own

@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Aperiodic tiling",
   "domain": {
     "dimension": 2,
@@ -105,7 +105,5 @@
     },
     "exportedAt": null
   },
-  "_warnings": [
-    "Uses image sampling I_S/I_T, which the research spec does not yet define."
-  ]
+  "_warnings": []
 }

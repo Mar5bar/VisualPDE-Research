@@ -1,0 +1,241 @@
+{
+  "specVersion": "0.1.3",
+  "title": "Cooling a hot pin-fin array",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        3
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(3)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.01
+  },
+  "parameters": {
+    "U": {
+      "value": "0.6",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "nu": {
+      "value": "0.0001",
+      "range": {
+        "min": 0.00005,
+        "max": 0.002
+      }
+    },
+    "kap": {
+      "value": "0.0001"
+    },
+    "D": {
+      "value": "0.0001"
+    },
+    "lambda": {
+      "value": "0"
+    },
+    "rp": {
+      "value": "0.08"
+    },
+    "kh": {
+      "value": "20"
+    },
+    "c": {
+      "value": "12"
+    },
+    "nu_s": {
+      "value": "0.01"
+    },
+    "l_s": {
+      "value": "0.25"
+    }
+  },
+  "substitutions": {
+    "sc": "min(L_x/3,L_y/2)",
+    "xg": "(x-L_x/2)/sc+1.5",
+    "yg": "y/sc",
+    "c0": "sqrt((xg-0.8)^2+(yg-(-0.3))^2)-rp",
+    "c1": "sqrt((xg-0.8)^2+(yg-(0.3))^2)-rp",
+    "c2": "sqrt((xg-1.25)^2+(yg-(0.0))^2)-rp",
+    "c3": "sqrt((xg-1.25)^2+(yg-(-0.6))^2)-rp",
+    "c4": "sqrt((xg-1.25)^2+(yg-(0.6))^2)-rp",
+    "c5": "sqrt((xg-1.7)^2+(yg-(-0.3))^2)-rp",
+    "c6": "sqrt((xg-1.7)^2+(yg-(0.3))^2)-rp",
+    "pins": "min(min(min(min(min(min(c0,c1),c2),c3),c4),c5),c6)",
+    "pin": "smoothstep(-dx,dx,-sc*pins)",
+    "chi": "max(smoothstep(-dx,dx,sc*(abs(yg)-0.85)),pin)",
+    "dp": "abs(yg)",
+    "U_in": "U",
+    "sigma": "0.0",
+    "A_u": "(2*(u*u_x+v*u_y)+max(u,0)*u_xb2+min(u,0)*u_xf2+max(v,0)*u_yb2+min(v,0)*u_yf2)/3",
+    "A_v": "(2*(u*v_x+v*v_y)+max(u,0)*v_xb2+min(u,0)*v_xf2+max(v,0)*v_yb2+min(v,0)*v_yf2)/3",
+    "A_S": "(2*(u*S_x+v*S_y)+(max(u,0)+0.05)*S_xb2+(min(u,0)-0.05)*S_xf2+(max(v,0)+0.05)*S_yb2+(min(v,0)-0.05)*S_yf2)/3",
+    "eta": "dt"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_u - p_x - chi*(u-(0))/eta",
+      "initialCondition": "U*(1-chi)",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "U*(1-smoothstep(-dx,dx,sc*(dp-0.85)))"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_v - p_y - chi*(v-(0))/eta",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "p",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-c^2*(u_x+v_y)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_S - (0+100*nu_s*sigma)*S + kh*pin*(1-S)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "nu+nu_s*sigma",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "nu+nu_s*sigma",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "nu+nu_s*sigma",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "kap"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "S",
+    "colourmap": "iris",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
+  },
+  "features": [
+    "gridSpacing",
+    "timeStep",
+    "secondOrderOneSidedDerivative"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "CatLiqPinFins",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "rungeKutta4",
+      "dt": 0.0008
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

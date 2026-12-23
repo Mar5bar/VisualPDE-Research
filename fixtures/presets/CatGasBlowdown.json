@@ -1,0 +1,308 @@
+{
+  "specVersion": "0.1.3",
+  "title": "Venting a pressure vessel",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        3
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(3)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.01
+  },
+  "parameters": {
+    "PR": {
+      "value": "1.8",
+      "range": {
+        "min": 1,
+        "max": 2.5
+      }
+    },
+    "to": {
+      "value": "0.3",
+      "range": {
+        "min": 0.02,
+        "max": 1
+      }
+    },
+    "hd": {
+      "value": "0.16",
+      "range": {
+        "min": 0.06,
+        "max": 0.3
+      }
+    },
+    "c0": {
+      "value": "2"
+    },
+    "p0": {
+      "value": "c0^2/gam"
+    },
+    "nu": {
+      "value": "0.0002"
+    },
+    "kap": {
+      "value": "0.0002"
+    },
+    "D": {
+      "value": "0.00001"
+    },
+    "lambda": {
+      "value": "0.1"
+    },
+    "T": {
+      "value": "8"
+    },
+    "Topen": {
+      "value": "5"
+    },
+    "xc": {
+      "value": "0.75"
+    },
+    "Rv": {
+      "value": "0.55"
+    },
+    "kc": {
+      "value": "2"
+    },
+    "gam": {
+      "value": "1.4"
+    },
+    "T0": {
+      "value": "p0"
+    },
+    "nu_s": {
+      "value": "0.01"
+    },
+    "l_s": {
+      "value": "0.25"
+    },
+    "k_s": {
+      "value": "4"
+    }
+  },
+  "substitutions": {
+    "sc": "min(L_x/3,L_y/2)",
+    "xg": "(x-L_x/2)/sc+1.5",
+    "yg": "y/sc",
+    "ves": "sqrt((xg-xc)^2+yg^2)-Rv",
+    "duct": "max(abs(yg)-hd/2,abs(xg-(xc+Rv+0.2))-0.3)",
+    "hm": "clamp(0.5+0.5*(duct-ves)/0.05,0,1)",
+    "fl": "duct*(1-hm)+ves*hm-0.05*hm*(1-hm)",
+    "inside": "1-smoothstep(-dx,dx,sc*ves)",
+    "gate": "smoothstep(0,to,mod(t,T))*(1-smoothstep(Topen,Topen+0.05,mod(t,T)))",
+    "chi": "max(ind(xg<xc+Rv+0.3)*smoothstep(-dx,dx,sc*fl),(1-gate)*smoothstep(-dx,dx,sc*(0.03-abs(xg-(xc+Rv+0.2)))))",
+    "chg": "inside*(1-gate)",
+    "dp": "abs(yg)",
+    "sigma": "max(smoothstep(L_x-l_s,L_x,x),smoothstep(L_y/2-l_s,L_y/2,abs(y)))",
+    "A_rho": "(2*(u*rho_x+v*rho_y)+max(u,0)*rho_xb2+min(u,0)*rho_xf2+max(v,0)*rho_yb2+min(v,0)*rho_yf2)/3",
+    "A_u": "(2*(u*u_x+v*u_y)+max(u,0)*u_xb2+min(u,0)*u_xf2+max(v,0)*u_yb2+min(v,0)*u_yf2)/3",
+    "A_v": "(2*(u*v_x+v*v_y)+max(u,0)*v_xb2+min(u,0)*v_xf2+max(v,0)*v_yb2+min(v,0)*v_yf2)/3",
+    "A_p": "(2*(u*p_x+v*p_y)+max(u,0)*p_xb2+min(u,0)*p_xf2+max(v,0)*p_yb2+min(v,0)*p_yf2)/3",
+    "A_S": "(2*(u*S_x+v*S_y)+(max(u,0)+0.05)*S_xb2+(min(u,0)-0.05)*S_xf2+(max(v,0)+0.05)*S_yb2+(min(v,0)-0.05)*S_yf2)/3",
+    "eta": "dt",
+    "divu": "u_x+v_y"
+  },
+  "species": [
+    {
+      "name": "rho",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_rho - rho*divu - k_s*sigma*(rho-1) + kc*chg*(PR-rho)",
+      "initialCondition": "1+(PR-1)*inside",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_u - p_x/rho - chi*(u-(0))/eta",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_v - p_y/rho - chi*(v-(0))/eta",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "p",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_p - gam*p*divu - k_s*sigma*(p-p0) + kc*chg*(PR*p0-p)",
+      "initialCondition": "p0*(1+(PR-1)*inside)",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "p0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "p0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "p0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "p0"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_S - chi*S/eta - (lambda+100*nu_s*sigma)*S + kc*chg*(0.75+0.2*sin(2*pi*xg/0.2)*sin(2*pi*yg/0.2)-S)",
+      "initialCondition": "inside*(0.75+0.2*sin(2*pi*x/0.2)*sin(2*pi*y/0.2))",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "kap",
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "nu+nu_s*sigma",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "nu+nu_s*sigma",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "kap",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "(1-chi)*S*(0.3+0.7*clamp((rho-1)/(PR-1+0.001),0,1)+0.5*min(sqrt(u^2+v^2)/c0,1))",
+    "colourmap": "iris",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      0.95
+    ]
+  },
+  "features": [
+    "gridSpacing",
+    "timeStep",
+    "secondOrderOneSidedDerivative"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "CatGasBlowdown",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "rungeKutta4",
+      "dt": 0.0015
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

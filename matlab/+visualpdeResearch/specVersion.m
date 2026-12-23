@@ -1,4 +1,4 @@
 function v = specVersion()
 %SPECVERSION The VisualPDE Research spec version that this MATLAB code reads.
-v = "0.1.2";
+v = "0.1.3";
 end

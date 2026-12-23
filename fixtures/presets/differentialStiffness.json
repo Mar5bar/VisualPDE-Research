@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Beams with differential stiffness",
   "domain": {
     "dimension": 1,
@@ -44,7 +44,8 @@
           "value": "0.2*sin(2*t)"
         },
         "right": {
-          "type": "periodic"
+          "type": "neumann",
+          "value": "0"
         }
       }
     },
@@ -56,7 +57,8 @@
       "initialCondition": "0",
       "boundaryConditions": {
         "left": {
-          "type": "periodic"
+          "type": "neumann",
+          "value": "0"
         },
         "right": {
           "type": "neumann",
@@ -72,7 +74,8 @@
       "initialCondition": "0",
       "boundaryConditions": {
         "left": {
-          "type": "periodic"
+          "type": "neumann",
+          "value": "0"
         },
         "right": {
           "type": "neumann",

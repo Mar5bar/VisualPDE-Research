@@ -93,6 +93,7 @@ Choose the browser's grid and method only to reproduce what you saw on VisualPDE
 
 - **White noise** (`WhiteNoise` in an equation) works only with forward Euler, which then becomes the Euler–Maruyama method. The noise is drawn afresh on every grid and at every step, so solutions on different grids can't be compared, and the hub doesn't offer a convergence check.
 - **A domain that changes in time** (one whose expression uses `t` or a species) works only with the browser's methods, as the adaptive ones can't step across a sudden change in the domain.
+- **The time step in an equation** (`dt`, which the website's flow models use to hold fluid still inside walls) works only with methods that take fixed steps: the browser's, with Runge–Kutta 4 as the default, or Symplectic if you give it a time step. The equations then depend on the step you choose, so a smaller step solves a slightly different problem.
 
 The hub offers only the methods that suit the model.
 

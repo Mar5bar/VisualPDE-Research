@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Growth in a harsh environment",
   "domain": {
     "dimension": 1,
@@ -71,6 +71,9 @@
       1
     ]
   },
+  "random": {
+    "seed": 1
+  },
   "features": [
     "randomInInitialCondition"
   ],
@@ -84,7 +87,5 @@
     },
     "exportedAt": null
   },
-  "_warnings": [
-    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
-  ]
+  "_warnings": []
 }

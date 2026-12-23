@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Gierer–Meinhardt with stripes",
   "domain": {
     "dimension": 2,
@@ -136,7 +136,5 @@
     },
     "exportedAt": null
   },
-  "_warnings": [
-    "Initial conditions use random fields RAND/RANDN, which the research spec does not yet define."
-  ]
+  "_warnings": []
 }

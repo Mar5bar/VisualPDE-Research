@@ -31,9 +31,12 @@ function ode = discretise(prob, spacing, options)
 %   rates that depend only on the other, or is an error if there are none (docs/decisions/0016).
 %   Each has fields species, their indices, and nodes, where their unknowns are in y.
 %   ode.rhs(t, y, [], species) gives only the rates of the listed species.
-%   ode.quantity(expression, reduce) returns a function of t and y that reduces an expression in
-%   the spec's language to a number: its "mean", "integral", "max", "min" or "std" (standard
-%   deviation) over the domain.
+%   If ode.usesDt is true, the equations use the time step dt, and only a method with fixed steps
+%   can solve them (docs/decisions/0018). Then ode.rhs(t, y, [], [], dt) and ode.fields(t, y, dt)
+%   need its value.
+%   ode.quantity(expression, reduce) returns a function of t, y and, optionally, dt that
+%   reduces an expression in the spec's language to a number: its "mean", "integral", "max",
+%   "min" or "std" (standard deviation) over the domain.
 %   Two more fields are empty unless the problem needs them (docs/decisions/0011):
 %     noise   For white noise, draw = ode.noise() starts the random stream, and
 %             ode.rhs(t, y, draw(dt)) adds the noise for a step of length dt.
@@ -128,7 +131,8 @@ for d = find(shared)
 end
 
 % The fields computed from others when an expression needs them, such as derivatives: the names
-% they read, how to evaluate them, and the species they differentiate (0 for none). base gains
+% they read, how to evaluate them, the species they differentiate (0 for none), and how many
+% nodes away along each axis they read it, if that isn't only the nearest. base gains
 % fields that never change, such as images, in the same way.
 derived = struct();
 for i = 1:n
@@ -143,7 +147,7 @@ known = [extractAfter(string(fieldnames(base))', "v_") "t"];
 noiseNames = ["WhiteNoise" "WhiteNoise_" + (1:4)];
 noiseIndex = [1 1:4];
 noDerivatives = [known names];
-everything = [noDerivatives string(fieldnames(derived))' noiseNames];
+everything = [noDerivatives string(fieldnames(derived))' noiseNames "dt"];
 
 reactions = cell(1, n);
 timescales = cell(1, n);
@@ -180,6 +184,7 @@ if isempty(dynamic)
 end
 closures = cellfun(@reached, used, UniformOutput=false);
 gradients = cellfun(@differentiated, closures, UniformOutput=false);
+usesDt = ~isfield(base, "v_dt") && any([closures{:}] == "dt");
 noisy = reshape(intersect(noiseNames, [closures{:}]), 1, []);
 if any(ismember(noisy, [strings(1, 0) closures{~isDynamic}]))
     error("visualpdeResearch:notImplemented", "Algebraic species can't use WhiteNoise.");
@@ -235,10 +240,14 @@ for i = dynamic
 end
 offsets = cumsum([0 cellfun(@nnz, masks)]);
 
-    function [fn, names_] = compiled(text, allowed, random)
-        % Compile an expression, naming any fields it needs that aren't in allowed.
-        [fn, names_] = visualpdeResearch.compileExpression( ...
-            text, allowed, subs, @(name, args) special(name, args, allowed, random));
+    function [fn, names_] = compiled(text, allowed, random, shift)
+        % Compile an expression, naming any fields it needs that aren't in allowed. It is
+        % evaluated shift half steps away along each axis.
+        if nargin < 4
+            shift = [0 0];
+        end
+        [fn, names_] = visualpdeResearch.compileExpression(text, allowed, subs, ...
+            @(name, args, by) special(name, args, allowed, random, by), shift);
         if isSpectral
             oneSided = names_(isfield(derived, names_) & endsWith(names_, ["b" "f"]));
             if ~isempty(oneSided)
@@ -248,9 +257,17 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
     end
 
-    function field = special(name, args, allowed, random)
-        % Name the field that holds an integral, a value elsewhere, an image or a random field.
+    function field = special(name, args, allowed, random, shift)
+        % Name the field that holds an integral, a value elsewhere, an image, a random field or
+        % a derivative.
         field = "";
+        [ii, way] = speciesDerivative(name, names);
+        if any(name == allowed) && isfield(base, "v_" + name)
+            ii = 0; % a parameter that looks like a derivative
+        end
+        if ii == 0 && isempty(args) && any(name == allowed)
+            return
+        end
         isImage = ~isempty(regexp(name, "^I_[ST][RGBA]?$", "once"));
         isRandom = ~isempty(regexp(name, "^RANDN?(_[1-4])?$", "once"));
         if name == "Int"
@@ -263,12 +280,14 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             derived.(field) = struct("reads", reads, "of", 0, ...
                 "evaluate", @(env, cache) deal(integral(integrand(env), cache), cache));
         elseif any(name == names) && ~isempty(args)
-            field = valueElsewhere(name, args, allowed);
+            field = valueElsewhere(name, args, allowed, shift);
+        elseif isempty(args) && ii > 0 && (way ~= "" || any(shift))
+            field = stencilField(ii, way, shift, allowed);
         elseif isImage
             if isempty(args)
                 args = axisNames(dims);
             end
-            field = imageAt(char(name), args, allowed);
+            field = imageAt(char(name), args, allowed, shift);
         elseif ~isempty(args)
             error("visualpdeResearch:expression", "%s[...] needs a species before the bracket.", name);
         elseif any(name == ["interior" "exterior"])
@@ -279,7 +298,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             base.("v_" + name) = randomField(name, spec, bounds, grid, shared, options.gridType);
         elseif isRandom || name == "dt"
             error("visualpdeResearch:notImplemented", ...
-                "%s can't be used here: dt isn't supported, and random fields only in initial conditions (use WhiteNoise elsewhere).", ...
+                "%s can't be used here: the time step dt can only be used in the equations, and random fields only in initial conditions (use WhiteNoise elsewhere).", ...
                 name);
         end
     end
@@ -288,7 +307,67 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         name = purpose + "__" + (numel(fieldnames(base)) + numel(fieldnames(derived)));
     end
 
-    function [points, reads] = pointsAt(args, allowed)
+    function field = stencilField(ii, way, shift, allowed)
+        % Name a species' derivative, or its value for an empty suffix, some half steps away.
+        name = names(ii);
+        if ~all(ismember([name name + "_x"], allowed))
+            error("visualpdeResearch:expression", "The derivatives of %s can't be used here.", name);
+        end
+        if isSpectral
+            error("visualpdeResearch:notImplemented", ...
+                "Spectral methods can't use derivatives of expressions, or any of a species but %s_x and %s_xx and their like.", ...
+                name, name);
+        end
+        [nodes, stencil, orders] = visualpdeResearch.nodeWeights(way, shift);
+        if any(orders(grid.dimension + 1:end))
+            error("visualpdeResearch:expression", "The domain has no y, in %s_%s.", name, way);
+        end
+        scale = prod(grid.spacing .^ orders(dims));
+        field = name + "__" + way + strjoin("_" + strrep(string(shift), "-", "m"), "");
+        derived.(field) = struct("reads", name, "of", ii, "reach", max(abs(nodes(:, dims)), [], 1), ...
+            "evaluate", @(env, cache) stencilValue(env, cache, ii, nodes, stencil, scale));
+    end
+
+    function [value, cache] = stencilValue(env, cache, ii, nodes, stencil, scale)
+        value = zeros(grid.shape);
+        for m = 1:numel(stencil)
+            [u, cache] = nodeValues(env, cache, ii, nodes(m, :));
+            value = value + stencil(m) * u;
+        end
+        value = value / scale;
+    end
+
+    function [u, cache] = nodeValues(env, cache, ii, at)
+        % A species' values some nodes away along each axis, once per evaluation. Beyond a
+        % corner, the ghosts across y are found first, and those across x from them.
+        key = names(ii) + strjoin("_" + strrep(string(at), "-", "m"), "");
+        if isfield(cache.nodes, key)
+            u = cache.nodes.(key);
+            return
+        end
+        u = env.("v_" + names(ii));
+        for dd = flip(dims)
+            if at(dd) == 0
+                continue
+            end
+            b = boundaries{ii}(dd);
+            h = grid.spacing(dd);
+            g = boundaryData(env, cache, ii, dd);
+            if ~isempty(cache.inside) && b.kind(1) ~= "dirichlet"
+                u = visualpdeResearch.operators.maskedAlong(u, dd, at(dd), g, h, cache.inside);
+                continue
+            end
+            for other = dd + 1:grid.dimension
+                g = cellfun(@(values) continued( ...
+                    values, at(other), boundaries{ii}(other).periodic, repeated(other)), ...
+                    g, UniformOutput=false);
+            end
+            u = visualpdeResearch.operators.along(u, dd, at(dd), b.kind, g, h, repeated(dd));
+        end
+        cache.nodes.(key) = u;
+    end
+
+    function [points, reads] = pointsAt(args, allowed, shift)
         % Compile the coordinates of the points at which to evaluate a field.
         if numel(args) < grid.dimension
             error("visualpdeResearch:expression", "Give a point as [x, y], not [%s].", strjoin(args, ", "));
@@ -296,12 +375,12 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         points = cell(1, grid.dimension);
         reads = strings(1, 0);
         for dd = dims
-            [points{dd}, more] = compiled(args(dd), allowed, false);
+            [points{dd}, more] = compiled(args(dd), allowed, false, shift);
             reads = [reads more]; %#ok<AGROW>
         end
     end
 
-    function field = valueElsewhere(name, args, allowed)
+    function field = valueElsewhere(name, args, allowed, shift)
         % Name a species' values at other points.
         if ~any(name == allowed)
             error("visualpdeResearch:expression", "%s[...] can't be used here.", name);
@@ -311,7 +390,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
                 "Spectral methods can't use values elsewhere, %s[...], which are interpolated linearly.", ...
                 name);
         end
-        [points, reads] = pointsAt(args, allowed);
+        [points, reads] = pointsAt(args, allowed, shift);
         periods = grid.shape(dims) - repeated;
         periods(~periodicSpecies(name == names, :)) = NaN;
         field = fieldName("elsewhere");
@@ -320,7 +399,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             env.("v_" + name), cellfun(@(p) p(env), points, UniformOutput=false), periods), cache));
     end
 
-    function field = imageAt(name, args, allowed)
+    function field = imageAt(name, args, allowed, shift)
         % Name an image's values at points, reading them once and for all if they never change.
         image = name(1:3);
         channel = string(name(4:end));
@@ -328,7 +407,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             error("visualpdeResearch:notImplemented", ...
                 "The spec doesn't include the image %s that it uses.", image);
         end
-        [points, reads] = pointsAt(args, allowed);
+        [points, reads] = pointsAt(args, allowed, shift);
         pixels = visualpdeResearch.decodeImage(spec.images.(image));
         field = fieldName("image");
         if isempty(setdiff("v_" + reads, string(fieldnames(base))))
@@ -397,25 +476,33 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             b = boundaries{ii}(dd);
             u = env.("v_" + names(ii));
             h = grid.spacing(dd);
-            g = {0 0};
+            g = boundaryData(env, cache, ii, dd);
             if ~isempty(cache.inside) && b.kind(1) ~= "dirichlet"
-                for e = 1:2
-                    g{e} = b.value{e}(env) + zeros(grid.shape);
-                end
                 [lo, hi] = visualpdeResearch.operators.maskedNeighbours( ...
                     u, dd, g, h, cache.outside{dd});
             else
-                for e = 1:2
-                    if ~b.periodic && b.kind(e) ~= "dirichlet"
-                        g{e} = b.value{e}(sliceEnv(env, dd, endIndex(grid, dd, e)));
-                    end
-                end
                 [lo, hi] = visualpdeResearch.operators.neighbours(u, dd, b.kind, g, h, repeated(dd));
             end
             cache.neighbours{ii, dd} = {lo hi};
         end
         lo = cache.neighbours{ii, dd}{1};
         hi = cache.neighbours{ii, dd}{2};
+    end
+
+    function g = boundaryData(env, cache, ii, dd)
+        % A species' normal derivatives, or ghost values, at the two ends of an axis. On a mask
+        % they are fields, as its boundary can be at any node.
+        b = boundaries{ii}(dd);
+        g = {0 0};
+        for e = 1:2
+            if b.periodic || b.kind(e) == "dirichlet"
+                continue
+            elseif isempty(cache.inside)
+                g{e} = b.value{e}(sliceEnv(env, dd, endIndex(grid, dd, e)));
+            else
+                g{e} = b.value{e}(env) + zeros(grid.shape);
+            end
+        end
     end
 
     function [value, cache] = derivative(env, cache, ii, dd, which)
@@ -510,11 +597,12 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
     end
 
-    function [env, cache] = state(t, y)
-        % Every species' full field.
+    function [env, cache] = dynamicState(t, y)
+        % The full field of every dynamic species.
         env = base;
         env.v_t = t;
-        cache = struct("neighbours", {cell(n, grid.dimension)}, "inside", inside, "outside", {outside});
+        cache = struct("neighbours", {cell(n, grid.dimension)}, ...
+            "nodes", struct(), "inside", inside, "outside", {outside});
         for ii = dynamic
             u = zeros(grid.shape);
             if frozen(ii)
@@ -538,6 +626,16 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         for ii = dynamic
             env.("v_" + names(ii)) = outsideValues(env, cache, ii);
         end
+    end
+
+    function [env, cache] = state(t, y, dt)
+        % Every species' full field.
+        [env, cache] = dynamicState(t, y);
+        if ~isempty(dt) && ~isfield(env, "v_dt")
+            env.v_dt = dt;
+        elseif usesDt
+            error("visualpdeResearch:solve", "The equations use the time step dt, so pass its value.");
+        end
         for ii = algebraic
             [u, env, cache] = equation(env, cache, ii);
             for dd = dims
@@ -551,23 +649,29 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
     end
 
-    function out = fields(t, y)
-        env = state(t, y);
+    function out = fields(t, y, dt)
+        if nargin < 3
+            dt = [];
+        end
+        env = state(t, y, dt);
         out = struct();
         for ii = 1:n
             out.(names(ii)) = env.("v_" + names(ii));
         end
     end
 
-    function dydt = rhs(t, y, drawn, species)
-        [env, cache] = state(t, y);
+    function dydt = rhs(t, y, drawn, species, dt)
+        if nargin < 5
+            dt = [];
+        end
+        [env, cache] = state(t, y, dt);
         for name = noisy
             env.("v_" + name) = 0;
             if nargin > 2 && ~isempty(drawn)
                 env.("v_" + name) = drawn.(name);
             end
         end
-        if nargin < 4
+        if nargin < 4 || isempty(species)
             species = dynamic;
         end
         parts = cell(n, 1);
@@ -587,17 +691,40 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         dydt = vertcat(parts{species});
     end
 
+    function rows = reaches()
+        % How far each equation's derivatives of expressions reach, and one more node each way
+        % within a diffusion coefficient, as a flux reads the coefficient at the nodes on either
+        % side.
+        rows = zeros(0, grid.dimension);
+        for ii = 1:n
+            within = reached(inDiffusion{ii});
+            for name = closures{ii}(isfield(derived, closures{ii}))
+                if isfield(derived.(name), "reach")
+                    rows(end + 1, :) = derived.(name).reach + any(name == within); %#ok<AGROW>
+                end
+            end
+        end
+        rows = unique(rows, "rows");
+    end
+
     function measure = quantity(expression, reduce)
         if ~any(reduce == ["mean" "integral" "max" "min" "std"])
             error("visualpdeResearch:quantity", ...
                 "A quantity's reduce must be mean, integral, max, min or std, not %s.", reduce);
         end
         [reduced, reads] = compiled(expression, setdiff(everything, noiseNames), false);
-        measure = @(t, y) reducedValue(t, y, reduced, reads, reduce);
+        measure = @(t, y, varargin) reducedValue(t, y, reduced, reads, reduce, varargin{:});
     end
 
-    function value = reducedValue(t, y, reduced, reads, reduce)
-        [env, cache] = state(t, y);
+    function value = reducedValue(t, y, reduced, reads, reduce, dt)
+        if nargin < 6
+            dt = [];
+        end
+        [env, cache] = state(t, y, dt);
+        if any(reached(reads) == "dt") && ~isfield(env, "v_dt")
+            error("visualpdeResearch:solve", ...
+                "A quantity uses the time step dt, so it needs a fixed-step method.");
+        end
         [env, cache] = resolve(env, cache, reads);
         values = reduced(env) + zeros(grid.shape);
         within = cache.inside;
@@ -625,7 +752,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
     end
 
     function y = settle(t, y)
-        env = state(t, y);
+        env = dynamicState(t, y);
         parts = cell(n, 1);
         for ii = dynamic
             u = env.("v_" + names(ii));
@@ -773,11 +900,11 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         for step = 1:3
             at = t0 + (step - 1) * span / 2;
             before = y0 + scales(step) * wave;
-            rates = rhs(at, before);
+            rates = rhs(at, before, [], dynamic, 1);
             for jj = dynamic
                 changed = before;
                 changed(nodes{jj}) = changed(nodes{jj}) + scales(step) * reversed(nodes{jj});
-                after = rhs(at, changed);
+                after = rhs(at, changed, [], dynamic, 1);
                 for ii = dynamic
                     drives(ii, jj) = drives(ii, jj) || ...
                         ~isequaln(rates(nodes{ii}), after(nodes{ii}));
@@ -884,7 +1011,8 @@ end
 sparsity = [];
 if ~isSpectral
     sparsity = jacobianSparsity(grid, masks, boundaries, offsets, repeated, ...
-        split, numel(algebraic), ~isempty(differentiated(reached([inDiffusion{:}]))));
+        split, numel(algebraic), ~isempty(differentiated(reached([inDiffusion{:}]))), ...
+        reaches());
 end
 ode = struct( ...
     "problem", prob, ...
@@ -897,6 +1025,7 @@ ode = struct( ...
     "y0", y0, ...
     "rhs", @rhs, ...
     "fields", @fields, ...
+    "usesDt", usesDt, ...
     "jacSparsity", sparsity, ...
     "linear", @linear, ...
     "separate", @separate, ...
@@ -1241,6 +1370,44 @@ idx{d} = k;
 u(idx{:}) = value;
 end
 
+function [i, suffix] = speciesDerivative(name, names)
+% The species, by index, of which a name such as u_xy is a derivative, and its suffix. The
+% suffix of the species itself is "", and the index is 0 if it is neither.
+i = find(name == names, 1);
+suffix = "";
+if ~isempty(i)
+    return
+end
+i = 0;
+parts = regexp(name, "^(.+)_([xy]+|[xy][fb]2?)$", "tokens", "once");
+if ~isempty(parts) && any(parts(1) == names)
+    i = find(parts(1) == names);
+    suffix = parts(2);
+end
+end
+
+function g = continued(g, offset, periodic, repeated)
+% The data along a side offset nodes further on, extrapolated past its ends.
+if isscalar(g) || offset == 0
+    return
+end
+last = numel(g);
+index = (1:last) + offset;
+if periodic
+    g(:) = g(mod(index - 1, last - repeated) + 1);
+    return
+end
+nearest = min(max(index, 1), last);
+m = abs(index - nearest);
+ends = g(1:3);
+if offset > 0
+    ends = g(end:-1:end - 2);
+end
+past = (m + 1) .* (m + 2) / 2 * ends(1) - m .* (m + 2) * ends(2) + m .* (m + 1) / 2 * ends(3);
+g(:) = g(nearest);
+g(m > 0) = past(m > 0);
+end
+
 function out = sliceEnv(env, d, k)
 % The fields restricted to the boundary k of dimension d (scalars are kept as they are).
 out = env;
@@ -1251,9 +1418,10 @@ for name = string(fieldnames(env))'
 end
 end
 
-function S = jacobianSparsity(grid, masks, boundaries, offsets, repeated, split, algebraicCount, diagonal)
+function S = jacobianSparsity(grid, masks, boundaries, offsets, repeated, split, algebraicCount, diagonal, reaches)
 % Every equation depends at most on all species within two nodes of it along each axis, and,
-% when a diffusion coefficient involves derivatives, on its diagonal neighbours too. A
+% when a diffusion coefficient involves derivatives, on its diagonal neighbours too. The rows of
+% reaches say how many nodes away derivatives of expressions read, including every node between. A
 % neighbour beyond an end is a ghost, which depends on the reflected node, the one inside it
 % (Dirichlet extrapolation) or the node one period away; all are included, which
 % over-approximates slightly. An algebraic species passes on the dependences of its own
@@ -1289,6 +1457,12 @@ if diagonal
     combos = cell(1, dimension);
     [combos{:}] = ndgrid(-1:1);
     steps = [steps; cell2mat(cellfun(@(c) c(:), combos, "UniformOutput", false))];
+end
+for k = 1:size(reaches, 1)
+    ranges = arrayfun(@(r) -r:r, reaches(k, :), "UniformOutput", false);
+    combos = cell(1, dimension);
+    [combos{:}] = ndgrid(ranges{:}, 0);
+    steps = [steps; cell2mat(cellfun(@(c) c(:), combos, "UniformOutput", false))]; %#ok<AGROW>
 end
 steps = unique(steps, "rows");
 neighbours = {};
@@ -1338,6 +1512,7 @@ end
 reflected = m;
 reflected(m < 1) = 2 - m(m < 1);
 reflected(m > last) = 2 * last - m(m > last);
+reflected = min(max(reflected, 1), last);
 inside = m;
 inside(m < 1) = 3 - m(m < 1);
 inside(m > last) = 2 * last - m(m > last) - 1;

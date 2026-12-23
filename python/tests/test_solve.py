@@ -13,7 +13,7 @@ def by_name(name: str) -> dict:
 
 def spec_1d(reaction: str, diffusion: str, ic: str, left: dict, right: dict) -> dict:
     return {
-        "specVersion": "0.1.2",
+        "specVersion": "0.1.3",
         "domain": {"dimension": 1, "shape": "box", "bounds": [[0, 1]]},
         "species": [
             {
@@ -211,7 +211,7 @@ def species(name: str, reaction: str, ic: str, sides: dict | list[dict], kind="d
 
 def system_1d(species: list[dict], diffusion: list[list[str]], end: float) -> dict:
     return {
-        "specVersion": "0.1.2",
+        "specVersion": "0.1.3",
         "domain": {"dimension": 1, "shape": "box", "bounds": [[0, 1]]},
         "species": species,
         "diffusion": diffusion,
@@ -477,7 +477,7 @@ def test_most_fixtures_are_supported():
         except NotImplementedError:
             continue
         supported += 1
-    assert supported >= 182
+    assert supported >= 224
 
 
 def forced_decay(dt: float, method: str, output_times: list[float] | np.ndarray) -> np.ndarray:

@@ -1,0 +1,237 @@
+{
+  "specVersion": "0.1.3",
+  "title": "A free jet slowing and spreading",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        3
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(3)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.01
+  },
+  "parameters": {
+    "U": {
+      "value": "1.2",
+      "range": {
+        "min": 0,
+        "max": 1.6
+      }
+    },
+    "nu": {
+      "value": "0.0001",
+      "range": {
+        "min": 0.00005,
+        "max": 0.002
+      }
+    },
+    "lambda": {
+      "value": "0.02",
+      "range": {
+        "min": 0,
+        "max": 0.2
+      }
+    },
+    "hs": {
+      "value": "0.1"
+    },
+    "Tdye": {
+      "value": "3"
+    },
+    "D": {
+      "value": "0.00001"
+    },
+    "k_d": {
+      "value": "4"
+    },
+    "c": {
+      "value": "12"
+    },
+    "nu_s": {
+      "value": "0.01"
+    },
+    "l_s": {
+      "value": "0.25"
+    }
+  },
+  "substitutions": {
+    "sc": "min(L_x/3,L_y/2)",
+    "xg": "(x-L_x/2)/sc+1.5",
+    "yg": "y/sc",
+    "dp": "abs(yg)",
+    "chi": "smoothstep(-dx,dx,sc*(0.06-xg))*smoothstep(-dx,dx,sc*(dp-hs/2))",
+    "U_in": "U",
+    "sigma": "max(smoothstep(L_x-l_s,L_x,x),smoothstep(L_y/2-l_s,L_y/2,abs(y)))",
+    "damp": "smoothstep(L_y/2-0.5,L_y/2,abs(y))",
+    "A_u": "(2*(u*u_x+v*u_y)+max(u,0)*u_xb2+min(u,0)*u_xf2+max(v,0)*u_yb2+min(v,0)*u_yf2)/3",
+    "A_v": "(2*(u*v_x+v*v_y)+max(u,0)*v_xb2+min(u,0)*v_xf2+max(v,0)*v_yb2+min(v,0)*v_yf2)/3",
+    "A_S": "(2*(u*S_x+v*S_y)+(max(u,0)+0.05)*S_xb2+(min(u,0)-0.05)*S_xf2+(max(v,0)+0.05)*S_yb2+(min(v,0)-0.05)*S_yf2)/3",
+    "eta": "dt"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_u - p_x - chi*(u-(0))/eta - k_d*damp*u",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "U_in*1.5*max(1-(2*(dp)/hs)^2,0)"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_v - p_y - chi*(v-(0))/eta - k_d*damp*v",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "p",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-c^2*(u_x+v_y)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_S - chi*S/eta - (lambda+100*nu_s*sigma)*S",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "ind(dp<hs/2)*(0.93+0.04*sin(2*pi*5*dp/hs+3*t)+0.03*sin(2*pi*11*dp/hs-5*t))*(0.5+0.5*smoothstep(-0.9,-0.5,sin(2*pi*t/Tdye)))"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "nu+nu_s*sigma",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "nu+nu_s*sigma",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "nu+nu_s*sigma",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "S",
+    "colourmap": "iris",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
+  },
+  "features": [
+    "gridSpacing",
+    "timeStep",
+    "secondOrderOneSidedDerivative"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "CatGasFreeJet",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "rungeKutta4",
+      "dt": 0.0008
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

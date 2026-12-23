@@ -1,0 +1,263 @@
+{
+  "specVersion": "0.1.3",
+  "title": "Fan spray with settling droplets",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        3
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(3)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.01
+  },
+  "parameters": {
+    "U": {
+      "value": "1.6",
+      "range": {
+        "min": 0,
+        "max": 2.5
+      }
+    },
+    "th": {
+      "value": "30",
+      "range": {
+        "min": 0,
+        "max": 60
+      }
+    },
+    "Tp": {
+      "value": "4",
+      "range": {
+        "min": 0.2,
+        "max": 4
+      }
+    },
+    "ws": {
+      "value": "0.1",
+      "range": {
+        "min": 0,
+        "max": 0.3
+      }
+    },
+    "g": {
+      "value": "0.2",
+      "range": {
+        "min": 0,
+        "max": 1
+      }
+    },
+    "nu": {
+      "value": "0.0001",
+      "range": {
+        "min": 0.00005,
+        "max": 0.002
+      }
+    },
+    "lambda": {
+      "value": "0.03",
+      "range": {
+        "min": 0,
+        "max": 0.2
+      }
+    },
+    "D": {
+      "value": "0.00002"
+    },
+    "hs": {
+      "value": "0.14"
+    },
+    "T": {
+      "value": "4"
+    },
+    "c": {
+      "value": "12"
+    },
+    "nu_s": {
+      "value": "0.01"
+    },
+    "l_s": {
+      "value": "0.25"
+    }
+  },
+  "substitutions": {
+    "sc": "min(L_x/3,L_y/2)",
+    "xg": "(x-L_x/2)/sc+1.5",
+    "yg": "y/sc",
+    "X": "xg-1.5",
+    "dp": "abs(X)",
+    "chi": "0.0",
+    "ph": "mod(t,T)",
+    "U_in": "U*smoothstep(0,0.1,ph)*(1-smoothstep(Tp,Tp+0.1,ph))",
+    "fan": "ind(dp<hs/2)*U_in",
+    "sigma": "max(smoothstep(L_y/2-l_s,L_y/2,-y),max(smoothstep(L_x-l_s,L_x,x),1-smoothstep(0,l_s,x)))",
+    "A_u": "(2*(u*u_x+v*u_y)+max(u,0)*u_xb2+min(u,0)*u_xf2+max(v,0)*u_yb2+min(v,0)*u_yf2)/3",
+    "A_v": "(2*(u*v_x+v*v_y)+max(u,0)*v_xb2+min(u,0)*v_xf2+max(v,0)*v_yb2+min(v,0)*v_yf2)/3",
+    "A_S": "(2*(u*S_x+v*S_y)+(max(u,0)+0.05)*S_xb2+(min(u,0)-0.05)*S_xf2+(max(v,0)+0.05)*S_yb2+(min(v,0)-0.05)*S_yf2)/3",
+    "eta": "dt"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_u - p_x - chi*(u-(0))/eta",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "fan*sin(th*pi/180*2*X/hs)"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_v - p_y - chi*(v-(0))/eta - g*S",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "-fan*cos(th*pi/180*2*X/hs)"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "p",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-c^2*(u_x+v_y)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_S - chi*S/eta - (lambda+100*nu_s*sigma)*S + ws*S_y",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "ind(dp<hs/2)*ind(U_in>0.05)*(0.45+0.5*ind(sin(97*X+0.7*t)+0.6*sin(53*X-1.1*t+0.4*sin(3*t))>0.2))"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "nu+nu_s*sigma",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "nu+nu_s*sigma",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "nu+nu_s*sigma",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "1-exp(-2*S)",
+    "colourmap": "iris",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
+  },
+  "features": [
+    "timeStep",
+    "secondOrderOneSidedDerivative"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "CatGasSpray",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "rungeKutta4",
+      "dt": 0.0008
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

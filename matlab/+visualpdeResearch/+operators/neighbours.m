@@ -12,19 +12,9 @@ if kind(1) == "periodic"
     ghostLo = v(end - repeated, :);
     ghostHi = v(1 + repeated, :);
 else
-    ghostLo = ghost(kind(1), v(1, :), v(2, :), v(3, :), g{1}, h);
-    ghostHi = ghost(kind(2), v(end, :), v(end - 1, :), v(end - 2, :), g{2}, h);
+    ghostLo = visualpdeResearch.operators.ghost(v, 1, kind(1), g{1}, h);
+    ghostHi = visualpdeResearch.operators.ghost(flip(v, 1), 1, kind(2), g{2}, h);
 end
 lo = ipermute([ghostLo; v(1:end - 1, :)], order);
 hi = ipermute([v(2:end, :); ghostHi], order);
-end
-
-function v = ghost(kind, edge, inner, nextInner, g, h)
-if kind == "dirichlet"
-    v = 3 * edge - 3 * inner + nextInner;
-elseif kind == "ghost"
-    v = reshape(g, 1, []) + zeros(size(edge));
-else
-    v = inner + 2 * h * reshape(g, 1, []);
-end
 end

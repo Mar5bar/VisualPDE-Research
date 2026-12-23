@@ -20,7 +20,7 @@ KINDS = {
 def model(species: dict, bounds: list, diffusion: list, end: float = 0.5) -> dict:
     """Make a spec from {name: (reaction, initial condition, conditions along each axis)}."""
     return {
-        "specVersion": "0.1.2",
+        "specVersion": "0.1.3",
         "domain": {"dimension": len(bounds), "shape": "box", "bounds": bounds},
         "species": [
             {

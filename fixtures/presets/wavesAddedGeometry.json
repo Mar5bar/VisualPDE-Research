@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Wave equation",
   "domain": {
     "dimension": 2,
@@ -156,7 +156,5 @@
     },
     "exportedAt": null
   },
-  "_warnings": [
-    "Indicator-function (masked) domain: boundary conditions on the mask boundary follow the web semantics only approximately; check them before relying on results."
-  ]
+  "_warnings": []
 }

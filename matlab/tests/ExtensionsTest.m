@@ -30,7 +30,7 @@ classdef ExtensionsTest < matlab.unittest.TestCase
         end
 
         function whatCantBeUsedIsRefused(tc)
-            cases = {single("RAND", "0") single("I_T", "0") single("dt", "0") single("0", "Int(x)")};
+            cases = {single("RAND", "0") single("I_T", "0") single("0", "dt") single("0", "Int(x)")};
             for k = 1:numel(cases)
                 tc.verifyError(@() rate(cases{k}, 0.1), "visualpdeResearch:notImplemented");
             end

@@ -1,0 +1,249 @@
+{
+  "specVersion": "0.1.3",
+  "title": "Dosing pulses that roll into vortices",
+  "domain": {
+    "dimension": 2,
+    "shape": "box",
+    "bounds": [
+      [
+        0,
+        3
+      ],
+      [
+        "-L_y/2",
+        "(-L_y/2)+(3)"
+      ]
+    ]
+  },
+  "discretisation": {
+    "method": "finiteDifference",
+    "spacing": 0.01
+  },
+  "parameters": {
+    "Tp": {
+      "value": "0.5",
+      "range": {
+        "min": 0.1,
+        "max": 2
+      }
+    },
+    "T": {
+      "value": "2.5",
+      "range": {
+        "min": 1,
+        "max": 5
+      }
+    },
+    "U": {
+      "value": "1",
+      "range": {
+        "min": 0,
+        "max": 1.4
+      }
+    },
+    "nu": {
+      "value": "0.0001",
+      "range": {
+        "min": 0.00005,
+        "max": 0.002
+      }
+    },
+    "lambda": {
+      "value": "0.08",
+      "range": {
+        "min": 0,
+        "max": 0.3
+      }
+    },
+    "D": {
+      "value": "0.00001"
+    },
+    "h": {
+      "value": "0.12"
+    },
+    "x0": {
+      "value": "0.35"
+    },
+    "c": {
+      "value": "12"
+    },
+    "nu_s": {
+      "value": "0.01"
+    },
+    "l_s": {
+      "value": "0.25"
+    }
+  },
+  "substitutions": {
+    "sc": "min(L_x/3,L_y/2)",
+    "xg": "(x-L_x/2)/sc+1.5",
+    "yg": "y/sc",
+    "dp": "abs(yg)",
+    "chi": "smoothstep(-dx,dx,sc*min(x0-xg,dp-h))",
+    "ph": "mod(t,T)",
+    "U_in": "U*smoothstep(0,0.08,ph)*(1-smoothstep(Tp,Tp+0.08,ph))",
+    "LD": "U*Tp/(2*h)",
+    "sigma": "max(smoothstep(L_x-l_s,L_x,x),smoothstep(L_y/2-l_s,L_y/2,abs(y)))",
+    "A_u": "(2*(u*u_x+v*u_y)+max(u,0)*u_xb2+min(u,0)*u_xf2+max(v,0)*u_yb2+min(v,0)*u_yf2)/3",
+    "A_v": "(2*(u*v_x+v*v_y)+max(u,0)*v_xb2+min(u,0)*v_xf2+max(v,0)*v_yb2+min(v,0)*v_yf2)/3",
+    "A_S": "(2*(u*S_x+v*S_y)+(max(u,0)+0.05)*S_xb2+(min(u,0)-0.05)*S_xf2+(max(v,0)+0.05)*S_yb2+(min(v,0)-0.05)*S_yf2)/3",
+    "eta": "dt"
+  },
+  "species": [
+    {
+      "name": "u",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_u - p_x - chi*(u-(0))/eta",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "U_in*(1-chi)"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "v",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_v - p_y - chi*(v-(0))/eta",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "p",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-c^2*(u_x+v_y)",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "right": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "top": {
+          "type": "dirichlet",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "dirichlet",
+          "value": "0"
+        }
+      }
+    },
+    {
+      "name": "S",
+      "kind": "dynamic",
+      "timescale": "1",
+      "reaction": "-A_S - chi*S/eta - (lambda+100*nu_s*sigma)*S",
+      "initialCondition": "0",
+      "boundaryConditions": {
+        "left": {
+          "type": "dirichlet",
+          "value": "ind(dp<h)*ind(U_in>0.02)*(0.9+0.06*sin(2*pi*3*dp/h+4*t))"
+        },
+        "right": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "top": {
+          "type": "neumann",
+          "value": "0"
+        },
+        "bottom": {
+          "type": "neumann",
+          "value": "0"
+        }
+      }
+    }
+  ],
+  "diffusion": [
+    [
+      "nu+nu_s*sigma",
+      "0",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "nu+nu_s*sigma",
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "nu+nu_s*sigma",
+      "0"
+    ],
+    [
+      "0",
+      "0",
+      "0",
+      "D"
+    ]
+  ],
+  "time": {
+    "start": 0,
+    "end": null
+  },
+  "outputs": {
+    "plot": "S",
+    "colourmap": "iris",
+    "flipColourmap": false,
+    "colourRange": [
+      0,
+      1
+    ]
+  },
+  "features": [
+    "gridSpacing",
+    "timeStep",
+    "secondOrderOneSidedDerivative"
+  ],
+  "provenance": {
+    "source": "visualpde",
+    "preset": "CatLiqVortexDose",
+    "parent": null,
+    "web": {
+      "timesteppingScheme": "rungeKutta4",
+      "dt": 0.0008
+    },
+    "exportedAt": null
+  },
+  "_warnings": []
+}

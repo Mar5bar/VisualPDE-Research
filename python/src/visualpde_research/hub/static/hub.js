@@ -490,8 +490,9 @@ async function openEditor(source, options) {
   checkSpec();
 }
 
-// Without a method, the backends use the spec's hint, then RK45 (docs/decisions/0008), or
-// forward Euler for a model that needs fixed steps (docs/decisions/0011).
+// Without a method, the backends use the spec's hint, then RK45 (docs/decisions/0008), or for a
+// model that needs fixed steps, forward Euler (docs/decisions/0011) or RK4 if its equations use
+// the time step (docs/decisions/0018).
 const defaultMethod = () =>
   spec.solver?.method ?? (needs?.methods ? needs.methods[0] : "RK45");
 const solvingMethod = () => $("method").value || defaultMethod();
@@ -543,7 +544,9 @@ function showNeeds() {
     ? ""
     : methods.length === 1
       ? "White noise is drawn afresh at every step, so this model needs forward Euler."
-      : "This model's domain changes in time, so it needs a fixed-step method.";
+      : needs.usesStep
+        ? "This model's equations use the time step, so it needs a fixed-step method. Its solution depends on the step you choose."
+        : "This model's domain changes in time, so it needs a fixed-step method.";
   showUniform();
   $("random-part").hidden = !needs?.random;
   const images = needs?.images ?? [];

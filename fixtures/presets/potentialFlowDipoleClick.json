@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.1",
+  "specVersion": "0.1.3",
   "title": "Generating a source dipole",
   "domain": {
     "dimension": 2,
