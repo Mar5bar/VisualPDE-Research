@@ -125,12 +125,17 @@
             <h3>Substitutions</h3>
             <div id="substitutions"></div>
           </div>
-          <div class="panel" id="mask-part">
+          <div class="panel">
             <h3>Domain</h3>
-            <p class="soft small">
-              The model is solved in the part of the box where this is positive.
-            </p>
-            <div id="mask"></div>
+            <p id="domain-size"></p>
+            <p class="soft small" id="domain-grid"></p>
+            <div id="mask-part">
+              <p class="soft small">
+                The model is solved in the part of the box where this is
+                positive.
+              </p>
+              <div id="mask"></div>
+            </div>
           </div>
           <div class="panel" id="images-part">
             <h3>Images</h3>
@@ -198,6 +203,14 @@
               <label id="dt-label" hidden
                 >Time step <input id="dt" type="number" step="any" min="0"
               /></label>
+              <label class="tolerance"
+                >Relative tolerance
+                <input id="rtol" type="number" step="any" placeholder="1e-6 (default)"
+              /></label>
+              <label class="tolerance"
+                >Absolute tolerance
+                <input id="atol" type="number" step="any" placeholder="1e-9 (default)"
+              /></label>
             </div>
             <p class="soft small" id="method-note"></p>
           </div>
@@ -216,6 +229,7 @@
       <section id="run" hidden>
         <h1 id="run-title"></h1>
         <p class="soft small" id="run-details"></p>
+        <p class="small" id="run-domain"></p>
         <p class="soft small" id="run-check" hidden>
           A run at spacing <span id="run-check-level"></span> for the
           convergence check of <a href="#" id="run-check-of"></a>.

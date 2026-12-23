@@ -66,7 +66,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - Cancelling a run on Windows uses `taskkill /T`; Windows is untested.
 - The hub chooses free ports from 8737, but the website tries only the port it last learnt from `?hubPort=` (default 8737). A hub on another port needs its Simulator button pressed once.
 - The domain and boundary-condition editor waits on the spec's definition of boundary conditions on masks.
-- The hub's editor keeps a problem's structure fixed. Adding, removing and renaming species and parameters, and changing the domain or its dimension, is planned for later.
+- The hub's editor keeps a problem's structure fixed. Adding, removing and renaming species and parameters, and changing the domain or its dimension, is planned (ADR 0014).
 
 ## CI
 

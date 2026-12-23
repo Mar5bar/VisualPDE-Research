@@ -9,7 +9,7 @@ from typing import Any
 import sympy as sp
 from sympy.printing.latex import LatexPrinter
 
-from ..discretisation import discretise
+from ..discretisation import discretise, domain_bounds
 from ..expressions import parse_expression
 from ..integration import FIXED_STEP
 from ..problem import Problem
@@ -37,7 +37,8 @@ def check(spec: dict[str, Any]) -> dict[str, Any]:
     where ``path`` names the field at fault (``species.0.reaction``) or is empty for the spec as
     a whole. ``needs`` says what the editor should ask for: the ``features`` in use, the
     ``images``, whether there is a ``random`` seed, and the only ``methods`` that can solve it
-    (None for any, and absent until the spec has no errors).
+    (None for any, and absent until the spec has no errors). A valid spec also has ``bounds``,
+    the evaluated ends of each side, or None if they can't be evaluated.
     """
     try:
         validate_spec(spec)
@@ -49,7 +50,15 @@ def check(spec: dict[str, Any]) -> dict[str, Any]:
         "images": sorted({m for _, text in _expressions(spec) for m in _IMAGE.findall(str(text))}),
         "random": bool({"randomInInitialCondition", "whiteNoise"} & set(features)),
     }
-    return _check_model(spec | {"features": features}, needs)
+    return _check_model(spec | {"features": features}, needs) | {"bounds": evaluated_bounds(spec)}
+
+
+def evaluated_bounds(spec: dict[str, Any]) -> list[tuple[float, float]] | None:
+    """Evaluate the ends of each side of the domain, or give None if they have a mistake."""
+    try:
+        return domain_bounds(Problem(spec))
+    except (ValueError, NotImplementedError):
+        return None
 
 
 def _check_model(spec: dict[str, Any], needs: dict[str, Any]) -> dict[str, Any]:

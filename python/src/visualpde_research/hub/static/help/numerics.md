@@ -4,6 +4,8 @@ The website solves each model fast enough to watch, so it uses a fixed grid and 
 
 ## Grid spacing
 
+The editor's **Domain** panel shows the size of the domain, and how many points the grid has at the spacing you choose.
+
 Space is divided into a grid of points this far apart, and derivatives are replaced by second-order finite differences. Halving the spacing makes the error about four times smaller, but it doubles the number of points along each side (four times as many in 2D), and the solve takes longer still.
 
 **To check a result,** use **Check convergence** below it. The hub solves the model again on coarser and finer grids, doubling or halving the spacing each time, with the same settings otherwise, and compares the solutions at the end time. Choose how many of each:
@@ -55,6 +57,12 @@ To reproduce what you saw on VisualPDE, choose this grid and the website's time-
 - **RK45** (the default) is explicit and chooses its own time steps to keep the error below a tolerance (a relative tolerance of $10^{-6}$ and an absolute tolerance of $10^{-9}$). Each step is cheap, so it is the quickest choice for most models from VisualPDE.
 - **BDF** is implicit and also chooses its own steps, with the same tolerances. Each step solves a large linear system, which is slow on big grids, but its steps aren't limited by stability. That makes it the better choice for *stiff* problems, where fast diffusion on a fine grid, or very fast reactions, would force RK45 to take tiny steps.
 - **The browser's methods** take fixed steps of the size you give, as the website does: **forward Euler** (first order), **Adams–Bashforth 2** and the **midpoint** method (second order), and **Runge–Kutta 4** (fourth order). The time step defaults to the one the website used. Each is only stable for small enough steps. With diffusion coefficient $D$, grid spacing $h$ and $d$ dimensions, forward Euler and the midpoint method need $\Delta t \le h^2 / (2 d D)$, Adams–Bashforth 2 half that, and Runge–Kutta 4 about 1.4 times it. Beyond that, the solution blows up.
+
+### Tolerances
+
+RK45 and BDF choose each step to keep the error it makes below about $\mathrm{rtol} \, \lvert u \rvert + \mathrm{atol}$ at each point. The **relative tolerance** (rtol) limits the error as a fraction of the solution, so $10^{-6}$ asks for about six correct digits. The **absolute tolerance** (atol) takes over where the solution is close to zero, so set it well below the smallest value that matters to you.
+
+These limits apply to a single step, and errors build up over many, so the error at the end can be larger. To see whether it matters, make both ten times smaller, run again and compare. Smaller tolerances take more steps, but on most grids the error in space is much the larger, so they rarely improve the solution. The browser's methods use the time step instead.
 
 ### Choosing a method
 

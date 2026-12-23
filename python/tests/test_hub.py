@@ -628,3 +628,20 @@ def test_sweeps_with_mistakes_are_refused_before_they_start(client):
     ):
         assert client.request("POST", "/api/sweeps", body | changes)[0] == 400, changes
     assert client.json("GET", "/api/runs") == before
+
+
+def test_the_size_of_the_domain_is_evaluated_for_the_editor_and_runs(client):
+    spec = example("gray-scott-2d")
+    spec["domain"]["bounds"] = [["-L_x/2", "-L_x/2 + 80"], [0, "1000*a + 3"]]
+    assert editor.check(spec)["bounds"] == [(-40, 40), (0, pytest.approx(40))]
+    spec["domain"]["bounds"][0][1] = "mystery"
+    assert editor.check(spec)["bounds"] is None
+    body = {
+        "spec": example("heat-1d"),
+        "options": {"backend": "python", "rtol": 1e-4, "atol": 1e-7},
+    }
+    name = client.json("POST", "/api/runs", body)["name"]
+    run = client.wait(name, lambda r: r["state"] == "done")
+    assert run["bounds"] == [[0, 1]]
+    used = client.json("GET", f"/api/runs/{name}/result")["attributes"]
+    assert (used["rtol"], used["atol"]) == (1e-4, 1e-7)

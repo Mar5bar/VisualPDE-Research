@@ -688,8 +688,11 @@ input.invalid {
   margin-bottom: 0.25rem;
 }
 #run-details {
-  margin: 0 0 1rem;
+  margin: 0 0 0.25rem;
   overflow-wrap: anywhere;
+}
+#run-domain {
+  margin: 0 0 1rem;
 }
 .run-status {
   display: flex;

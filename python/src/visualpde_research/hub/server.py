@@ -29,7 +29,7 @@ from ..sweeps import run_folder
 from . import measures
 from . import settings as hub_settings
 from .backends import executables
-from .editor import check
+from .editor import check, evaluated_bounds
 from .runs import Runs
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -178,6 +178,7 @@ class Handler(BaseHTTPRequestHandler):
                     runs.summary(name)
                     | runs.checks().get(name, {})
                     | {"spec": spec, "options": runs.options(name), "colourRange": _range(spec)}
+                    | {"bounds": evaluated_bounds(spec)}
                 )
             case "POST", ["runs", name, "convergence"]:
                 body = self._body()

@@ -36,6 +36,7 @@ const FIXED_STEP = ["forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4"
 let state = null; // from /api/state
 let spec = null; // the spec chosen for a new run
 let needs = null; // what the spec needs besides its expressions, from /api/check
+let bounds = null; // the ends of each side of the spec's domain, from /api/check
 let carried = {}; // a rerun's options that the editor doesn't show, kept as they were
 let current = null; // the name of the run on show
 let events = null; // the EventSource for that run
@@ -177,6 +178,7 @@ function runOptions() {
   if ($("grid-type").value) options.gridType = $("grid-type").value;
   const fields = { tEnd: "t-end", spacing: "spacing" };
   if (FIXED_STEP.includes(solvingMethod())) fields.dt = "dt";
+  else Object.assign(fields, { rtol: "rtol", atol: "atol" });
   const start = Number(spec.time?.start ?? 0);
   const problems = [];
   if (needs?.methods && !needs.methods.includes(solvingMethod())) {
@@ -196,6 +198,9 @@ function runOptions() {
       problem = `End time must be after the start time, ${start}.`;
     } else if (value !== null && key !== "tEnd" && !(value > 0)) {
       problem = `${name} must be positive.`;
+    } else if (key === "rtol" && value !== null && !(value >= 1e-13 && value < 1)) {
+      // Rounding hides anything smaller, and the solvers would quietly raise it.
+      problem = `${name} must be at least 1e-13, and less than 1.`;
     }
     input.classList.toggle("invalid", problem !== null);
     if (problem) problems.push(problem);
@@ -229,6 +234,7 @@ async function startRun() {
 
 const SIDES = { 1: ["left", "right"], 2: ["left", "right", "bottom", "top"] };
 const BOUNDARY_TYPES = ["periodic", "dirichlet", "neumann", "robin", "ghost"];
+const NUMBERS = ["t-end", "spacing", "dt", "rtol", "atol"]; // the numerical fields
 let checking = 0; // the latest check, so that older answers are ignored
 let checkTimer = null;
 
@@ -238,6 +244,7 @@ function resetEditor() {
   checking++;
   spec = null;
   needs = null;
+  bounds = null;
   $("editor").hidden = true;
   $("dropzone").classList.remove("compact");
   $("start").disabled = true;
@@ -273,9 +280,10 @@ async function openEditor(source, options) {
   choose($("method"), options.method === defaultMethod() ? "" : options.method);
   choose($("grid-type"), options.gridType === "vertex" ? "" : options.gridType);
   $("dt").value = options.dt ?? defaultStep() ?? "";
+  for (const id of ["rtol", "atol"]) $(id).value = options[id] ?? spec.solver?.[id] ?? "";
   showNeeds();
-  for (const id of ["t-end", "spacing", "dt"]) $(id).classList.remove("invalid");
-  const shown = ["backend", "tEnd", "spacing", "method", "gridType", "dt"];
+  for (const id of NUMBERS) $(id).classList.remove("invalid");
+  const shown = ["backend", "tEnd", "spacing", "method", "gridType", "dt", "rtol", "atol"];
   carried = Object.fromEntries(Object.entries(options).filter(([k]) => !shown.includes(k)));
   $("editor").hidden = false;
   checkSpec();
@@ -296,7 +304,7 @@ function showNeeds() {
     option.disabled = Boolean(methods && option.value && !methods.includes(option.value));
   }
   if ($("method").selectedOptions[0]?.disabled) $("method").value = "";
-  $("dt-label").hidden = !FIXED_STEP.includes(solvingMethod());
+  showStepping();
   $("method-note").textContent = !methods
     ? ""
     : methods.length === 1
@@ -307,6 +315,50 @@ function showNeeds() {
   $("images-part").hidden = images.length === 0;
   const shown = [...$("images").children].map((row) => row.dataset.image);
   if (images.join() !== shown.join()) $("images").replaceChildren(...images.map(imageField));
+}
+
+// Fixed-step methods take a time step, and adaptive ones tolerances.
+function showStepping() {
+  const fixed = FIXED_STEP.includes(solvingMethod());
+  $("dt-label").hidden = !fixed;
+  for (const label of document.querySelectorAll(".tolerance")) label.hidden = fixed;
+}
+
+// The domain in maths, from the ends of its sides: its size, then its coordinates.
+function describeDomain(sides, masked) {
+  const lengths = sides.map(([lo, hi]) => texNumber(hi - lo, 6));
+  const ends = sides.map(
+    ([lo, hi], d) => `$${texNumber(lo, 6)} \\le ${"xyz"[d]} \\le ${texNumber(hi, 6)}$`,
+  );
+  const shape = sides.length === 1 ? "An interval of length" : "A box of size";
+  return (
+    `${shape} $${lengths.join(" \\times ")}$, with ${ends.join(" and ")}` +
+    (masked ? ", solved inside its mask." : ".")
+  );
+}
+
+// The size of the domain, and of the grid that the chosen spacing gives (Grid in grid.py).
+function showDomain() {
+  $("domain-size").replaceChildren();
+  $("domain-grid").replaceChildren();
+  $("spacing").placeholder = "";
+  if (!bounds) return;
+  setProse($("domain-size"), describeDomain(bounds, spec.domain.shape === "mask"));
+  const sides = bounds.map(([lo, hi]) => hi - lo);
+  const usual = spec.discretisation?.spacing ?? Math.min(...sides) / 100;
+  $("spacing").placeholder = `${Number(usual.toPrecision(4))} (default)`;
+  const h = $("spacing").value === "" ? usual : Number($("spacing").value);
+  if (!(h > 0)) return;
+  const web = $("grid-type").value === "web";
+  const points = sides.map((L) =>
+    web ? Math.floor(L / h) : Math.max(2, Math.floor(L / h + 0.5)) + 1,
+  );
+  const total = points.reduce((product, n) => product * n, 1);
+  setProse(
+    $("domain-grid"),
+    `At spacing $${texNumber(h)}$, the grid has $${points.map(texCount).join(" \\times ")}$ points` +
+      (points.length > 1 ? `, $${texCount(total)}$ in all.` : "."),
+  );
 }
 
 // Select a value, adding it to the menu if a rerun used one the menu doesn't offer.
@@ -562,6 +614,8 @@ function checkSpec() {
       return;
     }
     if (ticket !== checking) return;
+    bounds = result.bounds ?? null;
+    showDomain();
     if (result.needs) {
       // The methods aren't known while there are errors, so keep those last found.
       needs = { ...needs, ...result.needs };
@@ -844,6 +898,8 @@ function started(name) {
     : date.toLocaleString([], { day: "numeric", month: "short", year: "numeric", ...time });
 }
 
+const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
+
 // The run options worth showing, in words.
 const OPTION_NAMES = {
   method: "method",
@@ -851,8 +907,8 @@ const OPTION_NAMES = {
   spacing: "spacing",
   tEnd: "end time",
   dt: "time step",
-  rtol: "rtol",
-  atol: "atol",
+  rtol: "relative tolerance",
+  atol: "absolute tolerance",
 };
 
 const STATE_NAMES = {
@@ -899,7 +955,7 @@ async function openRun(name, replace = false) {
   show("run", `run/${name}`, replace);
   $("viewer").hidden = true;
   $("log-details").open = false;
-  for (const id of ["run-title", "run-details", "run-state", "run-error", "log"]) {
+  for (const id of ["run-title", "run-details", "run-domain", "run-state", "run-error", "log"]) {
     $(id).textContent = "";
   }
   $("run-state").className = "";
@@ -928,6 +984,8 @@ async function openRun(name, replace = false) {
     ...options,
   ].join(" · "));
   $("run-details").title = `Folder: ${name}`;
+  const masked = run.spec.domain.shape === "mask";
+  if (run.bounds) setProse($("run-domain"), `Domain: ${lowerFirst(describeDomain(run.bounds, masked))}`);
   $("run-check").hidden = !run.checkOf;
   if (run.checkOf) {
     setProse($("run-check-level"), `$${levelName(run.level)}$`);
@@ -1246,7 +1304,7 @@ function verdict(name, d, p, scale, levels, norm) {
     if (nearFloor) {
       return (
         `The changes stop shrinking near ${tolerance}, so they show the error of the time ` +
-        "stepping, not of the grid. Lower rtol and atol to see the grid's error."
+        "stepping, not of the grid. Lower the tolerances to see the grid's error."
       );
     }
     return (
@@ -1435,8 +1493,8 @@ function describeNumerics(attributes) {
     attributes.gridType === "web" ? "the browser's grid" : "a vertex-centred grid",
     spacings.length ? `spacing $${spacings.join(" \\times ")}$` : null,
     attributes.dt != null ? `time step $${texNumber(attributes.dt, 6)}$` : null,
-    attributes.rtol != null ? `rtol $${texNumber(attributes.rtol)}$` : null,
-    attributes.atol != null ? `atol $${texNumber(attributes.atol)}$` : null,
+    attributes.rtol != null ? `relative tolerance $${texNumber(attributes.rtol)}$` : null,
+    attributes.atol != null ? `absolute tolerance $${texNumber(attributes.atol)}$` : null,
   ].filter(Boolean);
   const backend = BACKEND_NAMES[attributes.backend] ?? attributes.backend;
   return (
@@ -1622,10 +1680,11 @@ $("spec-file").addEventListener("change", (event) => {
 });
 $("method").addEventListener(
   "change",
-  () => ($("dt-label").hidden = !FIXED_STEP.includes(solvingMethod())),
+  showStepping,
 );
 $("start").addEventListener("click", startRun);
-for (const id of ["t-end", "spacing", "dt"]) {
+for (const id of ["spacing", "grid-type"]) $(id).addEventListener("input", showDomain);
+for (const id of NUMBERS) {
   $(id).addEventListener("input", () => $(id).classList.remove("invalid"));
 }
 $("delete-run").addEventListener("click", () => {

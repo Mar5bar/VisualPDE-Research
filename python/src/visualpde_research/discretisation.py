@@ -776,6 +776,11 @@ def constant_value(problem: Problem, expr: str | float) -> float:
     return _evaluate(parse(str(expr)), values, f"expression {expr}")
 
 
+def domain_bounds(problem: Problem) -> list[tuple[float, float]]:
+    """Evaluate the lowest and highest coordinate along each side of the domain."""
+    return _constants(problem, _parser(problem, problem.spec["domain"]["dimension"]))[1]
+
+
 def _constants(
     problem: Problem, parse: Callable[[sp.Expr | str], sp.Basic]
 ) -> tuple[dict[str, float], list[tuple[float, float]]]:
