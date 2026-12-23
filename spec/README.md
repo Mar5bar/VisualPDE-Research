@@ -1,6 +1,6 @@
 # The VisualPDE Research problem specification
 
-**Status: draft v0.1.1.** Expect breaking changes before 1.0. The schema is
+**Status: draft v0.1.2.** Expect breaking changes before 1.0. The schema is
 [`visualpde-research.schema.json`](visualpde-research.schema.json), and every code in this repository
 reads this format.
 
@@ -35,15 +35,17 @@ that may depend on space, time, the species and the parameters. Algebraic specie
 | `domain.bounds` | `[min, max]` per dimension, in the order x, y, z. Numbers or constant expressions. |
 | `domain.shape` | `box`, or `mask`: the part of the box where `domain.mask.indicator > 0`. |
 | `discretisation` | `method` (currently only `finiteDifference`) and the grid `spacing`, which is a hint. `webPoints` is informational: the web simulates on `webPoints × spacing`, which is slightly smaller than `bounds` when the domain is not a whole number of grid steps (the converter warns about this). |
-| `parameters` | `name → {value, range?}`. `value` is a constant expression, which may refer to earlier parameters. `range` (`min`, `max`, optional `step`) suggests a range for exploration and sweeps. |
+| `parameters` | `name → {value, range?}`. `value` is a constant expression, which may refer to other parameters. `range` (`min`, `max`, optional `step`) suggests a range for exploration and sweeps. |
 | `substitutions` | `name → expression` macros, expanded textually. Unlike parameters, these may depend on `x`, `t` and the species. |
 | `species[]` | `name`, `kind` (`dynamic`/`algebraic`), `timescale` (default `"1"`), `reaction`, `initialCondition`, `boundaryConditions`. |
-| `species[].boundaryConditions` | One per side of the domain, keyed by side: `left`/`right` (x), `bottom`/`top` (y), `front`/`back` (z). Each is `{type, value}` with `type` one of `periodic`, `dirichlet` ($u = g$), `neumann` ($\partial u/\partial n = g$), `robin` ($\partial u/\partial n = g(u)$) or `ghost` (web-only, not portable). |
+| `species[].boundaryConditions` | One per side of the domain, keyed by side: `left`/`right` (x), `bottom`/`top` (y), `front`/`back` (z). Each is `{type, value}` with `type` one of `periodic`, `dirichlet` ($u = g$), `neumann` ($\partial u/\partial n = g$), `robin` ($\partial u/\partial n = g(u)$) or `ghost` (an [extension](#extensions)). |
 | `diffusion` | An $N\times N$ matrix of expressions. In 2D or 3D, an entry can also be a list of one expression per dimension (diagonal anisotropy). |
 | `time` | `start`, `end` (or `null` for open-ended) and optional `outputTimes`. |
 | `solver` | Optional hints: `method`, `dt`, `rtol`, `atol`. |
 | `outputs` | How to show the solution by default, as the web's active view does: `plot`, the expression to visualise; `colourmap`, one of the web's colour map names (`turbo`, `viridis`, `diverging`, …; codes fall back to their own default for a name they don't know); `flipColourmap`; and `colourRange`, either `[min, max]` (numbers or constant expressions, such as `[-U, U]`) for the plotted expression, or `"auto"` to fit the range to each frame as it is shown. All optional. |
-| `features` | Web-only features the problem uses that this spec doesn't define yet. Codes should refuse or warn. |
+| `random` | Optional `seed` for the random fields and white noise, a positive integer (default 1). |
+| `images` | The images `I_S` and `I_T`, as PNG data URIs. |
+| `features` | The [extensions](#extensions) the problem uses. Codes must refuse one they don't support. |
 | `provenance` | Where the problem came from. `web.timesteppingScheme` and `web.dt` allow like-for-like comparison with the browser. |
 | `_*` | Keys that start with an underscore are informational (e.g. `_warnings`, `_exactSolution`) and codes ignore them. |
 
@@ -63,17 +65,35 @@ Expressions use the VisualPDE web syntax, so that they can be copied straight fr
   - `Bump(X,Y,r)` and `Gauss(X,Y,s[,s_y[,rho]])`.
 - **Derivatives of species:** first derivatives `u_x`, `u_y` (centred by default) and second derivatives `u_xx`, `u_yy`. Species names therefore shouldn't end in `_x`, `_y`, `_xx` or `_yy`.
 
-The following web features are **not yet defined** by the spec. They appear in `features` when used:
-- `Int(...)`, a domain integral;
-- `RAND`, `RANDN` and `WhiteNoise`, random fields;
-- `I_S` and `I_T`, images;
-- `u[x,y]`, non-local evaluation;
-- one-sided derivatives (`u_xf` and so on);
-- explicit `dx`, `dy` and `dt`;
-- ghost boundary conditions;
-- initial states loaded from a file.
+### Extensions
 
-When a feature appears only in the initial conditions, it is reported with an `InInitialCondition` suffix. Such features are usually easier to support.
+Every code must support the language above. These extensions are optional, and a problem lists those it uses in `features`:
+
+| In `features` | Syntax | Meaning |
+| --- | --- | --- |
+| `randomInInitialCondition` | `RAND`, `RANDN` | Fields of independent random values at each node: uniform on $(0, 1)$, or standard normal. The same name always means the same field. `RAND_1` is `RAND`, and `RAND_2` to `RAND_4` are independent of it; likewise `RANDN`. Initial conditions only. `random.seed` selects the values, and should give the same ones on every grid. |
+| `whiteNoise` | `WhiteNoise` | Space-time white noise of unit intensity, for the equations of dynamic species: a normal field redrawn at every step with variance $1/(\Delta t\,V)$, where $V$ is the cell's volume. `WhiteNoise_2` to `WhiteNoise_4` are independent of it. |
+| `images`, `imagesInInitialCondition` | `I_S`, `I_T(x/2, y)` | The images in `images`, stretched over the domain's bounds, here or at a given point. A value is the mean of red, green and blue, from 0 to 1, at the nearest pixel. `I_SR`, `I_SG`, `I_SB` and `I_SA` are the channels. Points beyond an edge take the value there. |
+| `integral` | `Int(f)` | The integral of $f$ over the domain. Not in initial or boundary conditions. |
+| `nonLocal` | `u[X, Y]` | The value of `u` at the point $(X, Y)$, interpolated linearly. It wraps on periodic axes and otherwise holds the value at the end. In 1D, `Y` is ignored. Not in initial or boundary conditions. |
+| `oneSidedDerivative` | `u_xf`, `u_xb` | First-order forward and backward differences. |
+| `gridSpacing`, `gridSpacingInInitialCondition` | `dx`, `dy` | The grid spacing. |
+| `ghostBCs` | `{"type": "ghost"}` | A boundary condition whose `value` is that of the node one grid step beyond the side. |
+
+`interior` and `exterior` are 1 on the grid's inner and outermost nodes respectively, and 0 elsewhere. They aren't listed in `features`.
+
+A code must refuse a feature it doesn't support. The codes here refuse `initialStateFile` (an initial state loaded from a file), the web's `dt`, and its second-order one-sided derivatives (`u_xf2`).
+
+## Masked domains
+
+With `domain.shape` set to `mask`, the domain is the part of the box where `domain.mask.indicator` is positive. The indicator may use the coordinates, the constants, `t` and dynamic species.
+
+- A Dirichlet value holds everywhere outside, so it must be the same on every side.
+- A Neumann or Robin condition applies on the mask's boundary, with the condition of the side it faces.
+- Periodic and ghost conditions aren't allowed.
+- When a mask changes in time, points that join the domain start from the value outside: the Dirichlet value, or zero.
+
+ADRs [0010](../docs/decisions/0010-algebraic-species-masks-and-periodicity.md) and [0011](../docs/decisions/0011-extensions.md) say how the codes here discretise all this.
 
 ## Versioning
 

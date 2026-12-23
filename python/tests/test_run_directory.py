@@ -121,7 +121,7 @@ def test_command_line_runs_a_directory(tmp_path):
 
 
 def supported(spec: dict) -> bool:
-    if spec["features"]:
+    if spec.get("provenance", {}).get("preset") == "Conway":
         return False
     try:
         discretise(Problem(spec), spacing=1e9)

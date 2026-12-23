@@ -125,6 +125,30 @@
             <h3>Substitutions</h3>
             <div id="substitutions"></div>
           </div>
+          <div class="panel" id="mask-part">
+            <h3>Domain</h3>
+            <p class="soft small">
+              The model is solved in the part of the box where this is positive.
+            </p>
+            <div id="mask"></div>
+          </div>
+          <div class="panel" id="images-part">
+            <h3>Images</h3>
+            <p class="soft small">
+              Expressions read these images, stretched over the domain, as values
+              from 0 to 1.
+            </p>
+            <div id="images"></div>
+          </div>
+          <div class="panel" id="random-part">
+            <h3>
+              Randomness
+              <a class="help-link" href="#" data-help="numerics"
+                >What does the seed do?</a
+              >
+            </h3>
+            <div id="random"></div>
+          </div>
           <h3 class="panel-heading">Species</h3>
           <div id="species-fields"></div>
           <div class="panel">
@@ -175,6 +199,7 @@
                 >Time step <input id="dt" type="number" step="any" min="0"
               /></label>
             </div>
+            <p class="soft small" id="method-note"></p>
           </div>
           <div class="actions sticky-actions">
             <button id="start" class="primary" disabled>Start run</button>
@@ -245,7 +270,7 @@
               end time. The way the changes shrink shows whether the grid is
               fine enough, and estimates this run's error.
             </p>
-            <div class="convergence-setup">
+            <div class="convergence-setup" id="convergence-setup">
               <label
                 >Coarser grids
                 <select id="coarser"></select>

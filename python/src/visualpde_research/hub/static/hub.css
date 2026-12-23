@@ -604,6 +604,20 @@ input.invalid {
 .field input[type="range"] {
   flex: 0 1 12rem;
 }
+.field input[type="number"] {
+  flex: 0 0 9rem;
+  width: auto;
+}
+.image-field img {
+  max-width: 8rem;
+  max-height: 5rem;
+  border: 1px solid var(--tile-border-color);
+  background: #fff;
+}
+.image-field input[type="file"] {
+  flex: 1;
+  min-width: 12rem;
+}
 .field-error {
   flex-basis: 100%;
   margin: 0 0 0 10.1rem;

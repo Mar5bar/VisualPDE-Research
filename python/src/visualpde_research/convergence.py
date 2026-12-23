@@ -79,7 +79,8 @@ def convergence_test(
     Raises
     ------
     ValueError
-        If the spacings aren't positive and decreasing, or as for `discretise` and `solve`.
+        If the spacings aren't positive and decreasing, the problem has white noise, or as
+        for `discretise` and `solve`.
     """
     if spacings is None:
         grid = discretise(problem, grid_type=grid_type).grid
@@ -94,6 +95,8 @@ def convergence_test(
         if solutions and "dt" in solutions[0].options:
             step = solutions[0].options["dt"] * (spacing / h[0]) ** 2
         ode = discretise(problem, spacing=float(spacing), grid_type=grid_type)
+        if ode.noise is not None:
+            raise ValueError("White noise differs on every grid, so its solutions don't converge")
         solutions.append(solve(ode, method=method, t_end=t_end, rtol=rtol, atol=atol, dt=step))
     return compare_solutions(solutions)
 

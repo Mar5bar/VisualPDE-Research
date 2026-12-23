@@ -24,6 +24,7 @@ from ..integration import Solution
 from ..run_directory import read_outline
 from ..spec import validate_spec
 from .backends import command, environment
+from .editor import used_features
 
 CANCEL_GRACE = 10  # seconds a backend has to stop before it is killed
 # A convergence check's runs have spacing h / 2**level for levels from -MAX_COARSER to
@@ -40,6 +41,7 @@ class Runs:
         self.processes: dict[str, subprocess.Popen[bytes]] = {}
         self.lock = threading.Lock()
         self.refinable: dict[str, tuple[float, int]] = {}  # see refinement()
+        self.titles: dict[str, str] = {}  # specs never change, and images make them large
 
     def create(self, spec: dict[str, Any], options: dict[str, Any]) -> str:
         """Write a new run directory and return its name."""
@@ -126,6 +128,8 @@ class Runs:
                 raise ValueError(f"A check can refine the grid at most {MAX_FINER} times")
             if coarser + finer < 2:
                 raise ValueError("A check needs at least three spacings to estimate an order")
+            if reason := self.uncheckable(name):
+                raise ValueError(reason)
             spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
             options = self.options(name)
             _, _, used, _ = read_outline(directory / "result.h5")
@@ -153,9 +157,21 @@ class Runs:
                 for run_name in fresh:
                     self.start(run_name, path_to_backend)
 
+    def uncheckable(self, name: str) -> str | None:
+        """Say why a run's convergence can't be checked, if it can't."""
+        spec = json.loads((self.directory(name) / "spec.json").read_text(encoding="utf-8"))
+        if "whiteNoise" in used_features(spec):
+            return (
+                "This model has white noise, which is drawn afresh on every grid, so solutions "
+                "on different grids can't be compared."
+            )
+        return None
+
     def convergence(self, name: str) -> dict[str, Any]:
         """Describe a run's convergence check: its levels, then their comparison when done."""
         directory = self.directory(name)
+        if reason := self.uncheckable(name):
+            return {"refused": reason, "levels": [], "comparison": None}
         spacing, coarsest = self.refinement(name)
         described: dict[str, Any] = {"spacing": spacing, "coarsest": coarsest, "finest": MAX_FINER}
         path = directory / "convergence.json"
@@ -246,6 +262,7 @@ class Runs:
                 shutil.rmtree(self.directory(n))
                 self.processes.pop(n, None)
                 self.refinable.pop(n, None)
+                self.titles.pop(n, None)
             return names
 
     def exists(self, name: str | None) -> bool:
@@ -273,11 +290,13 @@ class Runs:
     def summary(self, name: str) -> dict[str, Any]:
         """Describe the run: its title, backend, state and latest progress."""
         directory = self.directory(name)
-        spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+        if name not in self.titles:
+            spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+            self.titles[name] = spec.get("title", name)
         status = _read_json(directory / "status.json") or {}
         return {
             "name": name,
-            "title": spec.get("title", name),
+            "title": self.titles[name],
             "backend": self.options(name).get("backend"),
             "state": self.state(name, status.get("state")),
             "error": status.get("error"),

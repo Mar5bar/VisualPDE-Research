@@ -1,7 +1,7 @@
 """Parsing the VisualPDE expression language into SymPy, and compiling it for NumPy.
 
-See spec/README.md for the language. Web-only features (Int, RAND, images, ...) are not
-handled here; specs that use them list them in `features`.
+See spec/README.md for the language. Integrals (`Int`) and values elsewhere (`At`) can't be
+evaluated node by node, so `discretisation` replaces them before compiling.
 """
 
 from __future__ import annotations
@@ -24,6 +24,9 @@ fract = sp.Function("fract")
 # && and ||. SymPy's And and Or compile to reductions that don't broadcast.
 both = sp.Function("both")
 either = sp.Function("either")
+# Int(f) is an integral over the domain, and At(u, x, y) is u[x, y], a value elsewhere.
+Int = sp.Function("Int")
+At = sp.Function("At")
 
 FUNCTIONS = {
     "sin": sp.sin,
@@ -51,10 +54,14 @@ FUNCTIONS = {
     "ind": ind,
     "Bump": Bump,
     "Gauss": Gauss,
+    "Int": Int,
 }
 CONSTANTS = {"pi": sp.pi, "e": sp.E}
 
 _TRANSFORMS = (*standard_transformations, convert_xor)
+# A species or image evaluated elsewhere: u[x + dx, y] and I_S(x/2, y/2).
+_LOOKUP = re.compile(r"\b([A-Za-z]\w*)\s*\[([^\[\],]*),([^\[\],]*)\]")
+_IMAGE_CALL = re.compile(r"\b(I_[ST][RGBA]?)\s*\(")
 _IDENT = re.compile(r"\b[A-Za-z]\w*\b")
 # SymPy's parser evaluates Python, so anything outside the web syntax is refused before it
 # runs: other characters, names starting with an underscore, and attribute access.
@@ -84,11 +91,12 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
     ValueError
         If the expression can't be parsed, or isn't in the web syntax.
     """
-    outside = _OUTSIDE_SYNTAX.search(expr)
+    outside = _OUTSIDE_SYNTAX.search(_LOOKUP.sub(r"\1(\2,\3)", expr))
     if outside:
         raise ValueError(f"Expression {expr!r} has {outside.group()!r}, outside the web syntax")
     user = set(names)
-    text = expr.strip()
+    text = _LOOKUP.sub(r"__at(\1,(\2),(\3))", expr.strip())
+    text = _IMAGE_CALL.sub(lambda m: m[0] if m[1] in user else f"__at({m[1]},", text)
     local: dict[str, object] = dict(FUNCTIONS)
     local.update({k: v for k, v in CONSTANTS.items() if k not in user})
 
@@ -96,7 +104,7 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
     # every remaining unknown identifier a plain Symbol (SymPy otherwise treats names like
     # S, N, E, I, Q as its own objects).
     text = _rewrite_logic(text)
-    local |= {"__both": both, "__either": either}
+    local |= {"__both": both, "__either": either, "__at": At}
     for name in sorted(set(_IDENT.findall(text)), key=len, reverse=True):
         if name in local and name not in user:
             continue
@@ -229,6 +237,24 @@ def expand_spatial_functions(expr: sp.Basic, dimension: int) -> sp.Basic:
     return expr.replace(Bump, bump).replace(Gauss, gauss)
 
 
+_COMPARISONS = {
+    sp.StrictLessThan: sp.Function("less"),
+    sp.LessThan: sp.Function("less_equal"),
+    sp.StrictGreaterThan: sp.Function("greater"),
+    sp.GreaterThan: sp.Function("greater_equal"),
+    sp.Eq: sp.Function("equal"),
+    sp.Ne: sp.Function("not_equal"),
+}
+
+
+def _comparisons_as_functions(expr: sp.Basic) -> sp.Basic:
+    """Replace ``a < b`` by a call, as SymPy refuses comparisons that it can't tell are real."""
+    if not expr.has(sp.core.relational.Relational):
+        return expr
+    args = [_comparisons_as_functions(a) for a in expr.args]
+    return _COMPARISONS.get(expr.func, expr.func)(*args)
+
+
 def numpy_function(expr: sp.Basic, args: list[str]) -> Callable[..., np.ndarray]:
     """Compile an expression into a NumPy function, with the web's built-in functions.
 
@@ -245,7 +271,7 @@ def numpy_function(expr: sp.Basic, args: list[str]) -> Callable[..., np.ndarray]
     callable
         A function of the named arguments that works elementwise on arrays.
     """
-    flat = expr.replace(sp.Min, _MinN).replace(sp.Max, _MaxN)
+    flat = _comparisons_as_functions(expr).replace(sp.Min, _MinN).replace(sp.Max, _MaxN)
     # Python evaluates integer powers exactly, so 9^9^9 would never finish; floats overflow.
     flat = flat.xreplace({n: sp.Float(n) for n in flat.atoms(sp.Integer)})
     if flat.has(sp.zoo, sp.nan):
@@ -256,9 +282,11 @@ def numpy_function(expr: sp.Basic, args: list[str]) -> Callable[..., np.ndarray]
 __all__ = [
     "CONSTANTS",
     "FUNCTIONS",
+    "At",
     "Bump",
     "Gauss",
     "H",
+    "Int",
     "expand_spatial_functions",
     "ind",
     "numpy_function",

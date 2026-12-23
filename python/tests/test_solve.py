@@ -13,7 +13,7 @@ def by_name(name: str) -> dict:
 
 def spec_1d(reaction: str, diffusion: str, ic: str, left: dict, right: dict) -> dict:
     return {
-        "specVersion": "0.1.1",
+        "specVersion": "0.1.2",
         "domain": {"dimension": 1, "shape": "box", "bounds": [[0, 1]]},
         "species": [
             {
@@ -208,7 +208,7 @@ def species(name: str, reaction: str, ic: str, sides: dict | list[dict], kind="d
 
 def system_1d(species: list[dict], diffusion: list[list[str]], end: float) -> dict:
     return {
-        "specVersion": "0.1.1",
+        "specVersion": "0.1.2",
         "domain": {"dimension": 1, "shape": "box", "bounds": [[0, 1]]},
         "species": species,
         "diffusion": diffusion,
@@ -375,8 +375,7 @@ def test_masks_may_use_a_species_that_never_changes():
 @pytest.mark.parametrize(
     ("sides", "indicator", "error", "message"),
     [
-        (NEUMANN, "x < t", NotImplementedError, r"change in time.*\['t'\]"),
-        (NEUMANN, "u < 2", NotImplementedError, r"change in time.*\['u'\]"),
+        (NEUMANN, "u_x < 2", NotImplementedError, r"only the coordinates.*\['u_x'\]"),
         (PERIODIC, "x < 0.5", NotImplementedError, "periodic"),
         ([{"type": "dirichlet", "value": "0"}, NEUMANN], "x", NotImplementedError, "every side"),
         (NEUMANN, "-1", ValueError, "no grid nodes"),
@@ -448,12 +447,13 @@ def test_undefined_names_are_reported():
         discretise(Problem(spec), spacing=0.1)
 
 
-PORTABLE = [p for p in FIXTURES if not load(p)["features"]]
+# Conway is a cellular automaton, not a PDE: v is given by its own last value.
+MODELS = [p for p in FIXTURES if p.stem != "Conway"]
 
 
-@pytest.mark.parametrize("path", PORTABLE, ids=lambda p: p.stem)
-def test_portable_fixtures_take_finite_steps_as_in_the_browser(path):
-    """ADR 0004: each portable fixture takes a few steps on the web's grid, scheme and step."""
+@pytest.mark.parametrize("path", MODELS, ids=lambda p: p.stem)
+def test_fixtures_take_finite_steps_as_in_the_browser(path):
+    """ADR 0004: each supported fixture takes a few steps on the web's grid, scheme and step."""
     spec = load(path)
     try:
         ode = discretise(Problem(copy.deepcopy(spec)), grid_type="web")
@@ -466,15 +466,15 @@ def test_portable_fixtures_take_finite_steps_as_in_the_browser(path):
     assert all(np.isfinite(f).all() for f in sol.fields.values())
 
 
-def test_most_portable_fixtures_are_supported():
+def test_most_fixtures_are_supported():
     supported = 0
-    for path in PORTABLE:
+    for path in MODELS:
         try:
             discretise(Problem(load(path)))
         except NotImplementedError:
             continue
         supported += 1
-    assert supported >= 121
+    assert supported >= 182
 
 
 def forced_decay(dt: float, method: str, output_times: list[float] | np.ndarray) -> np.ndarray:

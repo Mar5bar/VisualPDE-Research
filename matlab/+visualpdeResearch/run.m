@@ -75,9 +75,9 @@ fprintf("Solved from t = %g to %g in %.1f s, with %s.\n", ...
     sol.t(1), sol.t(end), wallTime, describe(sol.options));
 writeResult(fullfile(directory, "result.h5"), sol, spec.specVersion, wallTime);
 
-    function dydt = watched(t, y)
+    function dydt = watched(t, varargin)
         report(t, false);
-        dydt = rhs(t, y);
+        dydt = rhs(t, varargin{:});
     end
 
     function report(t, force)

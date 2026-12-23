@@ -2,32 +2,57 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from typing import Any
 
 import sympy as sp
+from sympy.printing.latex import LatexPrinter
 
 from ..discretisation import discretise
 from ..expressions import parse_expression
+from ..integration import FIXED_STEP
 from ..problem import Problem
-from ..spec import SpecError, validate_spec
+from ..spec import SUPPORTED_FEATURES, SpecError, validate_spec
 
 # A grid this coarse has the fewest nodes, so discretising only checks the expressions.
 COARSE = 1e9
+
+_IMAGE = re.compile(r"\b(I_[ST])[RGBA]?\b")
+# How each extension (spec/README.md) looks in an expression.
+_FEATURES = {
+    "random": re.compile(r"\bRANDN?(_[1-4])?\b"),
+    "whiteNoise": re.compile(r"\bWhiteNoise(_[1-4])?\b"),
+    "images": _IMAGE,
+    "integral": re.compile(r"\bInt\s*\("),
+    "nonLocal": re.compile(r"\w\s*\["),
+    "gridSpacing": re.compile(r"\bd[xyt]\b"),
+}
 
 
 def check(spec: dict[str, Any]) -> dict[str, Any]:
     """Find what is wrong with a spec, and typeset its equations if they parse.
 
-    Returns ``{"errors": [{"path", "message"}], "tex": str | None}``, where ``path`` names
-    the field at fault (``species.0.reaction``) or is empty for the spec as a whole.
+    Returns ``{"errors": [{"path", "message"}], "tex": str | None, "needs": dict | None}``,
+    where ``path`` names the field at fault (``species.0.reaction``) or is empty for the spec as
+    a whole. ``needs`` says what the editor should ask for: the ``features`` in use, the
+    ``images``, whether there is a ``random`` seed, and the only ``methods`` that can solve it
+    (None for any, and absent until the spec has no errors).
     """
     try:
         validate_spec(spec)
     except SpecError as exc:
-        return _failed(exc.path, exc)
-    if spec.get("features"):
-        return _failed("", f"Spec uses features not yet supported: {spec['features']}")
+        return _failed(exc.path, exc) | {"needs": None}
+    features = used_features(spec)
+    needs = {
+        "features": features,
+        "images": sorted({m for _, text in _expressions(spec) for m in _IMAGE.findall(str(text))}),
+        "random": bool({"randomInInitialCondition", "whiteNoise"} & set(features)),
+    }
+    return _check_model(spec | {"features": features}, needs)
+
+
+def _check_model(spec: dict[str, Any], needs: dict[str, Any]) -> dict[str, Any]:
     names = [
         *(s["name"] for s in spec["species"]),
         *spec.get("parameters", {}),
@@ -40,19 +65,43 @@ def check(spec: dict[str, Any]) -> dict[str, Any]:
         except ValueError as exc:
             errors.append({"path": path, "message": str(exc)})
     if errors:
-        return {"errors": errors, "tex": None}
+        return {"errors": errors, "tex": None, "needs": needs}
     try:
         problem = Problem(spec)
         tex = equations(problem)
     except (ValueError, NotImplementedError) as exc:
-        return _failed(getattr(exc, "path", ""), exc)
+        return _failed(getattr(exc, "path", ""), exc) | {"needs": needs}
+    if missing := [name for name in needs["images"] if name not in spec.get("images", {})]:
+        errors = [{"path": f"images.{name}", "message": "Choose an image."} for name in missing]
+        return {"errors": errors, "tex": tex, "needs": needs}
     try:
-        # Evaluating every expression once on a tiny grid finds what parsing can't.
-        ode = discretise(problem, spacing=COARSE)
+        # Evaluating every expression once on a tiny grid finds what parsing can't. A mask might
+        # leave no nodes on one that coarse.
+        masked = spec["domain"].get("shape", "box") == "mask"
+        ode = discretise(problem, spacing=None if masked else COARSE)
         ode.rhs(ode.t0, ode.y0)
     except (ValueError, NotImplementedError, ArithmeticError, TypeError) as exc:
-        return {"errors": [{"path": getattr(exc, "path", ""), "message": str(exc)}], "tex": tex}
-    return {"errors": [], "tex": tex}
+        return _failed(getattr(exc, "path", ""), exc) | {"tex": tex, "needs": needs}
+    if ode.noise is not None:
+        needs["methods"] = ["forwardEuler"]
+    else:
+        needs["methods"] = None if ode.settle is None else list(FIXED_STEP)
+    return {"errors": [], "tex": tex, "needs": needs}
+
+
+def used_features(spec: dict[str, Any]) -> list[str]:
+    """List the extensions a valid spec uses, keeping any listed that the hub doesn't know."""
+    names = {s["name"] for s in spec["species"]}
+    one_sided = re.compile(rf"\b({'|'.join(map(re.escape, names))})_[xy][bf]\b")
+    patterns = _FEATURES | {"oneSidedDerivative": one_sided}
+    initial, elsewhere = set(), set()
+    for path, text in _expressions(spec):
+        found = {name for name, pattern in patterns.items() if pattern.search(str(text))}
+        (initial if path.endswith(".initialCondition") else elsewhere).update(found)
+    features = elsewhere | {f"{name}InInitialCondition" for name in initial - elsewhere}
+    if any(c["type"] == "ghost" for s in spec["species"] for c in s["boundaryConditions"].values()):
+        features.add("ghostBCs")
+    return sorted(features | (set(spec.get("features", [])) - SUPPORTED_FEATURES))
 
 
 def _failed(path: str, error: object) -> dict[str, Any]:
@@ -98,12 +147,59 @@ def _factor(expr: sp.Expr, bracket: type = sp.Basic) -> str:
     return text if plain else rf"\left({text}\right)"
 
 
+class _Printer(LatexPrinter):
+    """Typesets the functions and names of the spec's own language."""
+
+    def _print_Function(self, expr: Any, exp: str | None = None) -> str:  # noqa: N802
+        own = {
+            "Int": self._integral,
+            "At": self._value_elsewhere,
+            "ind": self._indicator,
+            "both": lambda e: self._joined(e, r" \wedge ", "either"),
+            "either": lambda e: self._joined(e, r" \vee ", "both"),
+        }.get(expr.func.__name__)
+        if own is None:
+            return super()._print_Function(expr, exp)
+        return own(expr) if exp is None else rf"\left({own(expr)}\right)^{{{exp}}}"
+
+    def _integral(self, expr: Any) -> str:
+        body = self._print(expr.args[0])
+        if expr.args[0].is_Add:
+            body = rf"\left({body}\right)"
+        return rf"\int_\Omega {body} \,\mathrm{{d}}\Omega"
+
+    def _value_elsewhere(self, expr: Any) -> str:
+        field, *point = (self._print(a) for a in expr.args)
+        return rf"{field}\left({', '.join(point)}\right)"
+
+    def _indicator(self, expr: Any) -> str:
+        return rf"\mathbb{{1}}\left[{self._print(expr.args[0])}\right]"
+
+    def _joined(self, expr: Any, sign: str, bracketed: str) -> str:
+        parts = []
+        for a in expr.args:
+            text = self._print(a)
+            parts.append(rf"\left({text}\right)" if a.func.__name__ == bracketed else text)
+        return sign.join(parts)
+
+    def _print_Symbol(self, expr: Any, style: str = "plain") -> str:  # noqa: N802
+        if expr.name in ("dx", "dy"):
+            return rf"\Delta {expr.name[1]}"
+        if expr.name.startswith("WhiteNoise"):
+            number = expr.name.removeprefix("WhiteNoise").strip("_")
+            return rf"\xi_{{{number}}}" if number else r"\xi"
+        return super()._print_Symbol(expr, style)
+
+
 def _latex(expr: sp.Expr) -> str:
-    return sp.latex(expr, order="none")  # keep the terms in the order the user wrote them
+    # Keep the terms in the order the user wrote them.
+    return _Printer({"order": "none"}).doprint(expr)
 
 
 def _expressions(spec: dict[str, Any]) -> Iterator[tuple[str, Any]]:
     """Yield the path and text of every expression in the spec."""
+    if "mask" in spec["domain"]:
+        yield "domain.mask.indicator", spec["domain"]["mask"]["indicator"]
     for name, parameter in spec.get("parameters", {}).items():
         yield f"parameters.{name}.value", parameter["value"]
     for name, text in spec.get("substitutions", {}).items():

@@ -52,6 +52,10 @@ for k = 1:numel(spacings)
         dt = solutions{1}.options.dt * (spacings(k) / spacings(1))^2;
     end
     ode = visualpdeResearch.discretise(prob, spacings(k), gridType=options.gridType);
+    if ~isempty(ode.noise)
+        error("visualpdeResearch:convergence", ...
+            "White noise differs on every grid, so its solutions don't converge.");
+    end
     solutions{k} = visualpdeResearch.solve(ode, method=options.method, tEnd=options.tEnd, ...
         rtol=options.rtol, atol=options.atol, dt=dt);
 end

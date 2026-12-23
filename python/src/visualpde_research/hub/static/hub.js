@@ -9,7 +9,7 @@ import {
   interpolate,
 } from "./plots.js";
 import { marked } from "./marked/marked.esm.js";
-import { CHANNEL, MAX_AGE, WAITING } from "./handoff.js";
+import { CHANNEL, WAITING, take } from "./handoff.js";
 
 // The import page always opens at 127.0.0.1, and storage and channels are per origin.
 if (location.hostname === "localhost") {
@@ -34,6 +34,7 @@ const FIXED_STEP = ["forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4"
 
 let state = null; // from /api/state
 let spec = null; // the spec chosen for a new run
+let needs = null; // what the spec needs besides its expressions, from /api/check
 let carried = {}; // a rerun's options that the editor doesn't show, kept as they were
 let current = null; // the name of the run on show
 let events = null; // the EventSource for that run
@@ -162,9 +163,12 @@ function runOptions() {
   if ($("method").value) options.method = $("method").value;
   if ($("grid-type").value) options.gridType = $("grid-type").value;
   const fields = { tEnd: "t-end", spacing: "spacing" };
-  if (FIXED_STEP.includes(options.method)) fields.dt = "dt";
+  if (FIXED_STEP.includes(solvingMethod())) fields.dt = "dt";
   const start = Number(spec.time?.start ?? 0);
   const problems = [];
+  if (needs?.methods && !needs.methods.includes(solvingMethod())) {
+    problems.push(`This model can't be solved with ${solvingMethod()}: choose another method.`);
+  }
   for (const [key, id] of Object.entries(fields)) {
     const input = $(id);
     const name = input.closest("label").firstChild.textContent.trim();
@@ -173,6 +177,8 @@ function runOptions() {
     if (input.validity.badInput) problem = `${name} must be a number.`;
     else if (value === null && key === "tEnd" && spec.time?.end == null) {
       problem = "This model runs until stopped in the browser, so give it an end time.";
+    } else if (value === null && key === "dt" && !defaultStep()) {
+      problem = `${name} is needed for this method.`;
     } else if (value !== null && key === "tEnd" && !(value > start)) {
       problem = `End time must be after the start time, ${start}.`;
     } else if (value !== null && key !== "tEnd" && !(value > 0)) {
@@ -190,6 +196,9 @@ async function startRun() {
   $("start-error").textContent = problems.join("\n");
   if (problems.length) return;
   $("start").disabled = true; // until the run is made, so a double click makes one run
+  for (const name of Object.keys(spec.images ?? {})) {
+    if (!needs.images.includes(name)) delete spec.images[name];
+  }
   try {
     const { name } = await (
       await api("runs", { method: "POST", body: { spec, options } })
@@ -206,7 +215,7 @@ async function startRun() {
 // The editor: a copy of a spec whose values and expressions can change, but not its structure
 
 const SIDES = { 1: ["left", "right"], 2: ["left", "right", "bottom", "top"] };
-const BOUNDARY_TYPES = ["periodic", "dirichlet", "neumann", "robin"];
+const BOUNDARY_TYPES = ["periodic", "dirichlet", "neumann", "robin", "ghost"];
 let checking = 0; // the latest check, so that older answers are ignored
 let checkTimer = null;
 
@@ -215,6 +224,7 @@ function resetEditor() {
   clearTimeout(checkTimer);
   checking++;
   spec = null;
+  needs = null;
   $("editor").hidden = true;
   $("dropzone").classList.remove("compact");
   $("start").disabled = true;
@@ -247,18 +257,43 @@ async function openEditor(source, options) {
   $("t-end").value = options.tEnd ?? spec.time?.end ?? "";
   $("t-end").placeholder = spec.time?.end == null ? "Required" : "";
   $("spacing").value = options.spacing ?? spec.discretisation?.spacing ?? "";
-  // Without a method, the backends use the spec's hint, then RK45 (docs/decisions/0008).
-  const method = spec.solver?.method ?? "RK45";
-  $("method-default").textContent = `${method} (default)`;
-  choose($("method"), options.method === method ? "" : options.method);
+  choose($("method"), options.method === defaultMethod() ? "" : options.method);
   choose($("grid-type"), options.gridType === "vertex" ? "" : options.gridType);
-  $("dt").value = options.dt ?? spec.solver?.dt ?? spec.provenance?.web?.dt ?? "";
-  $("dt-label").hidden = !FIXED_STEP.includes($("method").value);
+  $("dt").value = options.dt ?? defaultStep() ?? "";
+  showNeeds();
   for (const id of ["t-end", "spacing", "dt"]) $(id).classList.remove("invalid");
   const shown = ["backend", "tEnd", "spacing", "method", "gridType", "dt"];
   carried = Object.fromEntries(Object.entries(options).filter(([k]) => !shown.includes(k)));
   $("editor").hidden = false;
   checkSpec();
+}
+
+// Without a method, the backends use the spec's hint, then RK45 (docs/decisions/0008), or
+// forward Euler for a model that needs fixed steps (docs/decisions/0011).
+const defaultMethod = () =>
+  spec.solver?.method ?? (needs?.methods ? needs.methods[0] : "RK45");
+const solvingMethod = () => $("method").value || defaultMethod();
+const defaultStep = () => spec.solver?.dt ?? spec.provenance?.web?.dt;
+
+// Show the fields for what the spec uses, and offer only the methods that can solve it.
+function showNeeds() {
+  const methods = needs?.methods;
+  $("method-default").textContent = `${defaultMethod()} (default)`;
+  for (const option of $("method").options) {
+    option.disabled = Boolean(methods && option.value && !methods.includes(option.value));
+  }
+  if ($("method").selectedOptions[0]?.disabled) $("method").value = "";
+  $("dt-label").hidden = !FIXED_STEP.includes(solvingMethod());
+  $("method-note").textContent = !methods
+    ? ""
+    : methods.length === 1
+      ? "White noise is drawn afresh at every step, so this model needs forward Euler."
+      : "This model's domain changes in time, so it needs a fixed-step method.";
+  $("random-part").hidden = !needs?.random;
+  const images = needs?.images ?? [];
+  $("images-part").hidden = images.length === 0;
+  const shown = [...$("images").children].map((row) => row.dataset.image);
+  if (images.join() !== shown.join()) $("images").replaceChildren(...images.map(imageField));
 }
 
 // Select a value, adding it to the menu if a rerun used one the menu doesn't offer.
@@ -283,6 +318,12 @@ function renderEditor() {
   $("substitutions").replaceChildren(
     ...substitutions.map(([name]) => field(name, ["substitutions", name])),
   );
+  $("mask-part").hidden = spec.domain.shape !== "mask";
+  $("mask").replaceChildren(
+    ...(spec.domain.mask ? [field("Inside where positive", ["domain", "mask", "indicator"])] : []),
+  );
+  $("random").replaceChildren(seedField());
+  $("images").replaceChildren();
   $("species-fields").replaceChildren(...spec.species.map(speciesCard));
   const names = spec.species.map((s) => s.name);
   $("diffusion").style.gridTemplateColumns = `repeat(${names.length}, minmax(0, 1fr))`;
@@ -330,6 +371,76 @@ function parameterField(name, parameter) {
     text.after(slider);
   }
   return row;
+}
+
+function seedField() {
+  const row = field("Seed", ["random", "seed"], "1");
+  const input = row.querySelector("input");
+  Object.assign(input, { type: "number", min: 1, step: 1 });
+  const button = document.createElement("button");
+  button.textContent = "New seed";
+  button.addEventListener("click", () => {
+    input.value = 1 + Math.floor(Math.random() * 999999);
+    input.dispatchEvent(new Event("input"));
+  });
+  input.after(button);
+  return row;
+}
+
+// An image that expressions use, which can be replaced by any the browser can read.
+function imageField(name) {
+  const path = `images.${name}`;
+  const row = document.createElement("div");
+  row.className = "field image-field";
+  row.dataset.image = name;
+  const label = document.createElement("span");
+  label.textContent = name;
+  const preview = document.createElement("img");
+  preview.alt = `The image ${name}`;
+  const input = document.createElement("input");
+  Object.assign(input, { type: "file", accept: "image/*", ariaLabel: `Choose ${name}` });
+  input.dataset.path = path;
+  const error = document.createElement("span");
+  error.className = "field-error error";
+  error.dataset.for = path;
+  const showPreview = () => {
+    preview.hidden = !spec.images?.[name];
+    if (!preview.hidden) preview.src = spec.images[name];
+  };
+  input.addEventListener("change", async () => {
+    const [file] = input.files;
+    if (!file) return;
+    const target = spec;
+    let uri;
+    try {
+      uri = await pngOf(file);
+    } catch {
+      error.textContent = `${file.name} isn't an image this browser can read.`;
+      return;
+    }
+    if (spec !== target) return; // another model was opened meanwhile
+    (spec.images ??= {})[name] = uri;
+    showPreview();
+    checkSpec();
+  });
+  showPreview();
+  row.append(label, preview, input, error);
+  return row;
+}
+
+// An image file as a PNG data URI, which every backend can read.
+async function pngOf(file) {
+  const image = new Image();
+  image.src = URL.createObjectURL(file);
+  try {
+    await image.decode();
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [image.naturalWidth, image.naturalHeight];
+  canvas.getContext("2d").drawImage(image, 0, 0);
+  return canvas.toDataURL("image/png");
 }
 
 function speciesCard(species, i) {
@@ -398,7 +509,9 @@ function field(label, path, fallback = "") {
   input.dataset.path = path.join(".");
   input.value = valueAt(path) ?? fallback;
   input.addEventListener("input", () => {
-    setAt(path, input.value);
+    // An empty seed is sent as null, which the check reports.
+    const number = input.value === "" ? null : Number(input.value);
+    setAt(path, input.type === "number" ? number : input.value);
     checkSpec();
   });
   const error = document.createElement("span");
@@ -413,7 +526,7 @@ function valueAt(path) {
 }
 
 function setAt(path, value) {
-  const parent = valueAt(path.slice(0, -1));
+  const parent = path.slice(0, -1).reduce((node, key) => (node[key] ??= {}), spec);
   parent[path.at(-1)] = value;
 }
 
@@ -436,6 +549,12 @@ function checkSpec() {
       return;
     }
     if (ticket !== checking) return;
+    if (result.needs) {
+      // The methods aren't known while there are errors, so keep those last found.
+      needs = { ...needs, ...result.needs };
+      spec.features = needs.features;
+      showNeeds();
+    }
     for (const element of document.querySelectorAll("#editor .field-error")) {
       element.textContent = "";
     }
@@ -918,6 +1037,11 @@ async function showConvergence(name, levels = null) {
   if (request !== convergenceRequest) return;
   check = described;
   $("convergence").hidden = false;
+  $("convergence-setup").hidden = Boolean(check.refused);
+  if (check.refused) {
+    $("convergence-state").textContent = check.refused;
+    return;
+  }
   if (first || levels) chooseLevels();
   if (check.levels.length) refreshRuns(); // the check's runs are listed with the others
   const running = check.levels.some((level) => active(level.run));
@@ -1472,7 +1596,7 @@ $("spec-file").addEventListener("change", (event) => {
 });
 $("method").addEventListener(
   "change",
-  () => ($("dt-label").hidden = !FIXED_STEP.includes($("method").value)),
+  () => ($("dt-label").hidden = !FIXED_STEP.includes(solvingMethod())),
 );
 $("start").addEventListener("click", startRun);
 for (const id of ["t-end", "spacing", "dt"]) {
@@ -1571,17 +1695,16 @@ imports.onmessage = (event) => event.data?.type === "waiting" && takeImport();
 function takeImport() {
   if (state.needsSetup) return;
   return navigator.locks.request(WAITING, async () => {
-    const waiting = JSON.parse(localStorage.getItem(WAITING));
-    localStorage.removeItem(WAITING);
-    if (!waiting || Date.now() - waiting.savedAt > MAX_AGE) return;
+    const waiting = await take();
+    if (!waiting) return;
     const title = (s) => s.title ?? "the untitled model";
     const opened =
       spec === null ||
       confirm(
-        `Open ${title(waiting.spec)} from VisualPDE in place of ${title(spec)}?`,
+        `Open ${title(waiting)} from VisualPDE in place of ${title(spec)}?`,
       );
     imports.postMessage({ type: "taken", opened });
-    if (opened) await openEditor(waiting.spec, {});
+    if (opened) await openEditor(waiting, {});
   });
 }
 await takeImport();

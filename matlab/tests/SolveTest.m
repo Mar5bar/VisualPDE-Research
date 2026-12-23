@@ -311,8 +311,7 @@ classdef SolveTest < matlab.unittest.TestCase
             uneven = species("u", "-u", "1", struct("type", "dirichlet", "value", "0"));
             uneven.boundaryConditions.right = neumann();
             insulated = species("u", "-u", "1", neumann());
-            cases = {insulated "x < t" "notImplemented"
-                insulated "u < 2" "notImplemented"
+            cases = {insulated "u_x < 2" "notImplemented"
                 species("u", "-u", "1", struct("type", "periodic")) "x < 0.5" "notImplemented"
                 uneven "x" "notImplemented"
                 insulated "-1" "domain"};
@@ -383,15 +382,15 @@ classdef SolveTest < matlab.unittest.TestCase
                 "visualpdeResearch:expression");
         end
 
-        function portableFixturesTakeFiniteStepsAsInTheBrowser(tc)
-            % ADR 0004: each portable fixture takes a few steps on the web's grid, scheme and step.
+        function supportedFixturesTakeFiniteStepsAsInTheBrowser(tc)
+            % ADR 0004: each supported fixture takes a few steps on the web's grid, scheme and step.
             files = dir(fullfile(tc.Root, "fixtures", "presets", "*.json"));
             tc.assumeNotEmpty(files, "Run scripts/sync_fixtures.sh first.");
             ran = 0;
             for k = 1:numel(files)
                 spec = loadQuietly(fullfile(files(k).folder, files(k).name));
-                if isfield(spec, "features") && ~isempty(spec.features)
-                    continue
+                if endsWith(files(k).name, "Conway.json")
+                    continue % a cellular automaton, not a PDE: v is given by its own last value
                 end
                 try
                     ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), [], gridType="web");
@@ -409,7 +408,7 @@ classdef SolveTest < matlab.unittest.TestCase
                 tc.verifyTrue(all(cellfun(@(f) all(isfinite(f), "all"), values)), files(k).name);
                 ran = ran + 1;
             end
-            tc.verifyGreaterThanOrEqual(ran, 121);
+            tc.verifyGreaterThanOrEqual(ran, 182);
         end
     end
 

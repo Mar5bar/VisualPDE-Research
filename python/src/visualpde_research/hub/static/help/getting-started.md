@@ -21,7 +21,7 @@ To see what the hub does before setting up a model of your own, press **Open an 
 
 1. Press **Simulator** at the top right of the hub. It opens VisualPDE ready to talk to this hub.
 2. Set up a model there, then use **Open in hub** in the Simulator's developer tools. The model appears under **New run** in the hub. Alternatively, **Research spec** saves the model as a `.json` file, which you can drop onto **New run** later. (Every preset is also in the repository's `fixtures/presets` folder.)
-3. Change anything you like: parameters, reactions, initial and boundary conditions, diffusion, and the numerical settings. The equations update as you type, and mistakes are pointed out as you go, mostly beside the field they are in.
+3. Change anything you like: parameters, reactions, initial and boundary conditions, diffusion, and the numerical settings. If the model reads images (`I_S` or `I_T`), choose any it lacks under **Images**. The equations update as you type, and mistakes are pointed out as you go, mostly beside the field they are in.
 4. Choose a backend and press **Start run**.
 
 The run's page shows its progress, and then the solution, which you can play or scrub through in time. **Edit and rerun** opens a copy of a run's model and settings; starting it makes a new run, so earlier results are never changed.

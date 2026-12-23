@@ -62,6 +62,19 @@ Start with RK45. To stay stable, it has to keep its steps below about $h^2 / (2 
 
 Choose the browser's grid and method only to reproduce what you saw on VisualPDE. They don't control their error, so check convergence before trusting the result.
 
+### Models that need a particular method
+
+- **White noise** (`WhiteNoise` in an equation) works only with forward Euler, which then becomes the Euler–Maruyama method. The noise is drawn afresh on every grid and at every step, so solutions on different grids can't be compared, and the hub doesn't offer a convergence check.
+- **A domain that changes in time** (one whose expression uses `t` or a species) works only with the browser's methods, as the adaptive ones can't step across a sudden change in the domain.
+
+The hub offers only the methods that suit the model.
+
+## Random seed
+
+Random initial conditions (`RAND`, `RANDN`) and white noise come from a random number generator that starts from this whole number. The same seed always gives the same values, in Python and in MATLAB, so a run can be repeated exactly. Press **New seed** to see another realisation. They aren't the values that the website drew.
+
+Random initial conditions don't change with the grid: they are drawn at the spacing saved with the model, and interpolated onto any other. A convergence check therefore solves the same problem on every grid.
+
 ## End time
 
 The run solves up to this time, and saves 101 equally spaced snapshots.

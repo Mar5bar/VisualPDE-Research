@@ -6,7 +6,8 @@ down and up the axis. Boundary conditions enter through the neighbours beyond th
 - periodic: the node one period away (`ends` says whether the last node repeats the first);
 - Neumann and Robin, ``du/dn = g``: the mirror image ``u_ghost = u_inner + 2 h g``;
 - Dirichlet: quadratic extrapolation, so that the centred first derivative at the boundary
-  is the second-order one-sided difference.
+  is the second-order one-sided difference;
+- ghost: the value given.
 
 Divergence terms use the conservative flux form, with half control volumes at non-periodic
 boundaries (the standard vertex-centred finite-volume scheme). The ``masked`` functions do the
@@ -29,8 +30,8 @@ def neighbours(
     """Return the neighbours ``lo`` and ``hi`` of every node along ``axis``.
 
     ``kind`` holds the boundary-condition types at the two ends, and ``g`` the normal
-    derivatives at them for Neumann and Robin ends (ignored otherwise). ``repeated`` says
-    whether the last node of a periodic axis repeats the first.
+    derivatives at them for Neumann and Robin ends, or the values beyond ghost ends.
+    ``repeated`` says whether the last node of a periodic axis repeats the first.
     """
     v = np.moveaxis(u, axis, 0)
     if kind[0] == "periodic":
@@ -39,12 +40,14 @@ def neighbours(
         inner = (v[1], v[-2])
         edge = (v[0], v[-1])
         next_inner = (v[2], v[-3])
-        ghosts = [
-            3 * edge[end] - 3 * inner[end] + next_inner[end]
-            if kind[end] == "dirichlet"
-            else inner[end] + 2 * h * g[end]
-            for end in (0, 1)
-        ]
+        ghosts = []
+        for end in (0, 1):
+            if kind[end] == "dirichlet":
+                ghosts.append(3 * edge[end] - 3 * inner[end] + next_inner[end])
+            elif kind[end] == "ghost":
+                ghosts.append(np.broadcast_to(g[end], edge[end].shape))
+            else:
+                ghosts.append(inner[end] + 2 * h * g[end])
     padded = np.concatenate([ghosts[0][None], v, ghosts[1][None]])
     return np.moveaxis(padded[:-2], 0, axis), np.moveaxis(padded[2:], 0, axis)
 

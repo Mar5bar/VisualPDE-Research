@@ -11,6 +11,7 @@ from conftest import EXAMPLES, FIXTURES, REPO, load
 
 from visualpde_research.hub import backends, editor, server
 from visualpde_research.hub.server import STATIC, Hub
+from visualpde_research.spec import SUPPORTED_FEATURES
 
 
 class Client:
@@ -59,7 +60,7 @@ def client(tmp_path):
     hub.server_close()
 
 
-PORTABLE = [p for p in FIXTURES if not load(p)["features"]]
+SUPPORTED = [p for p in FIXTURES if set(load(p)["features"]) <= SUPPORTED_FEATURES]
 
 
 def example(stem: str) -> dict:
@@ -353,7 +354,7 @@ def test_checks_put_schema_errors_beside_their_field():
     assert [e["path"] for e in editor.check(spec)["errors"]] == ["species.0.reaction"]
 
 
-@pytest.mark.parametrize("path", PORTABLE, ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", SUPPORTED, ids=lambda p: p.stem)
 def test_every_portable_preset_is_typeset(path):
     assert editor.check(load(path))["tex"].startswith(r"\begin{aligned}")
 
@@ -440,8 +441,8 @@ def test_deleting_a_run_deletes_its_convergence_check(client):
     assert described["levels"][2]["run"]["state"] == "deleted"
     assert described["comparison"] is None
     again = check(client, name, 1, 1)
-    assert again[:2] == runs[:2] and again[2] != runs[2]
-    client.wait(again[2], lambda r: r["state"] not in ("starting", "running"))
+    assert again[:2] == runs[:2]
+    client.wait(again[2], lambda r: r["state"] == "done")
 
     deleted = client.json("POST", f"/api/runs/{name}/delete")["deleted"]
     assert sorted(deleted) == sorted(again)
@@ -478,3 +479,68 @@ def test_opening_a_missing_folder_is_an_error(client, monkeypatch):
     shutil.rmtree(client.workspace)
     status, content = client.request("POST", "/api/workspace/show")
     assert status == 400 and b"doesn't exist" in content
+
+
+def test_features_in_use_match_those_the_converter_lists():
+    for path in FIXTURES:
+        spec = load(path)
+        assert editor.used_features(spec | {"features": []}) == sorted(
+            set(spec["features"]) - {"initialStateFile"}
+        ), path.stem
+
+
+def test_checks_follow_the_extensions_as_they_are_typed():
+    spec = example("heat-1d")
+    needs = editor.check(spec)["needs"]
+    assert needs == {"features": [], "images": [], "random": False, "methods": None}
+    spec["species"][0]["initialCondition"] = "RANDN"
+    needs = editor.check(spec)["needs"]
+    assert needs["features"] == ["randomInInitialCondition"] and needs["random"]
+    spec["species"][0]["reaction"] = "WhiteNoise"
+    needs = editor.check(spec)["needs"]
+    assert "whiteNoise" in needs["features"] and needs["methods"] == ["forwardEuler"]
+
+
+def test_a_missing_image_is_asked_for_beside_its_field():
+    spec = example("heat-1d")
+    spec["species"][0]["reaction"] = "I_TR(x/2, y)"
+    result = editor.check(spec)
+    assert [e["path"] for e in result["errors"]] == ["images.I_T"]
+    assert result["needs"]["images"] == ["I_T"] and result["tex"]
+
+
+def test_masks_are_checked_and_moving_ones_need_fixed_steps():
+    spec = load(REPO / "fixtures" / "presets" / "FHNGrowingHeart.json")
+    result = editor.check(spec)
+    assert result["errors"] == [] and "forwardEuler" in result["needs"]["methods"]
+    spec["domain"]["mask"]["indicator"] = "x +* 2"
+    assert [e["path"] for e in editor.check(spec)["errors"]] == ["domain.mask.indicator"]
+
+
+def test_a_small_masked_domain_passes_the_check():
+    spec = example("heat-1d")
+    spec["domain"] |= {"shape": "mask", "mask": {"indicator": "0.01 - (x - 0.3)^2"}}
+    for side in spec["species"][0]["boundaryConditions"]:
+        spec["species"][0]["boundaryConditions"][side] = {"type": "neumann", "value": "0"}
+    assert editor.check(spec)["errors"] == []
+
+
+def test_the_extensions_are_typeset():
+    spec = example("heat-1d")
+    spec["species"][0]["reaction"] = "Int(T + 1) + T[x + dx, y] + WhiteNoise + ind(x > 0 && x < 1)"
+    tex = editor.check(spec)["tex"]
+    assert r"\int_\Omega \left(T + 1\right) \,\mathrm{d}\Omega" in tex
+    assert r"T\left(x + \Delta x, y\right)" in tex
+    assert r"\xi" in tex and r"\mathbb{1}\left[x > 0 \wedge x < 1\right]" in tex
+
+
+def test_a_run_with_white_noise_has_no_convergence_check(client):
+    spec = example("heat-1d")
+    spec["species"][0]["reaction"] = "WhiteNoise"
+    spec["features"] = ["whiteNoise"]
+    options = {"backend": "python", "spacing": 0.1, "tEnd": 0.01, "dt": 0.001}
+    name = client.json("POST", "/api/runs", {"spec": spec, "options": options})["name"]
+    client.wait(name, lambda run: run["state"] == "done")
+    assert "white noise" in client.json("GET", f"/api/runs/{name}/convergence")["refused"]
+    status, _ = client.request("POST", f"/api/runs/{name}/convergence", {"coarser": 1, "finer": 1})
+    assert status == 400

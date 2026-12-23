@@ -8,7 +8,9 @@ function sol = solve(ode, options)
 %                  the browser's fixed-step schemes "forwardEuler", "adamsBashforth2",
 %                  "midpoint" and "rungeKutta4", which mean the same in every backend
 %                  (docs/decisions/0005-run-directory.md and 0007), or the name of another
-%                  MATLAB ODE solver such as "ode23t".
+%                  MATLAB ODE solver such as "ode23t". A problem with a mask that changes in
+%                  time needs a fixed-step scheme, and one with white noise needs
+%                  "forwardEuler"; they default to it (docs/decisions/0011).
 %     tEnd         The end time. Required if the spec's time.end is null.
 %     outputTimes  The times at which to record the solution, increasing and within the time
 %                  span: the spec's outputTimes, or 101 equally spaced times if there are
@@ -36,7 +38,20 @@ hints = struct();
 if isfield(spec, "solver")
     hints = spec.solver;
 end
-method = string(firstOf(options.method, hint(hints, "method"), "RK45"));
+fixedSteps = ["forwardEuler" "adamsBashforth2" "midpoint" "rungeKutta4"];
+default = "RK45";
+if ~isempty(ode.noise) || ~isempty(ode.settle)
+    default = "forwardEuler";
+end
+method = string(firstOf(options.method, hint(hints, "method"), default));
+if ~isempty(ode.noise) && method ~= "forwardEuler"
+    error("visualpdeResearch:solve", "White noise needs the method forwardEuler, not %s.", method);
+end
+if ~isempty(ode.settle) && ~any(method == fixedSteps)
+    error("visualpdeResearch:solve", ...
+        "A mask that changes in time needs a fixed-step method (%s), not %s.", ...
+        strjoin(fixedSteps, ", "), method);
+end
 times = options.outputTimes;
 if isempty(times) && isempty(options.tEnd) && isfield(spec, "time") && isfield(spec.time, "outputTimes")
     times = spec.time.outputTimes;
@@ -55,7 +70,7 @@ if any(diff(times) < 0) || times(1) < ode.t0 || times(end) > tEnd
 end
 
 used = struct("method", method, "gridType", ode.gridType, "spacing", ode.grid.spacing);
-if any(method == ["forwardEuler" "adamsBashforth2" "midpoint" "rungeKutta4"])
+if any(method == fixedSteps)
     webDt = [];
     if isfield(spec, "provenance") && isfield(spec.provenance, "web") && isfield(spec.provenance.web, "dt")
         webDt = spec.provenance.web.dt;
@@ -102,6 +117,9 @@ end
 
 function Y = fixedStep(ode, times, dt, scheme)
 f = ode.rhs;
+if ~isempty(ode.noise)
+    draw = ode.noise();
+end
 t = ode.t0;
 y = ode.y0;
 previous = {}; % AB2's slope and step from the last step
@@ -111,7 +129,11 @@ for k = 1:numel(times)
     % Shorten the last step before each output time to land on it exactly.
     while target - t > 1e-12 * max(1, abs(target))
         h = min(dt, target - t);
-        k1 = f(t, y);
+        if isempty(ode.noise)
+            k1 = f(t, y);
+        else
+            k1 = f(t, y, draw(h));
+        end
         switch scheme
             case "forwardEuler"
                 y = y + h * k1;
@@ -133,6 +155,9 @@ for k = 1:numel(times)
                 y = y + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
         end
         t = t + h;
+        if ~isempty(ode.settle)
+            y = ode.settle(t, y);
+        end
         if ~all(isfinite(y))
             error("visualpdeResearch:solve", "%s blew up at t = %g: dt = %g may be too large to be stable.", ...
                 scheme, t, dt);

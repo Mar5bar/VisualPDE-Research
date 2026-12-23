@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://visualpde.com/research/spec/0.1.1/schema.json",
+  "$id": "https://visualpde.com/research/spec/0.1.2/schema.json",
   "title": "VisualPDE Research problem specification",
   "description": "A language-neutral description of a system of PDEs. Each species u_i satisfies  tau_i d(u_i)/dt = sum_j div(D_ij grad u_j) + f_i  (dynamic)  or  tau_i u_i = sum_j div(D_ij grad u_j) + f_i  (algebraic). DRAFT v0: expect breaking changes before 1.0.",
   "type": "object",
@@ -89,8 +89,29 @@
       },
       "additionalProperties": false
     },
+    "images": {
+      "description": "The images that expressions read as I_S and I_T.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "I_S": { "$ref": "#/$defs/image" },
+        "I_T": { "$ref": "#/$defs/image" }
+      }
+    },
+    "random": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seed": {
+          "description": "Seeds the random fields and white noise. Default 1.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967294
+        }
+      }
+    },
     "features": {
-      "description": "Web-only features used by this problem that the spec does not yet define (e.g. 'integral', 'randomInInitialCondition'). Codes should refuse or warn on unknown features.",
+      "description": "The extensions this problem uses (e.g. 'integral', 'randomInInitialCondition'); see spec/README.md. Codes must refuse a problem that uses one they don't support.",
       "type": "array",
       "items": { "type": "string" },
       "uniqueItems": true
@@ -106,6 +127,11 @@
       "description": "An expression in the VisualPDE expression language; see spec/README.md.",
       "type": "string",
       "minLength": 1
+    },
+    "image": {
+      "description": "A PNG as a data URI.",
+      "type": "string",
+      "pattern": "^data:image/png;base64,"
     },
     "numberOrExpression": {
       "oneOf": [{ "type": "number" }, { "$ref": "#/$defs/expression" }]
@@ -199,7 +225,7 @@
       "additionalProperties": false,
       "properties": {
         "type": {
-          "description": "dirichlet: u = value. neumann: du/dn = value. robin: du/dn = value, where value may depend on u. ghost: web-only override of ghost-node values (not portable).",
+          "description": "dirichlet: u = value. neumann: du/dn = value. robin: du/dn = value, where value may depend on u. ghost: value is that of the node one grid step beyond the side.",
           "enum": ["periodic", "dirichlet", "neumann", "robin", "ghost"]
         },
         "value": { "$ref": "#/$defs/expression" }

@@ -7,7 +7,7 @@
 Every VisualPDE preset is converted to a spec and committed under `fixtures/presets/`. `scripts/sync_fixtures.sh` regenerates them from a VisualPDE checkout. `fixtures/coverage.md` records which presets use features that the spec doesn't define yet.
 
 Every backend's test suite runs over these fixtures:
-- **Now:** every fixture validates against the schema, and every portable fixture (one with no `features`) parses into a `Problem` (Python) or loads (MATLAB).
+- **Now:** every fixture validates against the schema, and every portable fixture (one whose `features` are supported) parses into a `Problem` (Python) or loads (MATLAB).
 - **WP1:** portable 1D and 2D fixtures discretise and take a few steps without error, and the explicit schemes reproduce the web's behaviour (`provenance.web`).
 - **Later:** a curated subset gets reference solutions and convergence checks.
 

@@ -11,8 +11,21 @@ from typing import Any
 from jsonschema import exceptions, validators
 from jsonschema.protocols import Validator
 
-SPEC_VERSION = "0.1.1"
+SPEC_VERSION = "0.1.2"
 
+# The names in a spec's ``features`` list that this package handles.
+SUPPORTED_FEATURES = {
+    "ghostBCs",
+    "gridSpacing",
+    "gridSpacingInInitialCondition",
+    "images",
+    "imagesInInitialCondition",
+    "integral",
+    "nonLocal",
+    "oneSidedDerivative",
+    "randomInInitialCondition",
+    "whiteNoise",
+}
 
 SIDES = ("left", "right", "bottom", "top", "front", "back")
 

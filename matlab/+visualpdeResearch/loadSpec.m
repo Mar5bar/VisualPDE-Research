@@ -59,9 +59,12 @@ if ~isempty(repeated)
 end
 
 spec.diffusion = normaliseDiffusion(spec.diffusion, n);
-if isfield(spec, "features") && ~isempty(spec.features)
-    warning("visualpdeResearch:features", ...
-        "Spec uses features not yet supported: %s", strjoin(string(spec.features), ", "));
+if isfield(spec, "features")
+    unsupported = setdiff(string(spec.features), visualpdeResearch.supportedFeatures());
+    if ~isempty(unsupported)
+        warning("visualpdeResearch:features", ...
+            "Spec uses features not yet supported: %s", strjoin(reshape(unsupported, 1, []), ", "));
+    end
 end
 end
 

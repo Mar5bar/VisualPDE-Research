@@ -11,6 +11,7 @@ Fields are arrays of shape ``grid.shape``, which lists the axes in reverse (``[n
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -118,3 +119,42 @@ class Grid:
         """Each coordinate (``x``, ``y``) as a field."""
         mesh = np.meshgrid(*self.axes, indexing="xy") if self.dimension > 1 else [self.axes[0]]
         return {AXIS_NAMES[d]: mesh[d] for d in range(self.dimension)}
+
+    def interpolate(
+        self, field: np.ndarray, points: list[np.ndarray], periods: list[int | None]
+    ) -> np.ndarray:
+        """Interpolate a field linearly at any points.
+
+        Parameters
+        ----------
+        field : numpy.ndarray
+            Values at the nodes.
+        points : list of numpy.ndarray
+            The coordinates of the points along x, then y, of any shape that broadcasts.
+        periods : list of int or None
+            For each axis, the number of nodes in a period, or None to use the end nodes'
+            values beyond the ends.
+
+        Returns
+        -------
+        numpy.ndarray
+            The values at the points.
+        """
+        corners = []
+        for axis, h, p, period in zip(self.axes, self.spacing, points, periods, strict=True):
+            position = (np.asarray(p, dtype=float) - axis[0]) / h
+            # A point meant to be a node should give that node's value exactly.
+            nearest = np.round(position)
+            position = np.where(np.abs(position - nearest) < 1e-6, nearest, position)
+            if period is None:
+                position = np.clip(position, 0, len(axis) - 1)
+            low = np.floor(position)
+            weight = position - low
+            k = low.astype(int)
+            above = np.minimum(k + 1, len(axis) - 1) if period is None else (k + 1) % period
+            corners.append(((k if period is None else k % period, 1 - weight), (above, weight)))
+        total: np.ndarray | float = 0.0
+        for corner in itertools.product(*corners):
+            index = tuple(k for k, _ in reversed(corner))
+            total = total + field[index] * math.prod(w for _, w in corner)
+        return np.asarray(total)

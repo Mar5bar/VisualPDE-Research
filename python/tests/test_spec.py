@@ -4,6 +4,7 @@ import pytest
 from conftest import EXAMPLES, FIXTURES, load
 
 from visualpde_research import Problem, SpecError, load_spec, validate_spec
+from visualpde_research.spec import SUPPORTED_FEATURES
 
 
 def test_fixtures_present():
@@ -17,10 +18,12 @@ def test_every_preset_fixture_is_valid(path):
 
 
 @pytest.mark.parametrize(
-    "path", [p for p in FIXTURES if not load(p)["features"]], ids=lambda p: p.stem
+    "path",
+    [p for p in FIXTURES if set(load(p)["features"]) <= SUPPORTED_FEATURES],
+    ids=lambda p: p.stem,
 )
 def test_portable_fixtures_build_a_problem(path):
-    """Every fixture without web-only features must parse fully into a Problem."""
+    """Every fixture whose features are supported must parse fully into a Problem."""
     prob = Problem(load(path))
     assert prob.species_names
 
@@ -77,7 +80,7 @@ def test_rejects_missing_or_extra_sides():
 
 def test_problem_refuses_unsupported_features():
     spec = load(EXAMPLES[0])
-    spec["features"] = ["integral"]
+    spec["features"] = ["initialStateFile"]
     with pytest.raises(NotImplementedError):
         Problem(spec)
 

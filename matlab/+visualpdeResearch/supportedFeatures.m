@@ -1,0 +1,6 @@
+function names = supportedFeatures()
+%SUPPORTEDFEATURES The names in a spec's features list that this MATLAB code handles.
+names = ["ghostBCs" "gridSpacing" "gridSpacingInInitialCondition" "images" ...
+    "imagesInInitialCondition" "integral" "nonLocal" "oneSidedDerivative" ...
+    "randomInInitialCondition" "whiteNoise"];
+end

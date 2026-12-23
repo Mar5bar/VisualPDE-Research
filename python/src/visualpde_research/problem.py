@@ -16,7 +16,7 @@ from typing import Any
 import sympy as sp
 
 from .expressions import parse_expression
-from .spec import validate_spec
+from .spec import SUPPORTED_FEATURES, validate_spec
 
 
 @dataclass
@@ -53,7 +53,7 @@ class Problem:
     SpecError
         If the spec is invalid.
     NotImplementedError
-        If the spec uses web-only features (its ``features`` list is non-empty).
+        If the spec's ``features`` list names one that isn't supported.
     """
 
     spec: dict[str, Any]
@@ -63,7 +63,7 @@ class Problem:
 
     def __post_init__(self) -> None:
         validate_spec(self.spec)
-        unsupported = self.spec.get("features", [])
+        unsupported = sorted(set(self.spec.get("features", [])) - SUPPORTED_FEATURES)
         if unsupported:
             raise NotImplementedError(f"Spec uses features not yet supported: {unsupported}")
         names = (

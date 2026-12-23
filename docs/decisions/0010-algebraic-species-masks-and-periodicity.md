@@ -17,7 +17,7 @@ The spec defines algebraic species, masked domains and boundary conditions per s
 - The field outside is zero for these species. Diffusion coefficients aren't read outside, where the species they depend on may mean nothing.
 - The box's own ends keep their conditions on the vertex grid. On the web grid the outermost nodes are outside, as in the browser.
 
-The mask is evaluated once, so its indicator may use only the coordinates, the constants, and species that never change (zero reaction and no diffusion), which is how the browser represents a drawn domain. A mask that changes in time is refused, as is a periodic species on a masked domain.
+The mask is evaluated once, so its indicator may use only the coordinates, the constants, and species that never change (zero reaction and no diffusion), which is how the browser represents a drawn domain. A periodic species on a masked domain is refused. ADR 0011 adds masks that change in time.
 
 **Each species has its own periodicity.** On the web grid, an axis has the duplicate end node (ADR 0007) only if every species is periodic there; otherwise a periodic species wraps from the last node to the first. On the vertex grid the ends of an axis are one period apart, so a periodic species always repeats its first node at the last. The other species may differ between those two nodes, so the periodic species' rate there is the mean of its rates at both. An algebraic species keeps its own value at each.
 

@@ -2,7 +2,7 @@
 // it can't use the hub's API itself; the hub's tab, which has, opens the model in the editor and
 // runs nothing until the user presses Start (docs/decisions/0006-hub.md).
 
-import { CHANNEL, WAITING } from "./handoff.js";
+import { CHANNEL, keep } from "./handoff.js";
 
 // The VisualPDE sites, and a local build of one (Jekyll's default address).
 const ORIGINS = [
@@ -26,7 +26,7 @@ if (window.opener) {
 }
 
 let received = false;
-window.addEventListener("message", (event) => {
+window.addEventListener("message", async (event) => {
   if (event.source !== window.opener || received) return;
   if (!ORIGINS.includes(event.origin)) {
     say(`The hub accepts models only from VisualPDE, not ${event.origin}.`);
@@ -40,9 +40,14 @@ window.addEventListener("message", (event) => {
   )
     return;
   received = true;
-  event.source.postMessage({ type: "visualpdeResearchReceived" }, event.origin);
   // One hub tab takes the model from storage (hub.js), so a tab that opens later finds it too.
-  localStorage.setItem(WAITING, JSON.stringify({ spec, savedAt: Date.now() }));
+  try {
+    await keep(spec);
+  } catch (error) {
+    say(`This browser couldn't store the model: ${error.message}`);
+    return; // unanswered, the website offers the model as a file instead
+  }
+  event.source.postMessage({ type: "visualpdeResearchReceived" }, event.origin);
   const channel = new BroadcastChannel(CHANNEL);
   const timer = setTimeout(
     () =>

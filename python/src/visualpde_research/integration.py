@@ -62,7 +62,9 @@ def solve(
         fixed-step schemes ``"forwardEuler"``, ``"adamsBashforth2"``, ``"midpoint"`` and
         ``"rungeKutta4"``, which mean the same in every backend
         (docs/decisions/0005-run-directory.md and 0007), or any other method of
-        `scipy.integrate.solve_ivp`.
+        `scipy.integrate.solve_ivp`. A problem with a mask that changes in time needs a
+        fixed-step scheme, and one with white noise needs ``"forwardEuler"``; they default
+        to it (docs/decisions/0011).
     t_end : float, optional
         The end time. Required if the spec's ``time.end`` is null.
     output_times : array_like, optional
@@ -84,14 +86,21 @@ def solve(
     Raises
     ------
     ValueError
-        If there is no end time, the output times are invalid, or a fixed-step scheme has no
-        time step.
+        If there is no end time, the output times are invalid, a fixed-step scheme has no
+        time step, or the problem needs a different kind of method.
     RuntimeError
         If the integrator fails, or a fixed-step scheme's solution stops being finite.
     """
     spec = ode.problem.spec
     hints = spec.get("solver", {})
-    chosen: str = _first(method, hints.get("method"), "RK45")
+    needs_steps = ode.noise is not None or ode.settle is not None
+    chosen: str = _first(method, hints.get("method"), "forwardEuler" if needs_steps else "RK45")
+    if ode.noise is not None and chosen != "forwardEuler":
+        raise ValueError(f"White noise needs the method forwardEuler, not {chosen}")
+    if ode.settle is not None and chosen not in FIXED_STEP:
+        raise ValueError(
+            f"A mask that changes in time needs a fixed-step method {FIXED_STEP}, not {chosen}"
+        )
     spec_times = spec.get("time", {}).get("outputTimes")
     if output_times is None and t_end is None and spec_times:
         output_times = spec_times
@@ -141,6 +150,7 @@ def solve(
 
 
 def _fixed_step(ode: SemiDiscrete, times: np.ndarray, dt: float, scheme: str) -> list[np.ndarray]:
+    draw = None if ode.noise is None else ode.noise()
     f = ode.rhs
     t, y = ode.t0, ode.y0.copy()
     previous: tuple[np.ndarray, float] | None = None  # AB2's slope and step from the last step
@@ -149,7 +159,7 @@ def _fixed_step(ode: SemiDiscrete, times: np.ndarray, dt: float, scheme: str) ->
         # Shorten the last step before each output time to land on it exactly.
         while target - t > 1e-12 * max(1.0, abs(target)):
             h = min(dt, target - t)
-            k1 = f(t, y)
+            k1 = f(t, y) if draw is None else f(t, y, draw(h))
             match scheme:
                 case "forwardEuler":
                     y = y + h * k1
@@ -168,6 +178,8 @@ def _fixed_step(ode: SemiDiscrete, times: np.ndarray, dt: float, scheme: str) ->
                     k4 = f(t + h, y + h * k3)
                     y = y + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
             t += h
+            if ode.settle is not None:
+                y = ode.settle(t, y)
             if not np.isfinite(y).all():
                 raise RuntimeError(
                     f"{scheme} blew up at t = {t:g}: dt = {dt:g} may be too large to be stable"
