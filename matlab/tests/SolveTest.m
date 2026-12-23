@@ -504,7 +504,7 @@ for k = 1:numel(y0)
     dy(k) = 1e-6;
     jac(:, k) = (ode.rhs(0, y0 + dy) - f0) / 1e-6;
 end
-count = nnz(abs(jac) > 1e-8 & ~full(ode.jacSparsity));
+count = nnz(abs(jac) > 1e-8 & ~full(ode.jacSparsity()));
 end
 
 function spec = loadQuietly(f)

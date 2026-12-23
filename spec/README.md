@@ -1,6 +1,6 @@
 # The VisualPDE Research problem specification
 
-**Status: draft v0.1.3.** Expect breaking changes before 1.0. The schema is
+**Status: draft v0.1.4.** Expect breaking changes before 1.0. The schema is
 [`visualpde-research.schema.json`](visualpde-research.schema.json), and every code in this repository
 reads this format.
 
@@ -45,6 +45,7 @@ that may depend on space, time, the species and the parameters. Algebraic specie
 | `outputs` | How to show the solution by default, as the web's active view does: `plot`, the expression to visualise; `colourmap`, one of the web's colour map names (`turbo`, `viridis`, `diverging`, …; codes fall back to their own default for a name they don't know); `flipColourmap`; and `colourRange`, either `[min, max]` (numbers or constant expressions, such as `[-U, U]`) for the plotted expression, or `"auto"` to fit the range to each frame as it is shown. All optional. |
 | `random` | Optional `seed` for the random fields and white noise, a positive integer (default 1). |
 | `images` | The images `I_S` and `I_T`, as PNG data URIs. |
+| `initialState` | A saved state that species start from, in place of their `initialCondition`: `points`, the number of equal cells along each dimension, and `values`, which gives by name each species' values at the cells' centres, as little-endian 32-bit floats in base64 with `x` varying fastest. They are interpolated linearly. A species that it leaves out starts from its `initialCondition`. |
 | `features` | The [extensions](#extensions) the problem uses. Codes must refuse one they don't support. |
 | `provenance` | Where the problem came from. `web.timesteppingScheme` and `web.dt` allow like-for-like comparison with the browser. |
 | `_*` | Keys that start with an underscore are informational (e.g. `_warnings`, `_exactSolution`) and codes ignore them. |
@@ -63,6 +64,8 @@ Expressions use the VisualPDE web syntax, so that they can be copied straight fr
   - `atan(y,x)`, the angle of the point $(x, y)$;
   - `min(a,b)`, `max(a,b)`, `mod(a,b)`, and `clamp(s,a,b)`, the value in $[a, b]$ nearest to `s`;
   - `smoothstep(a,b,s)`, which rises from 0 at `s = a` to 1 at `s = b` as $3r^2 - 2r^3$, where $r = (s-a)/(b-a)$;
+  - `step(a,s)`, which is 1 where `s >= a` and 0 elsewhere, and `mix(a,b,s)`, which is `a*(1-s) + b*s`;
+  - `round` (halves go away from zero), `trunc`, `exp2`, `log2`, `inversesqrt`, `asinh`, `acosh` and `atanh`;
   - `H(s)` and `H(s, a)`, a Heaviside step at 0 or at `a`, smoothed (smoothstep) over a distance of 0.01 either side of it;
   - `ind(condition)`, which is 1 if the condition holds and 0 otherwise;
   - `Bump(X,Y,r)` and `Gauss(X,Y,s[,s_y[,rho]])`.
@@ -84,14 +87,14 @@ Every code must support the language above. These extensions are optional, and a
 | `expressionDerivative` | `(D*u_x)_x`, `u_xy` | Derivatives of an expression in brackets, or of a function (`sin(u)_x`), and mixed or higher derivatives of a species. The suffix is a sequence of `x` and `y`, each optionally followed by `f`, `b`, `f2` or `b2` for a one-sided difference. A code may discretise the centred ones as it likes, to second order or better. Random fields have no derivatives. |
 | `timeStep` | `dt` | The length of the time step being taken, in the equations of a problem to be solved with fixed steps. A code must refuse to solve it with a method that adapts its steps. Not in initial or boundary conditions. |
 | `gridSpacing`, `gridSpacingInInitialCondition` | `dx`, `dy` | The grid spacing. |
+| `initialStateFile` | | The problem starts from the state in `initialState`. |
 | `ghostBCs` | `{"type": "ghost"}` | A boundary condition whose `value` is that of the node one grid step beyond the side. |
 
 `interior` and `exterior` are 1 on the grid's inner and outermost nodes respectively, and 0 elsewhere. They aren't listed in `features`.
 
 A code must refuse a feature it doesn't support. The converter also lists what the web allows but this spec doesn't define, so that codes refuse it by name:
 
-- `initialStateFile`: an initial state loaded from a file.
-- `webFunctions`: any other function that the web's shaders have, such as `step` and `mix`.
+- `webFunctions`: any other function that the web's shaders have, such as `dot` and `length`.
 
 ## Masked domains
 

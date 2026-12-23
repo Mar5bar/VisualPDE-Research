@@ -121,9 +121,10 @@ end
 function symplectic(f::RightHandSide, (first_group, second_group), times, dt)
     t, y = f.ode.t0, copy(f.ode.y0)
     first_rates, second_rates = zero(y), zero(y)
-    return map(times) do target
+    states = Vector{Float64}[]
+    for target in times
         gap = target - t
-        steps = gap > 1e-12 * max(1.0, abs(target)) ? ceil(Int, gap / dt - 1e-9) : 0
+        steps = gap > 1e-12 * max(1.0, abs(target)) ? max(1, ceil(Int, gap / dt - 1e-9)) : 0
         h = gap / max(steps, 1)
         # Each group's rates depend on time as if it moved with the other group.
         f(first_rates, y, nothing, t; dt=h, species=first_group.species)
@@ -150,8 +151,9 @@ function symplectic(f::RightHandSide, (first_group, second_group), times, dt)
             end
         end
         t = target
-        copy(y)
+        push!(states, copy(y))
     end
+    return states
 end
 
 function advance!(y, group::Group, step, rates)

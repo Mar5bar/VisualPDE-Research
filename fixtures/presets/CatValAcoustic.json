@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.3",
+  "specVersion": "0.1.4",
   "title": "Validation: sound speed in the gas model",
   "domain": {
     "dimension": 2,

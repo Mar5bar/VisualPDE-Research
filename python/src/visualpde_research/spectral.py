@@ -17,12 +17,10 @@ import scipy.fft
 SYMMETRIES = {"periodic": "periodic", "neumann": "even", "dirichlet": "odd"}
 _OPPOSITE = {"periodic": "periodic", "even": "odd", "odd": "even"}
 _FORWARD: dict[str, Callable[..., Any]] = {
-    "periodic": scipy.fft.fft,
     "even": functools.partial(scipy.fft.dct, type=1),
     "odd": functools.partial(scipy.fft.dst, type=1),
 }
 _INVERSE: dict[str, Callable[..., Any]] = {
-    "periodic": scipy.fft.ifft,
     "even": functools.partial(scipy.fft.idct, type=1),
     "odd": functools.partial(scipy.fft.idst, type=1),
 }
@@ -86,31 +84,47 @@ def flux_divergence(
     return divergence - (np.pi / h) ** 2 * mean(coeff) * mean(u * sawtooth) * sawtooth
 
 
-def to_modes(u: np.ndarray, symmetries: list[str]) -> np.ndarray:
+def to_modes(u: Any, symmetries: list[str]) -> np.ndarray:
     """Transform a species' unknowns into the amplitudes of the modes of the Laplacian.
 
     ``symmetries`` has one entry per array axis. The unknowns are all of an even axis's nodes,
-    the inner ones of an odd axis and one period of a periodic one.
+    the inner ones of an odd axis and one period of a periodic one. As they are real, the modes
+    along the last periodic axis are only half of them: the others are conjugates.
     """
+    periodic = [axis for axis, s in enumerate(symmetries) if s == "periodic"]
     for axis, symmetry in enumerate(symmetries):
-        u = _FORWARD[symmetry](u, axis=axis, norm="forward")
-    return u
+        if symmetry != "periodic":
+            u = _FORWARD[symmetry](u, axis=axis, norm="forward")
+    return np.asarray(scipy.fft.rfftn(u, axes=periodic, norm="forward")) if periodic else u
 
 
-def from_modes(modes: np.ndarray, symmetries: list[str]) -> np.ndarray:
-    """Invert `to_modes`."""
+def from_modes(modes: Any, symmetries: list[str], shape: tuple[int, ...]) -> np.ndarray:
+    """Invert `to_modes`, for unknowns of the given shape."""
+    periodic = [axis for axis, s in enumerate(symmetries) if s == "periodic"]
+    if periodic:
+        counts = [shape[axis] for axis in periodic]
+        modes = scipy.fft.irfftn(modes, counts, axes=periodic, norm="forward")
     for axis, symmetry in enumerate(symmetries):
-        modes = _INVERSE[symmetry](modes, axis=axis, norm="forward")
+        if symmetry != "periodic":
+            modes = _INVERSE[symmetry](modes, axis=axis, norm="forward")
     return np.real(modes)
 
 
-def wavenumbers(count: int, symmetry: str, h: float) -> np.ndarray:
-    """Return the wavenumber of each of the modes along an axis with ``count`` unknowns."""
-    if symmetry == "periodic":
-        return 2 * np.pi * np.abs(scipy.fft.fftfreq(count, h))
-    if symmetry == "even":
-        return np.pi * np.arange(count) / ((count - 1) * h)
-    return np.pi * np.arange(1, count + 1) / ((count + 1) * h)
+def wavenumbers(
+    shape: tuple[int, ...], symmetries: list[str], spacing: list[float]
+) -> list[np.ndarray]:
+    """Return the wavenumbers along each array axis of the modes of unknowns of some shape."""
+    waves = []
+    for axis, (count, symmetry, h) in enumerate(zip(shape, symmetries, spacing, strict=True)):
+        if symmetry == "periodic":
+            halved = "periodic" not in symmetries[axis + 1 :]
+            indices = np.arange(count // 2 + 1) if halved else np.arange(count)
+            waves.append(2 * np.pi * np.minimum(indices, count - indices) / (count * h))
+        elif symmetry == "even":
+            waves.append(np.pi * np.arange(count) / ((count - 1) * h))
+        else:
+            waves.append(np.pi * np.arange(1, count + 1) / ((count + 1) * h))
+    return waves
 
 
 def tail(u: np.ndarray, symmetries: list[str]) -> float:
@@ -121,10 +135,10 @@ def tail(u: np.ndarray, symmetries: list[str]) -> float:
     field, with one symmetry per array axis.
     """
     inner = {"periodic": slice(None, -1), "even": slice(None), "odd": slice(1, -1)}
-    amplitudes = np.abs(to_modes(u[tuple(inner[s] for s in symmetries)], symmetries))
+    unknowns = u[tuple(inner[s] for s in symmetries)]
+    amplitudes = np.abs(to_modes(unknowns, symmetries))
     finest = np.zeros(amplitudes.shape, dtype=bool)
-    for axis, symmetry in enumerate(symmetries):
-        k = wavenumbers(amplitudes.shape[axis], symmetry, 1.0)
+    for axis, k in enumerate(wavenumbers(unknowns.shape, symmetries, [1.0] * u.ndim)):
         np.moveaxis(finest, axis, 0)[k > 2 / 3 * np.pi] = True
     rounding = 1e-12 * amplitudes.max()
     if "odd" not in symmetries:

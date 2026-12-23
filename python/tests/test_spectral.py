@@ -20,7 +20,7 @@ KINDS = {
 def model(species: dict, bounds: list, diffusion: list, end: float = 0.5) -> dict:
     """Make a spec from {name: (reaction, initial condition, conditions along each axis)}."""
     return {
-        "specVersion": "0.1.3",
+        "specVersion": "0.1.4",
         "domain": {"dimension": len(bounds), "shape": "box", "bounds": bounds},
         "species": [
             {
@@ -79,7 +79,9 @@ def test_derivatives_of_modes_are_exact(symmetry, f, df, steps):
 @pytest.mark.parametrize("symmetries", [["periodic", "even"], ["odd", "periodic"], ["even", "odd"]])
 def test_transforms_invert(symmetries):
     u = np.random.default_rng(1).random((6, 7))
-    np.testing.assert_allclose(from_modes(to_modes(u, symmetries), symmetries), u, atol=1e-14)
+    np.testing.assert_allclose(
+        from_modes(to_modes(u, symmetries), symmetries, u.shape), u, atol=1e-14
+    )
 
 
 @pytest.mark.parametrize("method", ["RK45", "ETDRK4"])
@@ -300,7 +302,7 @@ def test_etdrk4_couples_only_the_species_that_cross_diffuse():
         "u": ("0", "cos(pi*x)", ["neumann"]),
         "v": ("0", "1 + cos(pi*x)", ["neumann"]),
         "w": ("0", "sin(2*pi*x)", ["periodic"]),
-        "s": ("-s", "1", ["neumann"]),
+        "s": ("-s", "1", ["periodic"]),
     }
     diffusion = [["1", "0.5", "0", "0"], ["0.2", "1", "0", "0"], ["0", "0", "1", "0"], ["0"] * 4]
     spec = model(species, [[0, 1]], diffusion, end=0.1)

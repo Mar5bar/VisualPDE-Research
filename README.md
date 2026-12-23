@@ -25,7 +25,7 @@ VisualPDE (website repo)                    this repo
 | [`fixtures/`](fixtures/) | Every VisualPDE preset as a spec (generated), with [`coverage.md`](fixtures/coverage.md). |
 | [`python/`](python/) | The Python package. |
 | [`matlab/`](matlab/) | The MATLAB package. |
-| [`julia/`](julia/) | The Julia package, still being built. |
+| [`julia/`](julia/) | The Julia package. |
 | [`docs/getting-started.md`](docs/getting-started.md) | How to install it and make a first run. |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records. |
 | [`docs/style.md`](docs/style.md) | Code style for all backends. |

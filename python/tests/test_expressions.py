@@ -95,7 +95,19 @@ def test_gauss_matches_the_bivariate_normal_density():
 
 @pytest.mark.parametrize(
     "text",
-    ["__import__('os').getpid()", "x.real", "u1 . conjugate()", "[x][0]", "x; y", "_x + 1"],
+    [
+        "__import__('os').getpid()",
+        "x.real",
+        "u1 . conjugate()",
+        "[x][0]",
+        "x; y",
+        "_x + 1",
+        "u**2",
+        "u!",
+        "1_000",
+        "0x10",
+        "1.5j",
+    ],
 )
 def test_text_outside_the_web_syntax_is_refused_before_parsing(text):
     with pytest.raises(ValueError, match="outside the web syntax"):
@@ -120,3 +132,18 @@ def test_huge_powers_overflow_rather_than_run_for_ever():
 def test_division_by_zero_is_refused():
     with pytest.raises(ValueError, match="divides by zero"):
         numpy_function(parse_expression("1/0"), [])
+
+
+def test_rounding_and_mixing_functions_are_those_of_glsl():
+    s = np.array([-2.5, -0.4, 0.5, 1.7, np.nan])
+
+    def of(text):
+        return numpy_function(parse_expression(text), ["s"])(s)
+
+    np.testing.assert_array_equal(of("step(0.5, s)"), [0, 0, 1, 1, np.nan])
+    np.testing.assert_array_equal(of("round(s)"), [-3, 0, 1, 2, np.nan])
+    np.testing.assert_array_equal(of("trunc(s)"), [-2, 0, 0, 1, np.nan])
+    np.testing.assert_allclose(of("mix(2, 4, s)"), 2 + 2 * s)
+    np.testing.assert_allclose(of("log2(exp2(s)) + asinh(sinh(s))"), 2 * s)
+    np.testing.assert_allclose(of("atanh(tanh(s)) + acosh(cosh(s))"), s + np.abs(s), atol=1e-12)
+    np.testing.assert_allclose(of("inversesqrt(exp2(s))^2"), 2**-s)

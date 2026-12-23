@@ -138,6 +138,15 @@ end
     @test of.("clamp(s, 0, 0.5)", [-1, 0.25, 2]) == [0, 0.25, 0.5]
     @test of("clamp(s, 1, 0)", 0.5) == 0
     @test of.("smoothstep(0, 1, s)", [-1, 0.25, 0.5, 2]) == [0, 0.15625, 0.5, 1]
+    s = [-2.5, -0.4, 0.5, 1.7, NaN]
+    @test isequal(of.("step(0.5, s)", s), [0, 0, 1, 1, NaN])
+    @test isequal(of.("round(s)", s) .+ 0.0, [-3, 0, 1, 2, NaN])
+    @test isequal(of.("trunc(s)", s) .+ 0.0, [-2, 0, 0, 1, NaN])
+    s = s[1:4]
+    @test of.("mix(2, 4, s)", s) ≈ 2 .+ 2s
+    @test of.("log2(exp2(s)) + asinh(sinh(s))", s) ≈ 2s
+    @test of.("atanh(tanh(s)) + acosh(cosh(s))", s) ≈ s .+ abs.(s)
+    @test of.("inversesqrt(exp2(s))^2", s) ≈ 2 .^ -s
     @test of.("fract(s)", [-0.25, 1.75, 2]) == [0.75, 0.75, 0]
     @test of.("pow(s, 3)", [-2, 3]) == of.("s^3", [-2, 3]) == [-8, 27]
     @test isnan(of("pow(s, 1/3)", -8))
@@ -174,4 +183,17 @@ end
     # A parameter may have the name.
     spec["parameters"] = Dict("dt" => Dict("value" => "2"))
     @test rate(ode_of(spec, 0.5)) ≈ fill(-0.5, 3)
+end
+
+@testset "a parameter $name shadows the built-in name in derivatives" for name in (
+    "dx",
+    "WhiteNoise",
+    "RAND",
+)
+    species = [("u", "($name*x*u)_x + $name*u", "x^2", [NEUMANN, NEUMANN])]
+    spec = model(species, [["0"]]; parameters=Dict(name => "3"))
+    ode = discretise(Problem(spec); spacing=0.1)
+    x = ode.grid.axes[1][2:(end-1)]
+    @test isempty(ode.noisy)
+    @test rate(ode)[2:(end-1)] ≈ @. 9 * x^2 + 1.5 * 0.1^2 + 3 * x^2
 end

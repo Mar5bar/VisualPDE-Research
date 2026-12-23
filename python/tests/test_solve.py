@@ -13,7 +13,7 @@ def by_name(name: str) -> dict:
 
 def spec_1d(reaction: str, diffusion: str, ic: str, left: dict, right: dict) -> dict:
     return {
-        "specVersion": "0.1.3",
+        "specVersion": "0.1.4",
         "domain": {"dimension": 1, "shape": "box", "bounds": [[0, 1]]},
         "species": [
             {
@@ -211,7 +211,7 @@ def species(name: str, reaction: str, ic: str, sides: dict | list[dict], kind="d
 
 def system_1d(species: list[dict], diffusion: list[list[str]], end: float) -> dict:
     return {
-        "specVersion": "0.1.3",
+        "specVersion": "0.1.4",
         "domain": {"dimension": 1, "shape": "box", "bounds": [[0, 1]]},
         "species": species,
         "diffusion": diffusion,
@@ -576,3 +576,34 @@ def test_an_unstable_time_step_is_reported():
     ode = discretise(Problem(by_name("heat-1d")), spacing=0.05)
     with pytest.raises(RuntimeError, match="too large to be stable"):
         solve(ode, method="forwardEuler", dt=0.01, t_end=10)
+
+
+@pytest.mark.parametrize("dt", [0, -1])
+@pytest.mark.parametrize("method", ["forwardEuler", "symplectic"])
+def test_time_steps_must_be_positive(method, dt):
+    pair = [species("u", "v", "1", NEUMANN), species("v", "-u", "0", NEUMANN)]
+    spec = system_1d(pair, [["0", "0"], ["0", "0"]], 1)
+    with pytest.raises(ValueError, match=f"must be positive, not {dt}"):
+        solve(discretise(Problem(spec), spacing=0.5), method=method, dt=dt)
+
+
+@pytest.mark.parametrize("method", ["RK45", "BDF", "ETDRK4", "rungeKutta4"])
+def test_a_solve_can_end_at_its_start(method):
+    ode = discretise(Problem(by_name("heat-1d")), spacing=0.1)
+    sol = solve(ode, method=method, t_end=0, output_times=[0], dt=0.1)
+    np.testing.assert_array_equal(sol.fields["T"], ode.fields(0, ode.y0)["T"][np.newaxis])
+
+
+@pytest.mark.parametrize("method", ["RK45", "BDF"])
+def test_rates_that_are_undefined_from_the_start_are_reported(method):
+    spec = spec_1d("sqrt(u)", "0.1", "x - 1", NEUMANN, NEUMANN)
+    with pytest.raises(RuntimeError, match="aren't finite"), np.errstate(invalid="ignore"):
+        solve(discretise(Problem(spec), spacing=0.1), method=method)
+
+
+def test_only_etdrk4_works_without_an_absolute_tolerance():
+    ode = discretise(Problem(by_name("heat-1d")), spacing=0.1)
+    solve(ode, method="ETDRK4", atol=0)
+    for method, rtol in (("RK45", 1e-6), ("ETDRK4", 0)):
+        with pytest.raises(ValueError, match="absolute tolerance above zero"):
+            solve(ode, method=method, rtol=rtol, atol=0)

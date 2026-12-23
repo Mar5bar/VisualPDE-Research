@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.3",
+  "specVersion": "0.1.4",
   "title": "Transient patterns: reaction–diffusion",
   "domain": {
     "dimension": 2,

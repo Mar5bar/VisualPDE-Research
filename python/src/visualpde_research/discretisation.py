@@ -11,9 +11,12 @@ that disagree on whether an axis is periodic.
 
 from __future__ import annotations
 
+import base64
+import functools
 import itertools
 import re
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable, Set
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,14 +31,17 @@ from .expressions import At, Int, expand_spatial_functions, numpy_function, pars
 from .grid import AXIS_NAMES, Grid
 from .images import decode_image, sample
 from .operators import (
+    Edges,
+    MaskedNeighbours,
+    add_flux_divergence,
     along,
-    first_derivative,
-    flux_divergence,
+    derivative,
+    dirichlet_neighbours,
+    ghosts,
     masked_along,
+    masked_derivative,
     masked_flux_divergence,
-    masked_neighbours,
-    neighbours,
-    second_derivative,
+    mirrored_neighbours,
 )
 from .problem import Problem
 
@@ -144,7 +150,7 @@ class SemiDiscrete:
     jac_sparsity : scipy.sparse.csr_array or None
         Where the Jacobian of ``rhs`` may be non-zero, leaving out integrals and values
         elsewhere (``Int(u)`` and ``u[x, y]``), which would fill it. None for a spectral
-        discretisation, whose Jacobian is full.
+        discretisation, whose Jacobian is full. ``sparsity()`` finds it.
     linear : callable
         ``linear()`` returns the `LinearPart` that exponential integrators need, or raises
         NotImplementedError if the problem's diffusion doesn't suit them.
@@ -179,7 +185,7 @@ class SemiDiscrete:
     rhs: Callable[..., np.ndarray]
     fields: Callable[..., dict[str, np.ndarray]]
     uses_dt: bool
-    jac_sparsity: scipy.sparse.csr_array | None
+    sparsity: Callable[[], scipy.sparse.csr_array | None]
     linear: Callable[[], LinearPart]
     separate: Callable[[], tuple[Group, Group]]
     expression: Callable[[str], Callable[..., np.ndarray]]
@@ -187,6 +193,11 @@ class SemiDiscrete:
     quantity: Callable[[str, str], Callable[..., float]]
     noise: Callable[[], Callable[[float], dict[str, np.ndarray]]] | None = None
     settle: Callable[[float, np.ndarray], np.ndarray] | None = None
+
+    @functools.cached_property
+    def jac_sparsity(self) -> scipy.sparse.csr_array | None:
+        # Only implicit methods need it, and it takes longer than the rest of `discretise`.
+        return self.sparsity()
 
 
 def discretise(
@@ -284,7 +295,11 @@ def discretise(
     # NumPy scalars, so that a negative number to a fractional power is NaN, not complex.
     # Fields that never change (images, random fields) join these as expressions need them.
     base: dict[str, Any] = (
-        {f"d{AXIS_NAMES[d]}": np.float64(grid.spacing[d]) for d in dims}
+        {
+            f"{prefix}d{AXIS_NAMES[d]}": np.float64(grid.spacing[d])
+            for d in dims
+            for prefix in ("", "__")
+        }
         | {"exterior": exterior, "interior": 1 - exterior}
         | {k: np.float64(v) for k, v in constants.items()}
         | coords
@@ -308,19 +323,27 @@ def discretise(
                 )
                 derived[name] = _Derived(
                     {s},
-                    lambda env, i=i, d=d, suffix=suffix: derivative(env, i, d, suffix),
+                    lambda env, i=i, d=d, suffix=suffix: species_derivative(env, i, d, suffix),
                     gradient_of=s,
                 )
-    everything = {*base, "t", "dt", *names, *derived, *NOISE_NAMES}
+    # The user's names shadow the built-in ones.
+    noises = NOISE_NAMES.keys() - {*constants, *names}
+    everything = {*base, "t", "dt", *names, *derived, *noises}
     no_derivatives = {*base, "t", *names}
     stencils: set[str] = set()
 
-    def compile_expr(expr: sp.Expr | str, allowed: set[str], random: bool = False) -> _Compiled:
+    def name_fields(expr: sp.Expr | str, allowed: set[str], random: bool = False) -> sp.Basic:
+        """Parse an expression, naming the parts of it that are computed fields."""
+
         def stencil(name: str, suffix: str, shift: Offset) -> sp.Symbol:
             return species_stencil(name, suffix, shift, allowed)
 
+        def is_random(name: str) -> bool:
+            is_built_in = name not in constants and name not in names
+            return is_built_in and (name in NOISE_NAMES or RANDOM_NAME.fullmatch(name) is not None)
+
         parsed = expand_derivatives(
-            parse(expr), names, grid.dimension, stencil, constants, allowed, is_random_or_noise
+            parse(expr), names, grid.dimension, stencil, constants, allowed, is_random
         )
         found: dict[sp.Basic, sp.Symbol] = {}
         nodes = sp.preorder_traversal(parsed)
@@ -343,7 +366,7 @@ def discretise(
                 found[node] = sp.Symbol(replacement)
                 nodes.skip()
         parsed = parsed.xreplace(found)
-        args = tuple(sorted(str(s) for s in parsed.free_symbols))
+        args = _names(parsed)
         unknown = set(args) - allowed - {str(s) for s in found.values()} - stencils
         if unsupported := [a for a in unknown if a == "dt" or RANDOM_NAME.fullmatch(a)]:
             raise NotImplementedError(
@@ -355,7 +378,14 @@ def discretise(
             raise ValueError(f"Undefined name(s) {sorted(unknown)} in {expr}")
         if is_spectral and (one_sided := [a for a in args if a in derived and a[-1] in "bf"]):
             raise NotImplementedError(f"Spectral methods have no one-sided derivatives {one_sided}")
+        return parsed
+
+    def compile_named(parsed: sp.Basic) -> _Compiled:
+        args = _names(parsed)
         return _Compiled(numpy_function(parsed, list(args)), args)
+
+    def compile_expr(expr: sp.Expr | str, allowed: set[str], random: bool = False) -> _Compiled:
+        return compile_named(name_fields(expr, allowed, random))
 
     def add_derived(
         name: str, reads: set[str], evaluate: Callable[[dict[str, Any]], np.ndarray]
@@ -379,11 +409,12 @@ def discretise(
         i = names.index(name)
         weights, orders = node_weights(suffix, shift)
         scale = float(np.prod(np.power(grid.spacing, orders)))
+        terms = [(at, w / scale) for at, w in weights.items()]
         # A valid identifier that no expression can contain.
         label = f"__{name}_{suffix}_{'_'.join(str(s) for s in shift)}".replace("-", "m")
         derived[label] = _Derived(
             {name},
-            lambda env: np.asarray(sum(w * node(env, i, at) for at, w in weights.items())) / scale,
+            lambda env: weighted_sum((w, node(env, i, at)) for at, w in terms),
             gradient_of=name,
             reach=tuple(max((abs(at[d]) for at in weights), default=0) for d in dims),
         )
@@ -452,11 +483,27 @@ def discretise(
                 stack += derived[name].reads if name in derived else ()
         return found
 
-    reactions = [compile_expr(s.reaction, everything) for s in problem.species]
-    timescales = [compile_expr(s.timescale, everything) for s in problem.species]
-    diffusion = [
-        [_diffusion_entry(entry, grid.dimension, compile_expr, everything) for entry in row]
+    def add_part(parsed: sp.Basic) -> sp.Symbol:
+        """Name a part of the equations, as a field computed once however often it's used."""
+        part = compile_named(parsed)
+        name = f"__part{len(base) + len(derived)}"
+        return sp.Symbol(add_derived(name, set(part.args), lambda env: part(env)[()]))
+
+    named_diffusion = [
+        [_diffusion_entry(entry, grid.dimension, name_fields, everything) for entry in row]
         for row in problem.diffusion
+    ]
+    equations = [
+        *(name_fields(s.reaction, everything) for s in problem.species),
+        *(name_fields(s.timescale, everything) for s in problem.species),
+        *(c for row in named_diffusion for entry in row for c in entry if c is not None),
+    ]
+    compiled = iter([compile_named(e) for e in _share_parts(equations, base.keys(), add_part)])
+    reactions = [next(compiled) for _ in names]
+    timescales = [next(compiled) for _ in names]
+    diffusion = [
+        [[None if c is None else next(compiled) for c in entry] for entry in row]
+        for row in named_diffusion
     ]
     boundaries = [
         [_boundary(s.boundary_conditions, d, compile_expr, no_derivatives) for d in dims]
@@ -475,7 +522,7 @@ def discretise(
     ]
     closures = [reached(u) for u in used]
     uses_dt = "dt" not in base and "dt" in set().union(*closures)
-    noisy = set().union(*closures) & NOISE_NAMES.keys()
+    noisy = set().union(*closures) & noises
     if noisy & set().union(*(closures[i] for i in range(len(names)) if i not in dynamic)):
         raise NotImplementedError("Algebraic species can't use WhiteNoise")
     gradients = [{g for a in c if a in derived and (g := derived[a].gradient_of)} for c in closures]
@@ -485,6 +532,10 @@ def discretise(
     env0 = {**base, "t": t0}
     initial = {}
     for i in dynamic:
+        saved = spec.get("initialState")
+        if saved and names[i] in saved["values"]:
+            initial[i] = _saved_field(saved, names[i], grid, lows, constants)
+            continue
         text = problem.species[i].initial_condition
         ic = compile_expr(text, {*base, "t"}, random=True)
         if derived.keys() & set(ic.args):
@@ -508,14 +559,14 @@ def discretise(
             )
 
         def mask_fields(env: dict[str, Any]) -> dict[str, Any]:
-            """Find the nodes inside, and those with a neighbour outside along each axis."""
+            """Find the nodes inside, and those on its edges along each axis."""
             inside = np.broadcast_to(indicator(env) > 0, grid.shape).copy()
             if grid_type == "web":
                 # The browser leaves the outermost nodes out of a masked domain.
                 inside[exterior > 0] = False
             return {
                 "__inside": inside,
-                "__outside": [_outside_neighbours(inside, grid, d) for d in dims],
+                "__edges": [_edges(inside, grid.array_axis(d)) for d in dims],
             }
 
         if changing:
@@ -532,17 +583,30 @@ def discretise(
         for i, b in enumerate(boundaries)
     ]
     offsets = np.cumsum([0] + [int(m.sum()) for m in masks])
+    # Where each species' unknowns are: slices of its field if they fill a box, which are faster.
+    places = [_box(m) if m.any() and m[_box(m)].all() else m for m in masks]
+    sizes = [np.ones(grid.shape, dtype=bool)[p].shape for p in places]
+    unscaled = [s.timescale == 1 for s in problem.species]
 
-    def neighbour_fields(env: dict[str, Any], i: int, d: int) -> tuple[np.ndarray, np.ndarray]:
-        """Return a species' neighbours along an axis, computed once per evaluation."""
+    def ghost_values(env: dict[str, Any], i: int, d: int) -> tuple[np.ndarray, np.ndarray]:
+        """Return a species' values beyond the ends of an axis, computed once per evaluation."""
+        key = f"{names[i]} ghosts {d}"
+        if key not in env:
+            u, b = env[names[i]], boundaries[i][d]
+            g = boundary_data(env, i, d)
+            env[key] = ghosts(u, grid.array_axis(d), b.kind, g, grid.spacing[d], repeated[d])
+        return env[key]
+
+    def masked_near(env: dict[str, Any], i: int, d: int) -> MaskedNeighbours:
+        """Return a species' neighbours along an axis of a masked domain, once per evaluation."""
         key = f"{names[i]} neighbours {d}"
         if key not in env:
-            u, axis, b, h = env[names[i]], grid.array_axis(d), boundaries[i][d], grid.spacing[d]
-            g = boundary_data(env, i, d)
-            if "__outside" in env and b.kind[0] != "dirichlet":
-                env[key] = masked_neighbours(u, axis, g, h, env["__outside"][d])
+            u, axis, edges = env[names[i]], grid.array_axis(d), env["__edges"][d]
+            if boundaries[i][d].kind[0] == "dirichlet":
+                env[key] = dirichlet_neighbours(u, axis, ghost_values(env, i, d), edges)
             else:
-                env[key] = neighbours(u, axis, b.kind, g, h, repeated[d])
+                g = boundary_data(env, i, d)
+                env[key] = mirrored_neighbours(u, axis, g, grid.spacing[d], edges)
         return env[key]
 
     def boundary_data(env: dict[str, Any], i: int, d: int) -> tuple[np.ndarray, np.ndarray]:
@@ -551,7 +615,7 @@ def discretise(
         On a mask they are fields, as its boundary can be at any node.
         """
         axis, b = grid.array_axis(d), boundaries[i][d]
-        if "__outside" in env and b.kind[0] != "dirichlet":
+        if "__inside" in env and b.kind[0] != "dirichlet":
             lo, hi = (np.broadcast_to(v(env), grid.shape) for v in b.value if v is not None)
         else:
             lo, hi = (
@@ -586,20 +650,17 @@ def discretise(
             env[key] = u
         return env[key]
 
-    def derivative(env: dict[str, Any], i: int, d: int, suffix: str) -> np.ndarray:
+    def species_derivative(env: dict[str, Any], i: int, d: int, suffix: str) -> np.ndarray:
         if is_spectral:
             symmetry = spectral.SYMMETRIES[kinds[i][d][0]]
             order = 2 if suffix == "2" else 1
             return spectral.derivative(
                 env[names[i]], grid.array_axis(d), symmetry, grid.spacing[d], order
             )
-        lo, hi = neighbour_fields(env, i, d)
         u, h = env[names[i]], grid.spacing[d]
-        if suffix == "b":
-            return (u - lo) / h
-        if suffix == "f":
-            return (hi - u) / h
-        return second_derivative(lo, u, hi, h) if suffix == "2" else first_derivative(lo, hi, h)
+        if "__inside" in env:
+            return masked_derivative(u, masked_near(env, i, d), h, suffix)
+        return derivative(u, grid.array_axis(d), ghost_values(env, i, d), h, suffix)
 
     def resolve(env: dict[str, Any], used: set[str]) -> None:
         """Evaluate the computed fields among the names in use, and those they need."""
@@ -610,7 +671,10 @@ def discretise(
     def equation(env: dict[str, Any], i: int) -> np.ndarray:
         """Evaluate the right-hand side of a species' equation, over its timescale."""
         resolve(env, used[i])
-        total = np.broadcast_to(reactions[i](env), grid.shape).copy()
+        total = reactions[i](env)
+        # The reaction "u" is the field u itself, which mustn't change.
+        if total.shape != grid.shape or any(total is env[a] for a in reactions[i].args):
+            total = np.broadcast_to(total, grid.shape).copy()
         for j, s in enumerate(names):
             for d in dims:
                 coeff = diffusion[i][j][d]
@@ -622,18 +686,20 @@ def discretise(
                         env[s], coeff(env), grid.array_axis(d), symmetry, grid.spacing[d]
                     )
                     continue
-                lo, hi = neighbour_fields(env, j, d)
                 axis, b, h = grid.array_axis(d), boundaries[j][d], grid.spacing[d]
-                if "__outside" not in env:
-                    total += flux_divergence(
-                        lo, env[s], hi, coeff(env), axis, h, b.periodic, repeated[d]
+                if "__inside" not in env:
+                    beyond = ghost_values(env, j, d)
+                    add_flux_divergence(
+                        total, env[s], axis, beyond, coeff(env), h, b.periodic, repeated[d]
                     )
                 else:
                     mirrored = b.kind[0] != "dirichlet"
                     total += masked_flux_divergence(
-                        lo, env[s], hi, coeff(env), axis, h, env["__outside"][d], mirrored
+                        env[s], masked_near(env, j, d), coeff(env), axis, h, mirrored
                     )
-        return total / timescales[i](env)
+        if not unscaled[i]:
+            total /= timescales[i](env)
+        return total
 
     def set_fixed_values(env: dict[str, Any], i: int) -> None:
         """Set a species' Dirichlet nodes at the ends of the box."""
@@ -647,8 +713,11 @@ def discretise(
     def set_outside(env: dict[str, Any], i: int) -> None:
         """Set a species' nodes outside the mask, if there is one."""
         if "__inside" in env:
-            outside, b = ~env["__inside"], boundaries[i][0]
+            b = boundaries[i][0]
             value = b.value[0] if b.kind[0] == "dirichlet" else None
+            if value is None and i in dynamic and moving is None and names[i] not in frozen:
+                return  # it has no unknowns there, so it is already zero
+            outside = ~env["__inside"]
             env[names[i]][outside] = (
                 0.0 if value is None else np.broadcast_to(value(env), grid.shape)[outside]
             )
@@ -659,7 +728,7 @@ def discretise(
         for i in dynamic:
             # A frozen species may take its own value as its Dirichlet value, as drawn masks do.
             u = frozen[names[i]].copy() if names[i] in frozen else np.zeros(grid.shape)
-            u[masks[i]] = y[offsets[i] : offsets[i + 1]]
+            u[places[i]] = y[offsets[i] : offsets[i + 1]].reshape(sizes[i])
             for d in dims:
                 if boundaries[i][d].periodic and repeated[d]:
                     v = np.moveaxis(u, grid.array_axis(d), 0)
@@ -713,7 +782,7 @@ def discretise(
                     v[0] = (v[0] + v[-1]) / 2
             if moving is not None:
                 rate[~env["__inside"]] = 0.0
-            out.append(rate[masks[i]])
+            out.append(rate[places[i]].ravel())
         return np.concatenate(out)
 
     def settle(t: float, y: np.ndarray) -> np.ndarray:
@@ -736,7 +805,7 @@ def discretise(
         return np.concatenate([fields[names[i]][masks[i]] for i in dynamic])
 
     def evaluator(text: str) -> Callable[..., tuple[np.ndarray, dict[str, Any]]]:
-        f = compile_expr(text, everything - NOISE_NAMES.keys())
+        f = compile_expr(text, everything - noises)
 
         def evaluate(
             t: float, y: np.ndarray, dt: float | None
@@ -844,17 +913,22 @@ def discretise(
         # A species that doesn't diffuse isn't transformed, which would round its values.
         still = [m not in coupled and not diagonal[:, m].any() for m in range(len(dynamic))]
 
-        rates = []
+        rates, rate_shapes = [], []
         for m, (shape, symmetry) in enumerate(zip(shapes, symmetries, strict=True)):
-            rate = np.zeros(shape, dtype=diagonal.dtype)
-            for d in dims:
+            steps = list(reversed(grid.spacing))
+            waves = spectral.wavenumbers(shape, symmetry, steps)
+            size = shape if still[m] else [len(k) for k in waves]
+            rate = np.zeros(size, dtype=diagonal.dtype)
+            for d in () if still[m] else dims:
                 a, h = grid.array_axis(d), grid.spacing[d]
-                k = spectral.wavenumbers(shape[a], symmetry[a], h)
+                k = waves[a]
                 if not is_spectral:
                     k = 2 / h * np.sin(k * h / 2)  # the modes are those of the differences too
                 rate = rate - diagonal[d][m] * (k**2).reshape([-1 if b == a else 1 for b in dims])
             rates.append(rate.ravel())
+            rate_shapes.append(rate.shape)
         ends = np.cumsum([r.size for r in rates])[:-1]
+        starts = np.cumsum([int(np.prod(shape)) for shape in shapes])[:-1]
 
         def mix(parts: list[np.ndarray], matrix: np.ndarray) -> list[np.ndarray]:
             if coupled.size:
@@ -866,7 +940,7 @@ def discretise(
         def to_modes(y: np.ndarray) -> np.ndarray:
             parts = [
                 u if still[m] else spectral.to_modes(u.reshape(shapes[m]), symmetries[m]).ravel()
-                for m, u in enumerate(np.split(y, ends))
+                for m, u in enumerate(np.split(y, starts))
             ]
             return np.concatenate(mix(parts, unmixing))
 
@@ -876,7 +950,8 @@ def discretise(
                 if still[m]:
                     parts[m] = np.real(part)
                     continue
-                u = spectral.from_modes(part.reshape(shapes[m]), symmetries[m]).ravel()
+                modes = part.reshape(rate_shapes[m])
+                u = spectral.from_modes(modes, symmetries[m], shapes[m]).ravel()
                 # Rounding can turn a zero into a tiny negative number, whose root is undefined.
                 u[np.abs(u) < 1e-14 * np.abs(u).max()] = 0
                 parts[m] = u
@@ -978,20 +1053,24 @@ def discretise(
         uses_dt=uses_dt,
         linear=linear,
         separate=separate,
-        jac_sparsity=None
-        if is_spectral
-        else _jacobian_sparsity(
-            grid,
-            masks,
-            boundaries,
-            offsets,
-            repeated,
-            split,
-            algebraic,
-            diagonal=any(
-                a in derived and derived[a].gradient_of for d in in_diffusion for a in reached(d)
-            ),
-            reaches=reaches,
+        sparsity=lambda: (
+            None
+            if is_spectral
+            else _jacobian_sparsity(
+                grid,
+                masks,
+                boundaries,
+                offsets,
+                repeated,
+                split,
+                algebraic,
+                diagonal=any(
+                    a in derived and derived[a].gradient_of
+                    for d in in_diffusion
+                    for a in reached(d)
+                ),
+                reaches=reaches,
+            )
         ),
         expression=expression,
         unknowns=unknowns,
@@ -1003,6 +1082,11 @@ def discretise(
 
 def _check_supported(problem: Problem) -> None:
     domain = problem.spec["domain"]
+    if (
+        "initialStateFile" in problem.spec.get("features", [])
+        and "initialState" not in problem.spec
+    ):
+        raise NotImplementedError("The spec doesn't include the initial state that it starts from")
     if domain["dimension"] == 3:
         raise NotImplementedError("3D domains are not supported yet")
     if domain.get("shape", "box") == "box":
@@ -1091,6 +1175,73 @@ def _algebraic_order(
     return order
 
 
+def _names(parsed: sp.Basic) -> tuple[str, ...]:
+    return tuple(sorted(str(s) for s in parsed.free_symbols))
+
+
+def _share_parts(
+    expressions: list[sp.Basic], fixed: Set[str], add_part: Callable[[sp.Basic], sp.Symbol]
+) -> list[sp.Basic]:
+    """Name the parts of some expressions that never change, and those that are repeated.
+
+    ``fixed`` are the names that never change, and ``add_part`` gives a part a name. Models with a
+    drawn geometry or many substitutions repeat most of their work without this.
+    """
+    counts = Counter(node for e in expressions for node in sp.preorder_traversal(e))
+    symbols = {name: sp.Symbol(name) for name in fixed}
+    unchanging = set(symbols.values())
+    parts: dict[sp.Basic, sp.Basic] = {}
+
+    def is_operation(node: sp.Basic) -> bool:
+        return isinstance(node, sp.Add | sp.Mul | sp.Pow | sp.Function) and bool(node.free_symbols)
+
+    def share(node: sp.Basic, repeats: int) -> sp.Basic:
+        """Rewrite a node of an expression that appears ``repeats`` times."""
+        if not node.args or node in parts:
+            return parts.get(node, node)
+        func: Any = node.func
+        shared = is_operation(node) and counts[node] > repeats
+        if is_operation(node) and node.free_symbols <= unchanging:
+            parts[node] = add_part(node)
+            return parts[node]
+        within = max(repeats, counts[node])
+        args = [share(a, within) for a in node.args]
+        if isinstance(node, sp.Add | sp.Mul):
+            still = [a for a in node.args if a.free_symbols and a.free_symbols <= unchanging]
+            if len(still) > 1:
+                constant = func(*still)
+                if constant not in parts:
+                    parts[constant] = add_part(constant)
+                args = [parts[constant], *(share(a, within) for a in node.args if a not in still)]
+        rewritten = func(*args)
+        if shared:
+            parts[node] = rewritten = add_part(rewritten)
+        return rewritten
+
+    return [share(e, 1) for e in expressions]
+
+
+def weighted_sum(terms: Iterable[tuple[float, np.ndarray]]) -> np.ndarray:
+    """Add up fields, each times its weight, reusing one array."""
+    total = None
+    for weight, field in terms:
+        if total is None:
+            total = weight * field
+        else:
+            total += weight * field
+    assert total is not None
+    return total
+
+
+def _box(mask: np.ndarray) -> tuple[slice, ...]:
+    """Return the smallest box of nodes that holds all those in a mask."""
+    along = [
+        np.flatnonzero(mask.any(axis=tuple(b for b in range(mask.ndim) if b != a)))
+        for a in range(mask.ndim)
+    ]
+    return tuple(slice(int(k[0]), int(k[-1]) + 1) for k in along)
+
+
 def _cell_volumes(grid: Grid, halved: list[bool]) -> np.ndarray:
     """Return the volume of each node's cell, which is half as wide at the ends of an axis."""
     volumes = np.ones(grid.shape)
@@ -1139,8 +1290,21 @@ def _random_field(
     return source.interpolate(values, points, [None] * grid.dimension)
 
 
-def is_random_or_noise(name: str) -> bool:
-    return name in NOISE_NAMES or RANDOM_NAME.fullmatch(name) is not None
+def _saved_field(
+    saved: dict[str, Any], name: str, grid: Grid, lows: list[float], constants: dict[str, float]
+) -> np.ndarray:
+    """Return a species' values in a saved state, which has one in the middle of each cell."""
+    counts = saved["points"]
+    values = np.frombuffer(base64.b64decode(saved["values"][name]), dtype="<f4").astype(float)
+    if len(counts) != grid.dimension or values.size != np.prod(counts):
+        raise ValueError(f"The initial state of {name} has {values.size} values, not {counts}")
+    widths = [constants[f"L_{AXIS_NAMES[d]}"] / n for d, n in enumerate(counts)]
+    source = Grid(
+        tuple(a + (np.arange(n) + 0.5) * h for a, n, h in zip(lows, counts, widths, strict=True))
+    )
+    coords = grid.coordinates()
+    points = [coords[AXIS_NAMES[d]] for d in range(grid.dimension)]
+    return source.interpolate(values.reshape(source.shape), points, [None] * grid.dimension)
 
 
 def _parser(problem: Problem, dimension: int) -> Callable[[sp.Expr | str], sp.Basic]:
@@ -1250,14 +1414,14 @@ def _evaluate(expr: sp.Basic, values: dict[str, float], what: str) -> float:
 def _diffusion_entry(
     entry: sp.Expr | tuple[sp.Expr, ...],
     dimension: int,
-    compile_expr: Callable[[sp.Expr | str, set[str]], _Compiled],
+    name_fields: Callable[[sp.Expr | str, set[str]], sp.Basic],
     allowed: set[str],
-) -> list[_Compiled | None]:
+) -> list[sp.Basic | None]:
     """One diffusion coefficient per dimension, or None where it is zero."""
     per_dim = list(entry) if isinstance(entry, tuple) else [entry] * dimension
     if len(per_dim) != dimension:
         raise ValueError(f"Anisotropic diffusion needs {dimension} entries, not {len(per_dim)}")
-    return [None if e.is_zero else compile_expr(e, allowed) for e in per_dim]
+    return [None if e.is_zero else name_fields(e, allowed) for e in per_dim]
 
 
 def _boundary(
@@ -1299,12 +1463,14 @@ def _continued(g: np.ndarray, offset: int, periodic: bool, repeated: bool) -> np
     return np.where(m > 0, beyond, g[nearest])
 
 
-def _outside_neighbours(inside: np.ndarray, grid: Grid, dim: int) -> tuple[np.ndarray, np.ndarray]:
-    """Return the nodes whose low and high neighbours along an axis are outside the domain."""
-    v = np.moveaxis(inside, grid.array_axis(dim), 0)
+def _edges(inside: np.ndarray, axis: int) -> Edges:
+    """Find the nodes inside with a neighbour outside, or beyond the box, along an axis."""
+    v = inside.swapaxes(0, axis)
     lo, hi = np.ones_like(v), np.ones_like(v)
     lo[1:], hi[:-1] = ~v[:-1], ~v[1:]
-    return np.moveaxis(lo, 0, grid.array_axis(dim)), np.moveaxis(hi, 0, grid.array_axis(dim))
+    lo, hi = lo.swapaxes(0, axis), hi.swapaxes(0, axis)
+    nodes = np.nonzero(inside & (lo | hi))
+    return Edges(nodes, (lo[nodes], hi[nodes]))
 
 
 def _unknowns(

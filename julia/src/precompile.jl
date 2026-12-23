@@ -3,10 +3,10 @@
 using PrecompileTools: @compile_workload
 
 side_of(type) = Dict{String,Any}("type" => type, "value" => "0")
-function small_model(dimension, reaction, diffusion)
+function small_model(dimension, reactions, diffusion)
     types = ("neumann", "neumann", "periodic", "periodic")
     sides = [name for pair in SIDES[1:dimension] for name in pair]
-    species = map(("u", "v")) do name
+    species = map(("u", "v"), reactions) do name, reaction
         Dict{String,Any}(
             "name" => name,
             "kind" => "dynamic",
@@ -24,20 +24,21 @@ function small_model(dimension, reaction, diffusion)
         "discretisation" => Dict{String,Any}("spacing" => 0.2),
         "parameters" => Dict{String,Any}("a" => Dict{String,Any}("value" => "1")),
         "species" => collect(Any, species),
-        "diffusion" => Any[Any["1", "0"], Any["0", diffusion]],
+        "diffusion" => Any[Any[diffusion[1], "0"], Any["0", diffusion[2]]],
         "time" => Dict{String,Any}("start" => 0, "end" => 0.01),
     )
 end
 
+const REACTIONS = ("a*u*v - u", "a*u*v - u")
 # Numbers in place of expressions compile different code.
-const SMALL_MODELS = (("a*u*v - u", "a + u"), ("0", "1"))
+const SMALL_MODELS = ((REACTIONS, ("1", "a + u")), (("0", "0"), ("1", "1")))
 
 function solve_small_models(methods; models=SMALL_MODELS, space="finiteDifference")
-    for dimension in (1, 2), (reaction, diffusion) in models, method in methods
+    for dimension in (1, 2), (reactions, diffusion) in models, method in methods
         mktempdir() do directory
             write_json(
                 joinpath(directory, "spec.json"),
-                small_model(dimension, reaction, diffusion),
+                small_model(dimension, reactions, diffusion),
             )
             quantities = Dict("peak" => Dict("expression" => "u", "reduce" => "max"))
             options =
@@ -51,6 +52,7 @@ end
 @compile_workload begin
     solve_small_models(("RK45", FIXED_STEP...))
     for space in ("finiteDifference", "spectral")
-        solve_small_models(("RK45", "ETDRK4"); models=(("a*u*v - u", "1"),), space)
+        solve_small_models(("RK45", "ETDRK4"); models=((REACTIONS, ("1", "1")),), space)
     end
+    solve_small_models(("symplectic",); models=((("v", "-u"), ("0", "0")),))
 end

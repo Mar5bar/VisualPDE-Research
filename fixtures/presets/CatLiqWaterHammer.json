@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.3",
+  "specVersion": "0.1.4",
   "title": "Water hammer from a fast-closing valve",
   "domain": {
     "dimension": 2,

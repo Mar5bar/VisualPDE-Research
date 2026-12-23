@@ -143,6 +143,8 @@ def _uniform(spec: dict[str, Any], ode: SemiDiscrete) -> dict[str, Any] | None:
     whether the solution changes in time, and ``value`` a different initial condition for the
     ``species``, by index.
     """
+    if "initialState" in spec:
+        return None
     if any(_VARYING.search(str(e)) for p, e in _expressions(spec) if not p.startswith("domain")):
         return None
     size = max(1.0, float(np.abs(ode.y0).max(initial=0)))
@@ -212,6 +214,8 @@ def used_features(spec: dict[str, Any]) -> list[str]:
         features.add("expressionDerivative")
     if any(c["type"] == "ghost" for s in spec["species"] for c in s["boundaryConditions"].values()):
         features.add("ghostBCs")
+    if "initialState" in spec:
+        features.add("initialStateFile")
     return sorted(features | (set(spec.get("features", [])) - SUPPORTED_FEATURES))
 
 

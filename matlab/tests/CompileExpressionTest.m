@@ -44,6 +44,14 @@ classdef CompileExpressionTest < matlab.unittest.TestCase
             s = [-1 0 0.25 0.5 1 2];
             tc.verifyEqual(evaluate("clamp(s, 0, 0.5)", "s", s), [0 0 0.25 0.5 0.5 0.5]);
             tc.verifyEqual(evaluate("smoothstep(0, 1, s)", "s", s), [0 0 0.15625 0.5 1 1], "AbsTol", 1e-14);
+            s = [-2.5 -0.4 0.5 1.7 NaN];
+            tc.verifyEqual(evaluate("step(0.5, s)", "s", s), [0 0 1 1 NaN]);
+            tc.verifyEqual(evaluate("round(s)", "s", s), [-3 0 1 2 NaN]);
+            tc.verifyEqual(evaluate("trunc(s)", "s", s), [-2 0 0 1 NaN]);
+            tc.verifyEqual(evaluate("mix(2, 4, s)", "s", s), 2 + 2*s, "AbsTol", 1e-14);
+            tc.verifyEqual(evaluate("log2(exp2(s)) + asinh(sinh(s))", "s", s), 2*s, "AbsTol", 1e-13);
+            tc.verifyEqual(evaluate("atanh(tanh(s)) + acosh(cosh(s))", "s", s), s + abs(s), "AbsTol", 1e-12);
+            tc.verifyEqual(evaluate("inversesqrt(exp2(s))^2", "s", s), 2.^-s, "RelTol", 1e-14);
             tc.verifyEqual(evaluate("atan(y, x) + atan(1)", "x", -1, "y", 1), pi, "AbsTol", 1e-14);
         end
 

@@ -11,7 +11,7 @@ from typing import Any
 from jsonschema import exceptions, validators
 from jsonschema.protocols import Validator
 
-SPEC_VERSION = "0.1.3"
+SPEC_VERSION = "0.1.4"
 
 # The names in a spec's ``features`` list that this package handles.
 SUPPORTED_FEATURES = {
@@ -21,6 +21,7 @@ SUPPORTED_FEATURES = {
     "gridSpacingInInitialCondition",
     "images",
     "imagesInInitialCondition",
+    "initialStateFile",
     "integral",
     "nonLocal",
     "oneSidedDerivative",

@@ -17,7 +17,7 @@ end
     direct = solve(discretise(Problem(heat()); spacing=0.1); t_end=0.05)
     @test solution.fields["T"] ≈ direct.fields["T"]
     @test solution.t == direct.t && Dict(solution.options)["method"] == "RK45"
-    @test attributes["backend"] == "julia" && attributes["specVersion"] == "0.1.3"
+    @test attributes["backend"] == "julia" && attributes["specVersion"] == "0.1.4"
 end
 
 @testset "options change parameters and can keep only the final state" begin

@@ -85,3 +85,11 @@ def test_too_long_a_step_is_reported():
     ode = discretise(Problem(wave(end=100)), spacing=0.1)
     with pytest.raises(RuntimeError, match="blew up"), np.errstate(all="ignore"):
         solve(ode, method="symplectic", dt=1)
+
+
+def test_a_step_longer_than_the_time_between_outputs_is_cut_to_it():
+    ode = discretise(Problem(oscillator()), spacing=0.5)
+    a, b = (solve(ode, method="symplectic", output_times=[0.1], dt=dt) for dt in (0.1, 1e10))
+    np.testing.assert_array_equal(a.fields["u"], b.fields["u"])
+    # With no time to cover, there is no step to choose.
+    np.testing.assert_array_equal(solve(ode, method="symplectic", output_times=[0]).fields["u"], 1)

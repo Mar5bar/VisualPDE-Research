@@ -157,3 +157,30 @@ end
     )
     @test_throws "Algebraic species" ode_of(spec, 0.1)
 end
+
+saved_state(points; values...) = Dict(
+    "points" => points,
+    "values" =>
+        Dict(string(name) => base64encode(htol.(Float32.(vec(v)))) for (name, v) in values),
+)
+
+@testset "a saved state is interpolated between the centres of its cells" begin
+    spec = in_2d("7")
+    f(x, y) = x + 10 * y
+    centres = f.(0.125:0.25:1.875, (0.125:0.25:0.875)')
+    spec["initialState"] = saved_state([8, 4]; u=centres)
+    spec["features"] = ["initialStateFile"]
+    @test field(ode_of(spec, 0.25; grid_type="web"), "u") ≈ centres
+    @test initial(spec, 0.5) ≈ f.([0.125, 0.5, 1, 1.5, 1.875], [0.125 0.5 0.875])
+    delete!(spec, "initialState")
+    @test_throws "doesn't include the initial state" initial(spec, 0.5)
+end
+
+@testset "species left out of a saved state keep their initial conditions" begin
+    spec = model([(u, "0", "8", [NEUMANN, NEUMANN]) for u in ("u", "v")], no_diffusion(2))
+    spec["initialState"] = saved_state([2]; u=[1, 3])
+    ode = ode_of(spec, 0.25)
+    @test fields(ode, 0, ode.y0) == Dict("u" => [1, 1, 2, 3, 3], "v" => fill(8, 5))
+    spec["initialState"]["points"] = [3]
+    @test_throws "initial state of u" ode_of(spec, 0.25)
+end

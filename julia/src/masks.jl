@@ -78,8 +78,10 @@ function masked_neighbours!(lo, hi, u, line::Line, outside, g, dirichlet)
         end
         return nothing
     end
-    for i in eachindex(u)
-        low, high = outside[1][i], outside[2][i]
+    lows, highs = outside
+    @inbounds for i in eachindex(u, lo, hi, lows, highs)
+        low, high = lows[i], highs[i]
+        low || high || continue
         down, up = lo[i], hi[i]
         both = low && high
         low && (lo[i] = both ? u[i] + h * value_at(g[1], i) : up + 2h * value_at(g[1], i))
@@ -96,9 +98,15 @@ on may have no meaning.
 """
 function add_masked_divergence!(total, u, D, line::Line, lo, hi, outside, mirrored)
     s, h = line.step, line.h
-    for i in eachindex(total)
-        low, high = outside[1][i], outside[2][i]
+    lows, highs = outside
+    @inbounds for i in eachindex(total, u, lo, hi, lows, highs)
+        low, high = lows[i], highs[i]
         c = value_at(D, i)
+        if !(low || high)
+            up, down = c + value_at(D, i + s), c + value_at(D, i - s)
+            total[i] += (up * (hi[i] - u[i]) - down * (u[i] - lo[i])) * (0.5 / h^2)
+            continue
+        end
         slope_lo, slope_hi, width = (u[i] - lo[i]) / h, (hi[i] - u[i]) / h, h
         if mirrored && low != high
             centred = (hi[i] - lo[i]) / 2h

@@ -54,13 +54,15 @@ Each option defaults to the spec's hint (`solver`, `time`), then to the default 
 - `rtol`, `atol`: tolerances for adaptive methods. Default 1e-6 and 1e-9.
 - `dt`: the time step for the fixed-step schemes and `"symplectic"`. Defaults to the spec's
   `solver.dt`. After that, the fixed-step schemes use the step the web used (`provenance.web.dt`),
-  and `"symplectic"` one that resolves the model's fastest oscillation. A step is shortened to land
-  on each output time.
+  and `"symplectic"` one that resolves the model's fastest oscillation. To land on each output
+  time, the fixed-step schemes shorten the last step before it, and `"symplectic"` divides the time
+  since the last output into equal steps of at most `dt`.
 - `quantities`: numbers to compute at every output time, as
   `Dict(name => Dict("expression" => ..., "reduce" => ...))` ([`quantity`](@ref)).
 - `progress`: a function called with the time at each evaluation of the right-hand side.
 
-Throws an `ArgumentError` for invalid options, and an error if the integrator fails or a
+Throws an `ArgumentError` for invalid options, an [`UnsupportedError`](@ref) for a problem that
+`"ETDRK4"` or `"symplectic"` doesn't suit, and an error if the integrator fails or a
 fixed-step scheme's solution stops being finite.
 """
 function SciMLBase.solve(
@@ -121,7 +123,9 @@ function SciMLBase.solve(
     elseif method == "symplectic"
         groups = separate(ode)
         dt = something(dt, hint("dt"), Some(nothing))
-        if isnothing(dt)
+        if !isnothing(dt)
+            check_step(dt)
+        else
             if ode.uses_dt
                 throw(
                     ArgumentError(
@@ -131,7 +135,6 @@ function SciMLBase.solve(
             end
             dt = resolving_step(ode, groups, times[end] - ode.t0)
         end
-        check_step(dt)
         push!(options, "dt" => Float64(dt))
         states = symplectic(f, groups, times, Float64(dt))
     elseif method in ADAPTIVE
@@ -139,7 +142,8 @@ function SciMLBase.solve(
         if method == "BDF" && isempty(methods(bdf))
             throw(ArgumentError("BDF needs another package: run `using OrdinaryDiffEqBDF` first"))
         end
-        if method != "ETDRK4" && atol <= 0
+        # Only ETDRK4 can do without one, if it has a relative tolerance.
+        if atol < 0 || (atol == 0 && (method != "ETDRK4" || rtol <= 0))
             throw(ArgumentError("$method needs an absolute tolerance above zero"))
         end
         push!(options, "rtol" => Float64(rtol), "atol" => Float64(atol))
@@ -252,7 +256,8 @@ function fixed_step(f::RightHandSide, times, dt, scheme)
     noise = isempty(f.ode.noisy) ? nothing : start_noise(f.ode)
     # AB2's slope and step from the last step.
     previous, last_step = similar(y), nothing
-    return map(times) do target
+    states = Vector{Float64}[]
+    for target in times
         # Shorten the last step before each output time to land on it exactly.
         while target - t > 1e-12 * max(1.0, abs(target))
             h = min(dt, target - t)
@@ -288,6 +293,7 @@ function fixed_step(f::RightHandSide, times, dt, scheme)
             end
         end
         t = target # so that rounding doesn't build up over many steps
-        copy(y)
+        push!(states, copy(y))
     end
+    return states
 end

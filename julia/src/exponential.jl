@@ -246,18 +246,21 @@ The formulae lose their accuracy to rounding near zero, so they are averaged ove
 function etdrk4_coefficients(z::Vector{T}) where {T}
     points = 32
     q, f1, f2, f3 = (zeros(ComplexF64, length(z)) for _ in 1:4)
-    for k in 1:points
+    # The other half of the circle around a real number gives the conjugates.
+    used = T <: Real ? points ÷ 2 : points
+    for k in 1:used
         r = cis(2 * pi * (k - 0.5) / points)
         for (i, centre) in enumerate(z)
             w = centre + r
-            e = exp(w)
-            q[i] += (exp(w / 2) - 1) / w
+            root = exp(w / 2)
+            e = root^2
+            q[i] += (root - 1) / w
             f1[i] += (-4 - w + e * (4 - 3 * w + w^2)) / w^3
             f2[i] += (2 + w + e * (w - 2)) / w^3
             f3[i] += (-4 - 3 * w - w^2 + e * (4 - w)) / w^3
         end
     end
-    mean(c) = T <: Real ? real.(c) ./ points : c ./ points
+    mean(c) = T <: Real ? real.(c) ./ used : c ./ used
     return exp.(z), exp.(z ./ 2), mean(q), mean(f1), mean(f2), mean(f3)
 end
 

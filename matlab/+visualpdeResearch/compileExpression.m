@@ -215,13 +215,16 @@ end
 
 function name = functionName(tok, text)
 builtin = ["sin" "cos" "tan" "asin" "acos" "exp" "log" "sqrt" "sinh" "cosh" "tanh" ...
-    "abs" "sign" "floor" "ceil" "mod"];
+    "abs" "sign" "floor" "ceil" "mod" "round" "log2" "asinh" "acosh" "atanh"];
 % The web's own functions; min and max take any number of arguments, unlike MATLAB's.
 web = dictionary( ...
-    ["H" "ind" "Bump" "Gauss" "fract" "pow" "min" "max" "atan" "clamp" "smoothstep"], ...
-    ["H" "ind" "Bump" "Gauss" "fract" "pow" "minimum" "maximum" "atan" "clamp" "smoothstep"]);
+    ["H" "ind" "Bump" "Gauss" "fract" "pow" "min" "max" "atan" "clamp" "smoothstep" "step" "mix" "inversesqrt"], ...
+    ["H" "ind" "Bump" "Gauss" "fract" "pow" "minimum" "maximum" "atan" "clamp" "smoothstep" "step" "mix" "inversesqrt"]);
+renamed = dictionary(["trunc" "exp2"], ["fix" "pow2"]);
 if any(tok == builtin)
     name = tok;
+elseif isKey(renamed, tok)
+    name = renamed(tok);
 elseif isKey(web, tok)
     name = "visualpdeResearch.web." + web(tok);
 else

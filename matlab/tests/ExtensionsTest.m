@@ -63,6 +63,20 @@ classdef ExtensionsTest < matlab.unittest.TestCase
             tc.verifyTrue(all(isnan(u(1, :))) && ~any(isnan(u(2:end, :)), "all"));
         end
 
+        function aSavedStateIsInterpolatedBetweenTheCentresOfItsCells(tc)
+            spec = in2d(single("0", "7"));
+            [x, y] = ndgrid(0.125:0.25:1.875, 0.125:0.25:0.875);
+            bytes = typecast(cast(x(:) + 10*y(:), "single"), "uint8");
+            spec.initialState = struct("points", [8; 4], ...
+                "values", struct("u", matlab.net.base64encode(bytes)));
+            spec.features = {'initialStateFile'};
+            tc.verifyEqual(initial(spec, 0.25, "web"), x + 10*y, "AbsTol", 1e-6);
+            [x, y] = ndgrid([0.125 0.5 1 1.5 1.875], [0.125 0.5 0.875]);
+            tc.verifyEqual(initial(spec, 0.5), x + 10*y, "AbsTol", 1e-6);
+            spec = rmfield(spec, "initialState");
+            tc.verifyError(@() initial(spec, 0.5), "visualpdeResearch:notImplemented");
+        end
+
         function integralOfAQuadraticIsTheTrapeziumRule(tc)
             % On the web grid it is the midpoint rule. A periodic axis counts its end node once.
             tc.verifyEqual(rate(single("Int(u^2)", "x"), 0.1), ones(11, 1) * (1 + 0.01/2)/3, "RelTol", 1e-12);
@@ -220,8 +234,8 @@ end
 ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), spacing, gridType=gridType);
 end
 
-function u = initial(spec, spacing)
-ode = discretised(spec, spacing);
+function u = initial(spec, varargin)
+ode = discretised(spec, varargin{:});
 fields = ode.fields(ode.t0, ode.y0);
 u = fields.u;
 end

@@ -806,9 +806,9 @@ def test_opening_a_missing_folder_is_an_error(client, monkeypatch):
 def test_features_in_use_match_those_the_converter_lists():
     for path in FIXTURES:
         spec = load(path)
-        assert editor.used_features(spec | {"features": []}) == sorted(
-            set(spec["features"]) & SUPPORTED_FEATURES
-        ), path.stem
+        # The fixtures leave saved states out, which are how the editor tells that one is used.
+        listed = set(spec["features"]) & SUPPORTED_FEATURES - {"initialStateFile"}
+        assert editor.used_features(spec | {"features": []}) == sorted(listed), path.stem
 
 
 def test_checks_follow_the_extensions_as_they_are_typed():

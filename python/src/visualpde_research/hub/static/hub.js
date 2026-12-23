@@ -339,10 +339,11 @@ let edits = 0; // how many changes there have been, to notice one made meanwhile
 let editing = Promise.resolve(); // the changes of structure under way
 let restructuring = 0; // and how many there are
 
-// The images are large but never changed in place, so copies share them.
-const copyOf = ({ images, ...rest }) => ({
+// The images and saved state are large but never changed in place, so copies share them.
+const copyOf = ({ images, initialState, ...rest }) => ({
   ...structuredClone(rest),
   ...(images && { images: { ...images } }),
+  ...(initialState && { initialState }),
 });
 
 // Note the spec before a change to it, so that Undo can return to it.
@@ -880,11 +881,37 @@ function speciesCard(species, i) {
   card.append(
     heading,
     field("Reaction", ["species", i, "reaction"]),
-    field("Initial condition", ["species", i, "initialCondition"]),
+    spec.initialState?.values[species.name]
+      ? savedStart(species)
+      : field("Initial condition", ["species", i, "initialCondition"]),
     field("Timescale", ["species", i, "timescale"], "1"),
     boundaries,
   );
   return card;
+}
+
+// A species that starts from the state saved on VisualPDE, in place of its initial condition.
+function savedStart(species) {
+  const row = document.createElement("div");
+  row.className = "field";
+  const label = document.createElement("span");
+  label.textContent = "Initial condition";
+  const about = document.createElement("span");
+  about.textContent = "The state saved on VisualPDE ";
+  const replace = document.createElement("button");
+  replace.type = "button";
+  replace.textContent = "Use an expression instead";
+  replace.addEventListener("click", () => {
+    record();
+    const { [species.name]: _, ...values } = spec.initialState.values;
+    if (Object.keys(values).length) spec.initialState = { ...spec.initialState, values };
+    else delete spec.initialState;
+    row.closest(".species-card").replaceWith(speciesCard(species, spec.species.indexOf(species)));
+    checkSpec();
+  });
+  about.append(replace);
+  row.append(label, about);
+  return row;
 }
 
 function boundaryField(species, i, side) {

@@ -1,8 +1,13 @@
 function div = fluxDivergence(lo, u, hi, coeff, d, h, periodic, repeated)
 %FLUXDIVERGENCE d/dx (D du/dx) along dimension d, in conservative flux form.
-%   lo and hi are the neighbours of u along d, and coeff (D) is given at the nodes. Ends that
-%   aren't periodic use half control volumes. repeated says whether the last node of a
-%   periodic species repeats the first.
+%   lo and hi are the neighbours of u along d, and coeff (D) is a number or is given at the
+%   nodes. Ends that aren't periodic use half control volumes. repeated says whether the last
+%   node of a periodic species repeats the first.
+if isscalar(coeff)
+    % What the rest comes to at every node, including the ends.
+    div = coeff * (lo - 2 * u + hi) / h^2;
+    return
+end
 order = [d setdiff(1:max(2, ndims(u)), d)];
 v = permute(u, order);
 c = permute(coeff + zeros(size(u)), order);

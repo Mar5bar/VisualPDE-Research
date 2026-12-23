@@ -22,7 +22,7 @@ function model(species, diffusion; bounds=[[0, 1]], t_end=0.1, parameters=Dict()
         )
     end
     return Dict{String,Any}(
-        "specVersion" => "0.1.3",
+        "specVersion" => "0.1.4",
         "title" => "Test model",
         "domain" => Dict{String,Any}("dimension" => length(bounds), "bounds" => bounds),
         "parameters" =>

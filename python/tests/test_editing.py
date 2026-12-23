@@ -169,6 +169,18 @@ def test_a_plot_of_a_removed_species_falls_back():
 def test_a_model_the_editor_cannot_evaluate_is_refused():
     with pytest.raises(ValueError):
         edit(
-            load(next(p for p in FIXTURES if p.stem == "Banner")),
+            blank() | {"features": ["webFunctions"]},
             {"action": "setMask", "masked": True},
         )
+
+
+def test_a_saved_state_follows_the_species_it_holds():
+    spec = edit(blank(), {"action": "add", "kind": "species"})
+    spec["initialState"] = {"points": [2, 2], "values": {"u": "AAAA", "v": "BBBB"}}
+    renamed = edit(spec, {"action": "rename", "name": "u", "to": "w"})
+    assert renamed["initialState"]["values"] == {"w": "AAAA", "v": "BBBB"}
+    left = edit(spec, {"action": "remove", "name": "u"})
+    assert left["initialState"]["values"] == {"v": "BBBB"}
+    left = edit(spec, {"action": "setDimension", "dimension": 1})
+    assert "initialState" not in left
+    assert spec["initialState"]["values"] == {"u": "AAAA", "v": "BBBB"}

@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.3",
+  "specVersion": "0.1.4",
   "title": "Forward Kolmogorov (Double Well Potential)",
   "domain": {
     "dimension": 1,

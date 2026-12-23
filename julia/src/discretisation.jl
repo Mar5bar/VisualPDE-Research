@@ -8,7 +8,7 @@
 # of the unknowns. docs/decisions/0010 covers algebraic species, masks and species that disagree on
 # whether an axis is periodic.
 
-using SparseArrays: SparseMatrixCSC, dropzeros!, sparse, spzeros
+using SparseArrays: SparseMatrixCSC, sparse, spzeros
 
 """One species' boundary conditions along one axis: the types and values at each end."""
 struct Boundary
@@ -194,7 +194,9 @@ function discretise(problem::Problem; spacing=nothing, grid_type="vertex", space
     algebraic = algebraic_order(names, dynamic, equations, boundaries, scope.computed)
     needed = reached(reduce(vcat, names_read.(equations)), scope.computed)
     uses_dt = :dt in needed && !haskey(constants, :dt)
-    noisy = sort!([name for name in needed if haskey(NOISE, name)])
+    # The user's names shadow the built-in ones.
+    noises = setdiff(keys(NOISE), keys(constants), names)
+    noisy = sort!(intersect(collect(needed), noises))
     for i in algebraic
         if !isdisjoint(reached(names_read(equations[i]), scope.computed), noisy)
             throw(UnsupportedError("Algebraic species can't use WhiteNoise, unlike $(names[i])"))
@@ -211,10 +213,14 @@ function discretise(problem::Problem; spacing=nothing, grid_type="vertex", space
         source = build_grid(grid_type, bounds, default_spacing(spec, bounds), shared)
         return random_field(name, seed(spec), source, grid, shared)
     end
-    initial = Dict(
-        names[i] => initial_field(scope, problem.species[i].initial_condition, t0, draw) for
-        i in dynamic
-    )
+    saved = get(spec, "initialState", nothing)
+    initial = Dict(map(dynamic) do i
+        name = problem.species[i].name
+        is_saved = !isnothing(saved) && haskey(saved["values"], name)
+        condition = problem.species[i].initial_condition
+        names[i] => is_saved ? saved_field(scope, saved, name) :
+                    initial_field(scope, condition, t0, draw)
+    end)
     never_changes(i) =
         all(c -> read(c) === 0.0, Parsed[problem.species[i].reaction; problem.diffusion[i, :]...])
     frozen = Dict(names[i] => initial[names[i]] for i in dynamic if never_changes(i))
@@ -317,9 +323,10 @@ function equation(scope::Scope, problem::Problem, i, allowed)
         if !(length(entry) in (1, axes))
             throw(ArgumentError("Anisotropic diffusion needs $axes entries, not $(length(entry))"))
         end
-        diffusion[j, :] .= [compile(scope, c, allowed) for c in entry]
+        diffusion[j, :] .= [compile(scope, c, allowed; keep_fixed=true) for c in entry]
     end
-    reaction, timescale = compile(scope, s.reaction, allowed), compile(scope, s.timescale, allowed)
+    reaction = compile(scope, s.reaction, allowed; keep_fixed=true)
+    timescale = compile(scope, s.timescale, allowed; keep_fixed=true)
     return Equation(reaction, timescale, diffusion)
 end
 
@@ -338,6 +345,29 @@ function initial_field(scope::Scope, expression, t0, draw)
     end
     field = zeros(size(scope.grid))
     return fill_values!(field, f, merge(scope.values, Dict(:t => t0)), eachindex(field))
+end
+
+"""Return a species' values in a saved state, which has one in the middle of each cell."""
+function saved_field(scope::Scope, saved, name)
+    (; grid, lows, constants) = scope
+    counts = Tuple(Int.(saved["points"]))
+    bytes = base64decode(saved["values"][name])
+    if length(counts) != dimension(grid) || length(bytes) != 4 * prod(counts)
+        throw(
+            ArgumentError(
+                "The initial state of $name has $(length(bytes) / 4) values, not $counts",
+            ),
+        )
+    end
+    values = reshape(Float64.(ltoh.(reinterpret(Float32, bytes))), counts)
+    source = Grid(
+        map(enumerate(counts)) do (d, n)
+            h = constants[Symbol("L_", AXIS_NAMES[d])] / n
+            [lows[d] + (k - 0.5) * h for k in 1:n]
+        end,
+    )
+    points = Tuple(coordinate(grid, d) for d in 1:dimension(grid))
+    return interpolate!(zeros(size(grid)), source, values, points, zeros(Int, dimension(grid)))
 end
 
 """Order the algebraic species so that each uses only those before it."""
@@ -431,7 +461,7 @@ function rhs!(dydt, ode::SemiDiscrete, t, y, noise=nothing; dt=nothing, species=
             end
         end
         is_moving(ode.mask) && (rate .= ifelse.(ode.mask.inside, rate, 0.0))
-        view(dydt, ode.blocks[i]) .= view(rate, ode.nodes[i])
+        gather!(dydt, ode.blocks[i], rate, ode.nodes[i])
     end
     return dydt
 end
@@ -448,11 +478,27 @@ function fields(ode::SemiDiscrete, t, y; dt=nothing)
     return Dict(string(u) => copy(ode.values[u]) for u in ode.names)
 end
 
+"""Set the unknowns `y[block]` from the field `u` at their nodes."""
+function gather!(y, block, u, nodes)
+    checkbounds(y, block)
+    @inbounds @simd for k in eachindex(nodes)
+        y[block[k]] = u[nodes[k]]
+    end
+end
+
+"""Set the field `u` at some nodes from the unknowns `y[block]`."""
+function scatter!(u, nodes, y, block)
+    checkbounds(y, block)
+    @inbounds @simd ivdep for k in eachindex(nodes)
+        u[nodes[k]] = y[block[k]]
+    end
+end
+
 """Set the unknowns outside a mask that moves to their values there, as after every step."""
 function settle!(ode::SemiDiscrete, t, y)
     set_dynamic!(ode, t, y)
     for i in ode.dynamic
-        view(y, ode.blocks[i]) .= view(ode.values[ode.names[i]], ode.nodes[i])
+        gather!(y, ode.blocks[i], ode.values[ode.names[i]], ode.nodes[i])
     end
     return y
 end
@@ -475,7 +521,7 @@ function set_dynamic!(ode::SemiDiscrete, t, y)
         u = values[name]
         # A frozen species may take its own value as its Dirichlet value, as drawn masks do.
         haskey(ode.frozen, name) ? copyto!(u, ode.frozen[name]) : fill!(u, 0)
-        view(u, ode.nodes[i]) .= view(y, ode.blocks[i])
+        scatter!(u, ode.nodes[i], y, ode.blocks[i])
         for (d, line) in enumerate(ode.lines)
             if is_periodic(ode.boundaries[i, d]) && ode.repeated[d]
                 view(u, line.highs) .= view(u, line.lows)
@@ -642,6 +688,10 @@ end
 function check_supported(problem::Problem)
     domain = problem.spec["domain"]
     domain["dimension"] == 3 && throw(UnsupportedError("3D domains are not supported yet"))
+    if "initialStateFile" in get(problem.spec, "features", []) &&
+       !haskey(problem.spec, "initialState")
+        throw(UnsupportedError("The spec doesn't include the initial state that it starts from"))
+    end
     clash = intersect(("t", "dt"), [s.name for s in problem.species])
     isempty(clash) || throw(UnsupportedError("A species can't be called $(only(clash))"))
     is_masked(problem.spec) || return nothing
@@ -796,77 +846,116 @@ end
 
 Return where the Jacobian of the right-hand side may be non-zero, as a sparse matrix.
 
-Every equation depends at most on all species within two nodes of it along each axis, and, when a
-diffusion coefficient involves derivatives, on its diagonal neighbours too. A neighbour beyond an
-end is a ghost, which depends on the reflected node, the one inside it (Dirichlet extrapolation) or
-the node one period away. All are included, which over-approximates slightly. An algebraic species
-passes on the dependences of its own equation. Derivatives of expressions add all the nodes within
-their reach. Integrals and values elsewhere, which would fill the matrix, are left out.
+It is found species by species from the names that each equation reads, as the entries that are
+always zero would slow the factorisation down. An algebraic species passes on the dependences of
+its own equation. Integrals and values elsewhere, which would fill the matrix, are left out.
 """
 function jacobian_sparsity(ode::SemiDiscrete)
-    shape = size(ode.grid)
-    steps = Set(ntuple(a -> a == d ? o : 0, length(shape)) for d in eachindex(shape) for o in -2:2)
-    in_diffusion = reduce(vcat, names_read(c) for e in ode.equations for c in e.diffusion)
-    of_species(name) = get(ode.scope.computed, name, nothing) isa Union{Derivative,Shifted}
-    if any(of_species, reached(in_diffusion, ode.scope.computed))
-        union!(steps, Iterators.product(ntuple(_ -> -1:1, length(shape))...))
-    end
-    for equation in ode.equations
-        coefficients =
-            reached(reduce(vcat, names_read.(vec(equation.diffusion))), ode.scope.computed)
-        for name in reached(names_read(equation), ode.scope.computed)
-            field = get(ode.scope.computed, name, nothing)
-            field isa Shifted || continue
-            # A flux reads the coefficient at the nodes on either side.
-            reach = abs.(field.offset) .+ (name in coefficients)
-            union!(steps, Iterators.product(((-r):r for r in reach)...))
-        end
-    end
-    linear = LinearIndices(shape)
-    rows, columns = Int[], Int[]
-    for node in CartesianIndices(shape), step in steps
-        reached = ntuple(length(shape)) do d
-            period = shape[d] - ode.repeated[d]
-            neighbours(node[d], step[d], shape[d], period, ode.split[d])
-        end
-        for other in Iterators.product(reached...)
-            push!(rows, linear[node])
-            push!(columns, linear[other...])
-        end
-    end
-    stencil = pattern(rows, columns, length(linear), length(linear))
+    (; names, boundaries, equations, lines, scope) = ode
+    nothing_read = spzeros(Bool, length(ode.rate), length(ode.y0))
+    # Which unknowns the field of each species depends on, at each node.
+    fields = Dict(u => nothing_read for u in names)
+    data_names(i, d) = [a for value in boundaries[i, d].value for a in names_read(value)]
+    dirichlet_names(i) = [
+        a for b in boundaries[i, :] for
+        (kind, value) in zip(b.kind, b.value) if kind == "dirichlet" for a in names_read(value)
+    ]
 
-    unknowns = spzeros(Bool, length(linear), length(ode.y0))
-    for i in eachindex(ode.names)
-        position = zeros(Int, shape)
+    reading(list) = reduce(.|, reading_one.(list); init=nothing_read)
+    function reading_one(name::Symbol)
+        haskey(fields, name) && return fields[name]
+        field = get(scope.computed, name, nothing)
+        isnothing(field) && return nothing_read
+        field isa Union{Derivative,Shifted} || return reading(field.reads)
+        (; species, axis) = field
+        reach = field isa Shifted ? abs.(field.offset) : eachindex(lines) .== axis
+        data = reading(reduce(vcat, data_names(species, d) for d in findall(!=(0), reach)))
+        return through(stencil(ode, species, reach), fields[names[species]] .| data)
+    end
+    function equation_reads(i)
+        (; reaction, timescale, diffusion) = equations[i]
+        found = reading([names_read(reaction); names_read(timescale)])
+        for (d, _) in enumerate(lines), (j, u) in enumerate(names)
+            diffusion[j, d] === 0.0 && continue
+            # A flux reads the coefficient at the nodes on either side.
+            sides = fields[u] .| reading(names_read(diffusion[j, d]))
+            found = found .| through(stencil(ode, j, eachindex(lines) .== d), sides)
+            found = found .| reading(data_names(j, d))
+        end
+        return found
+    end
+
+    for i in ode.dynamic
+        position = zeros(Int, size(ode.grid))
         position[ode.nodes[i]] = ode.blocks[i]
-        for (d, line) in enumerate(ode.lines)
-            if is_periodic(ode.boundaries[i, d]) && ode.repeated[d]
+        for (d, line) in enumerate(lines)
+            if is_periodic(boundaries[i, d]) && ode.repeated[d]
                 position[line.highs] = position[line.lows]
             end
         end
         own = findall(!=(0), vec(position))
-        unknowns = unknowns .| pattern(own, position[own], size(unknowns)...)
+        fields[names[i]] = pattern(own, position[own], size(nothing_read)...)
     end
-    counts = SparseMatrixCSC{Int,Int}
-    seen = counts(unknowns)
-    for _ in ode.algebraic
-        seen = counts(map(!=(0), seen + counts(stencil) * seen))
+    for i in ode.dynamic
+        fields[names[i]] = fields[names[i]] .| reading(dirichlet_names(i))
     end
-    jacobian = counts(unknowns)' * (counts(stencil) * seen)
-    return map(!=(0), dropzeros!(sparse(jacobian)))
+    for i in ode.algebraic
+        fields[names[i]] = equation_reads(i) .| reading(dirichlet_names(i))
+    end
+    rows = map(ode.dynamic) do i
+        found = equation_reads(i)
+        for (d, line) in enumerate(lines)
+            if ode.split[d] && is_periodic(boundaries[i, d])
+                # The rate is the mean of those at the two copies of the end node.
+                found[line.lows, :] = found[line.lows, :] .| found[line.highs, :]
+            end
+        end
+        found[ode.nodes[i], :]
+    end
+    return reduce(vcat, rows)
 end
 
 pattern(rows, columns, m, n) = sparse(rows, columns, true, m, n, |)
 
-"""Return the nodes that a neighbour `offset` from node `k` of an axis can depend on."""
-function neighbours(k, offset, last, period, split)
+"""Return which unknowns are reached from each node by a stencil, given those at each node."""
+function through(stencil, seen)
+    counts = SparseMatrixCSC{Int,Int}
+    return map(!=(0), counts(stencil) * counts(seen))
+end
+
+"""Return the nodes that the values of species `i` up to `reach` nodes away can come from."""
+function stencil(ode::SemiDiscrete, i, reach)
+    shape = size(ode.grid)
+    linear = LinearIndices(shape)
+    rows, columns = Int[], Int[]
+    steps = Iterators.product(((-r):r for r in reach)...)
+    for node in CartesianIndices(shape), step in steps
+        sources = ntuple(length(shape)) do d
+            period = is_periodic(ode.boundaries[i, d]) ? shape[d] - ode.repeated[d] : 0
+            neighbours(node[d], step[d], shape[d], period)
+        end
+        for source in Iterators.product(sources...)
+            push!(rows, linear[node])
+            push!(columns, linear[source...])
+        end
+    end
+    return pattern(rows, columns, length(linear), length(linear))
+end
+
+"""
+Return the nodes that a neighbour `offset` from node `k` of an axis can depend on.
+
+`period` is the number of nodes in a period, or 0. Beyond an end that isn't periodic, they are the
+reflected node and the one inside it, which Dirichlet extrapolation uses.
+"""
+function neighbours(k, offset, last, period)
     m = k + offset
-    wrapped = mod1(m, period)
-    # Both copies of a periodic species' end node, which reads the other species at each.
-    copies = split && wrapped == 1 ? (1, last) : (wrapped,)
-    offset == 0 && return split ? unique((k, copies...)) : [k]
-    reflected = clamp(m < 1 ? 2 - m : m > last ? 2last - m : m, 1, last)
-    inside = clamp(m < 1 ? 3 - m : m > last ? 2last - m - 1 : m, 1, last)
-    return unique((reflected, inside, copies...))
+    if period > 0
+        wrapped = mod1(m, period)
+        # A coefficient may differ at the two copies of the end node.
+        return wrapped == 1 && last > period ? (1, last) : (wrapped, wrapped)
+    end
+    reflected = m < 1 ? 2 - m : m > last ? 2last - m : m
+    inside = m < 1 ? 3 - m : m > last ? 2last - m - 1 : m
+    return clamp(reflected, 1, last), clamp(inside, 1, last)
 end

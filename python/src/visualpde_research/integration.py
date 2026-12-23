@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from scipy.integrate import solve_ivp
+import scipy.sparse
+from scipy.integrate import BDF, solve_ivp
+from scipy.sparse.linalg import SuperLU, splu
 
 from .discretisation import Group, SemiDiscrete
 from .grid import Grid
@@ -159,6 +161,7 @@ def solve(
         dt = _first(dt, hints.get("dt"), spec.get("provenance", {}).get("web", {}).get("dt"))
         if dt is None:
             raise ValueError(f"{chosen} needs a time step: pass dt")
+        _check_step(dt)
         options["dt"] = dt
         ys = _fixed_step(ode, times, dt, chosen)
     elif chosen == "symplectic":
@@ -168,7 +171,9 @@ def solve(
             raise ValueError(
                 "symplectic can't choose the time step of equations that use it: pass dt"
             )
-        if dt is None:
+        if dt is not None:
+            _check_step(dt)
+        else:
             dt = _resolving_step(ode, groups, times[-1] - ode.t0)
         options["dt"] = dt
         ys = _symplectic(ode, groups, times, dt)
@@ -177,12 +182,15 @@ def solve(
             _first(rtol, hints.get("rtol"), 1e-6),
             _first(atol, hints.get("atol"), 1e-9),
         )
+        # Only ETDRK4 can do without an absolute tolerance, if it has a relative one. SciPy would
+        # never finish where the solution is zero.
+        relative_only = chosen == "ETDRK4" and tolerances[1] == 0 and tolerances[0] > 0
+        if tolerances[1] <= 0 and not relative_only:
+            raise ValueError(f"{chosen} needs an absolute tolerance above zero")
         options |= dict(zip(("rtol", "atol"), tolerances, strict=True))
         if chosen == "ETDRK4":
             ys = _exponential(ode, times, *tolerances)
         else:
-            if tolerances[1] <= 0:  # SciPy would never finish where the solution is zero
-                raise ValueError(f"{chosen} needs an absolute tolerance above zero")
             ys = _solve_ivp(ode, chosen, times, t_end, *tolerances)
     frames = [ode.fields(t, y, options.get("dt")) for t, y in zip(times, ys, strict=True)]
     fields = {name: np.stack([f[name] for f in frames]) for name in ode.problem.species_names}
@@ -193,15 +201,36 @@ def solve(
     return Solution(times, ode.grid, fields, options, measured)
 
 
+class _SparseBDF(BDF):
+    """SciPy's BDF, factorising with the unknowns in an order that suits a grid.
+
+    A stencil's matrix has a symmetric pattern, for which this order leaves about half the
+    non-zeros of SciPy's default.
+    """
+
+    def __init__(self, *args: Any, **options: Any) -> None:
+        super().__init__(*args, **options)
+        self.lu = self._factorise
+
+    def _factorise(self, matrix: scipy.sparse.csc_matrix) -> SuperLU:
+        self.nlu += 1
+        return splu(matrix, permc_spec="MMD_AT_PLUS_A")
+
+
 def _solve_ivp(
     ode: SemiDiscrete, method: str, times: np.ndarray, t_end: float, rtol: float, atol: float
 ) -> np.ndarray:
+    if t_end == ode.t0:
+        return ode.y0[np.newaxis]
+    if not np.isfinite(ode.rhs(ode.t0, ode.y0)).all():  # SciPy would never finish
+        raise RuntimeError(f"{method} failed after t = {ode.t0}: the rates of change aren't finite")
+    solver: Any = _SparseBDF if method == "BDF" else method
     extra: dict[str, Any] = {"jac_sparsity": ode.jac_sparsity} if method in _IMPLICIT else {}
     result = solve_ivp(
         ode.rhs,
         (ode.t0, t_end),
         ode.y0,
-        method=method,
+        method=solver,
         t_eval=times,
         rtol=rtol,
         atol=atol,
@@ -297,14 +326,20 @@ def _etdrk4_coefficients(z: np.ndarray) -> tuple[np.ndarray, ...]:
     around ``z`` instead (Kassam and Trefethen, 2005).
     """
     points = 32
+    circle = np.exp(2j * np.pi * (np.arange(points) + 0.5) / points)
+    if np.isrealobj(z):  # the lower half of the circle gives the conjugates
+        points //= 2
+        circle = circle[:points]
     q, f1, f2, f3 = (np.zeros(z.shape, dtype=complex) for _ in range(4))
-    for r in np.exp(2j * np.pi * (np.arange(points) + 0.5) / points):
+    for r in circle:
         w = z + r
-        e = np.exp(w)
-        q += (np.exp(w / 2) - 1) / w
-        f1 += (-4 - w + e * (4 - 3 * w + w**2)) / w**3
-        f2 += (2 + w + e * (w - 2)) / w**3
-        f3 += (-4 - 3 * w - w**2 + e * (4 - w)) / w**3
+        root = np.exp(w / 2)
+        e, square = root * root, w * w
+        cube = square * w
+        q += (root - 1) / w
+        f1 += (-4 - w + e * (4 - 3 * w + square)) / cube
+        f2 += (2 + w + e * (w - 2)) / cube
+        f3 += (-4 - 3 * w - square + e * (4 - w)) / cube
     means = [c / points if np.iscomplexobj(z) else np.real(c) / points for c in (q, f1, f2, f3)]
     return np.exp(z), np.exp(z / 2), *means
 
@@ -390,7 +425,7 @@ def _symplectic(
     out = []
     for target in times:
         gap = target - t
-        steps = int(np.ceil(gap / dt - 1e-9)) if gap > 1e-12 * max(1.0, abs(target)) else 0
+        steps = max(1, int(np.ceil(gap / dt - 1e-9))) if gap > 1e-12 * max(1.0, abs(target)) else 0
         h = gap / max(steps, 1)
         # Each group's rates depend on time as if it moved with the other group.
         rate = ode.rhs(t, y, None, first.species, h)
@@ -414,6 +449,11 @@ def _symplectic(
         t = target
         out.append(y.copy())
     return out
+
+
+def _check_step(dt: float) -> None:
+    if not dt > 0:
+        raise ValueError(f"The time step dt must be positive, not {dt}")
 
 
 def _first(*values: Any) -> Any:

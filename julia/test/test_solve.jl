@@ -98,6 +98,15 @@ end
     @test count(pattern) < length(pattern) / 2
 end
 
+@testset "the sparsity pattern holds only what an equation reads" begin
+    # Itself, its four neighbours and the other species. More would slow the factorisation down.
+    sides = fill(PERIODIC, 4)
+    species = [("u", "u^2*v", "x", sides), ("v", "-u^2*v", "1", sides)]
+    spec = model(species, [["1", "0"], ["0", "1"]]; bounds=[[0, 1], [0, 1]])
+    pattern = jacobian_sparsity(discretise(Problem(spec); spacing=0.1))
+    @test all(==(6), sum(Int.(pattern); dims=2))
+end
+
 @testset "the right-hand side allocates far less than one field" begin
     sides = fill(PERIODIC, 4)
     species = [("u", "u^2*v - u", "sin(x)", sides), ("v", "-u^2*v", "1", sides)]

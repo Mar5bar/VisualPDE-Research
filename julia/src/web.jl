@@ -7,7 +7,7 @@ Conditions are 1 or 0.
 """
 module Web
 
-using NaNMath: NaNMath, acos, asin, cos, log, pow, sin, sqrt, tan
+using NaNMath: NaNMath, acos, acosh, asin, atanh, cos, log, log2, pow, sin, sqrt, tan
 
 less(a, b) = Float64(a < b)
 less_equal(a, b) = Float64(a <= b)
@@ -27,6 +27,10 @@ function smoothstep(low, high, s)
     r = clamp((s - low) / (high - low), 0.0, 1.0)
     return r * r * (3.0 - 2.0 * r)
 end
+step(edge, s) = isnan(edge) || isnan(s) ? NaN : Float64(s >= edge)
+mix(a, b, s) = a * (1 - s) + b * s
+round(s) = trunc(s + copysign(0.5, s))
+inversesqrt(s) = 1 / sqrt(s)
 H(s, edge=0.0) = smoothstep(-0.01, 0.01, s - edge)
 
 # Bump and Gauss with the coordinates made explicit.

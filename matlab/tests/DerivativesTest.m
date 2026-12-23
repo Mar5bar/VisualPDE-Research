@@ -110,8 +110,8 @@ classdef DerivativesTest < matlab.unittest.TestCase
                 moved(k) = moved(k) + 1e-6;
                 jac(:, k) = ode.rhs(0, moved) - base;
             end
-            tc.verifyLessThan(nnz(ode.jacSparsity), 0.9 * numel(y)^2);
-            tc.verifyFalse(any(jac ~= 0 & ~full(ode.jacSparsity), "all"));
+            tc.verifyLessThan(nnz(ode.jacSparsity()), 0.9 * numel(y)^2);
+            tc.verifyFalse(any(jac ~= 0 & ~full(ode.jacSparsity()), "all"));
         end
 
         function whatHasNoDerivativeIsRefused(tc)

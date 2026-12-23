@@ -12,7 +12,8 @@ const TOKEN =
 const FUNCTIONS = Set(
     split(
         "sin cos tan asin acos atan exp log sqrt sinh cosh tanh abs sign floor ceil fract pow " *
-        "min max mod clamp smoothstep H ind Bump Gauss Int",
+        "min max mod clamp smoothstep step mix round trunc exp2 log2 inversesqrt asinh acosh " *
+        "atanh H ind Bump Gauss Int",
     ),
 )
 const CONSTANTS = Dict("pi" => Float64(pi), "e" => exp(1.0))

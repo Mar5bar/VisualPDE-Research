@@ -15,6 +15,8 @@
         spec -> spec["parameters"] = Dict("k" => Dict("value" => 1)),
         spec -> spec["diffusion"] = [[["1"]]],
         spec -> spec["random"] = Dict("seed" => 0),
+        spec -> spec["species"][1]["name"] = "1a",
+        spec -> spec["parameters"] = Dict("_a" => Dict("value" => "1")),
     ]
     for change in changes
         spec = heat()
@@ -63,7 +65,7 @@ end
 
 @testset "what isn't supported is refused" begin
     spec = heat()
-    spec["features"] = ["initialStateFile"]
+    spec["features"] = ["webFunctions"]
     @test_throws UnsupportedError Problem(spec)
     cube = model([("u", "0", "0", fill(NEUMANN, 6))], [["1"]]; bounds=fill([0, 1], 3))
     @test_throws "3D" discretise(Problem(cube))

@@ -92,7 +92,9 @@ function moved(scope, parsed::Expr, shift, allowed)
 end
 
 function differentiated(scope, operand, suffix, shift, allowed)
-    is_random(name) = haskey(NOISE, name) || occursin(RANDOM_NAME, string(name))
+    is_built_in(name) = !haskey(scope.constants, name) && !(name in scope.species)
+    is_random(name) =
+        is_built_in(name) && (haskey(NOISE, name) || occursin(RANDOM_NAME, string(name)))
     random = filter(is_random, names_in(operand))
     if !isempty(random)
         names = join(sort!(string.(collect(random))), ", ")
@@ -191,9 +193,9 @@ function along!(out, u, line::Line, offset, kind, g, period)
     s = line.step
     n = (first(line.highs) - first(line.lows)) ÷ s + 1
     # Right except near the ends, where the node that far along is on another line.
-    for i in max(1, 1-offset*s):min(length(u), length(u)-offset*s)
-        @inbounds out[i] = u[i+offset*s]
-    end
+    moved = offset * s
+    count = max(0, length(u) - abs(moved))
+    copyto!(out, max(1, 1 - moved), u, max(1, 1 + moved), count)
     e = offset > 0 ? 2 : 1
     ends, inwards = (line.lows, line.highs)[e], e == 1 ? s : -s
     for (k, edge) in enumerate(ends), p in 0:min(abs(offset), n-1)

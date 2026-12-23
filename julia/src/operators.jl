@@ -92,16 +92,30 @@ derivative!(out, u, line::Line, lo, hi, which) =
 """Set `out` to a derivative, given the neighbours `lo` and `hi` of every node."""
 difference!(out, lo, u, hi, h, which) = map!(difference(which, h), out, lo, vec(u), hi)
 
+function add_inner_divergence!(total, u, D::Float64, line::Line)
+    s, scale = line.step, D / line.h^2
+    for range in line.inner
+        @inbounds @simd for i in range
+            total[i] += scale * (u[i+s] - 2 * u[i] + u[i-s])
+        end
+    end
+end
+function add_inner_divergence!(total, u, D, line::Line)
+    s, scale = line.step, 0.5 / line.h^2
+    for range in line.inner
+        @inbounds @simd for i in range
+            up, down = (D[i+s] + D[i]) * (u[i+s] - u[i]), (D[i] + D[i-s]) * (u[i] - u[i-s])
+            total[i] += scale * (up - down)
+        end
+    end
+end
+
 """Add `d/dx (D du/dx)` along an axis to `total`, with `D` a number or a field."""
 function add_flux_divergence!(total, u, D, line::Line, lo, hi, periodic, repeated)
     s, h = line.step, line.h
     # The flux from node i to node j, which is one step up, times h.
     @inline flux(i, j) = 0.5 * (value_at(D, j) + value_at(D, i)) * (u[j] - u[i])
-    for range in line.inner
-        @inbounds @simd for i in range
-            total[i] += (flux(i, i + s) - flux(i - s, i)) / h^2
-        end
-    end
+    add_inner_divergence!(total, u, D, line)
     for (k, (first, last)) in enumerate(zip(line.lows, line.highs))
         up, down = flux(first, first + s), flux(last - s, last)
         if periodic && repeated

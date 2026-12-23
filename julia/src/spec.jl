@@ -3,7 +3,7 @@
 
 using JSON: JSON
 
-const SPEC_VERSION = "0.1.3"
+const SPEC_VERSION = "0.1.4"
 
 # The names in a spec's `features` list that this package handles.
 const SUPPORTED_FEATURES = Set([
@@ -13,6 +13,7 @@ const SUPPORTED_FEATURES = Set([
     "gridSpacingInInitialCondition",
     "images",
     "imagesInInitialCondition",
+    "initialStateFile",
     "integral",
     "nonLocal",
     "oneSidedDerivative",
@@ -77,6 +78,12 @@ function check_spec(spec::AbstractDict)
         collect(keys(get(spec, "parameters", Dict())))
         collect(keys(get(spec, "substitutions", Dict())))
     ]
+    invalid = filter(name -> !occursin(r"^[A-Za-z]\w*$", name), names)
+    if !isempty(invalid)
+        throw(
+            SpecError("Names must be letters, digits and underscores, from a letter, not $invalid"),
+        )
+    end
     repeated = sort(unique(filter(name -> count(==(name), names) > 1, names)))
     if !isempty(repeated)
         throw(SpecError("species, parameter and substitution names must differ: $repeated"))

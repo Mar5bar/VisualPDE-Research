@@ -80,6 +80,11 @@ end
     options = (; space="spectral", method="ETDRK4")
     result = convergence_test(problem; spacings=[0.1, 0.05, 0.025], options...)
     @test maximum(result.differences["u"]) < 1e-7
+    sides = [DIRICHLET, DIRICHLET, PERIODIC, PERIODIC]
+    species = [("u", "0", "sin(3*pi*x/1.05)*sin(4*pi*y/1.05)", sides)]
+    problem = Problem(model(species, [["0.01"]]; bounds=[[0, 1.05], [0, 1.05]]))
+    result = convergence_test(problem; spacings=[0.1, 0.05, 0.025], options...)
+    @test maximum(result.differences["u"]) < 1e-7
 end
 
 @testset "ETDRK4 agrees with RK45 on finite differences" begin
@@ -150,6 +155,7 @@ end
     @test solution.fields["u"][1, :] ≈ exp.(times) rtol = 1e-6
     options = Dict(solution.options)
     @test options["space"] == "spectral" && options["rtol"] == 1e-9
+    @test_throws "tolerance" solve(ode; method="ETDRK4", rtol=0, atol=0)
     ode = discretise(Problem(growth("u^2")); spacing=0.25)
     @test_throws "ETDRK4 failed at t = " solve(ode; method="ETDRK4", t_end=2)
 end

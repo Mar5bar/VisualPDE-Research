@@ -81,8 +81,12 @@ struct Scope
     is_spectral::Bool
 end
 
-"""Compile an expression that may use the names `allowed` as well as those that never change."""
-function compile(scope::Scope, expression, allowed::Set{Symbol})
+"""
+Compile an expression that may use the names `allowed` as well as those that never change.
+
+`keep_fixed` says whether to keep the values of its parts that never change, a field for each.
+"""
+function compile(scope::Scope, expression, allowed::Set{Symbol}; keep_fixed=false)
     here = zeros(Int, dimension(scope.grid))
     written = moved(scope, scope.read(expression), here, allowed)
     parsed = name_computed(scope, written, allowed)
@@ -104,8 +108,36 @@ function compile(scope::Scope, expression, allowed::Set{Symbol})
     end
     is_number(name) = !(name in scope.species) && get(scope.values, name, nothing) isa Float64
     all(is_number, used) && return evaluate(parsed, scope.values)
-    return Compiled(parsed)
+    return Compiled(keep_fixed ? name_fixed(scope, parsed) : parsed)
 end
+
+"""
+Name the parts of an expression that never change, and find their values once.
+
+A part made of sums and products is left, as computing it is no slower than reading it, unless it is
+a number.
+"""
+name_fixed(scope::Scope, parsed::Union{Float64,Symbol}) = parsed
+function name_fixed(scope::Scope, parsed::Expr)
+    haskey(scope.given, parsed) && return scope.given[parsed]
+    used = names_in(parsed)
+    is_fixed = all(name -> haskey(scope.values, name) && !(name in scope.species), used)
+    is_number = is_fixed && all(name -> scope.values[name] isa Float64, used)
+    if !(is_number || (is_fixed && is_costly(parsed)))
+        return Expr(:call, parsed.args[1], (name_fixed(scope, a) for a in parsed.args[2:end])...)
+    end
+    name = Symbol("__", length(scope.given))
+    scope.values[name] = if is_number
+        evaluate(parsed, scope.values)
+    else
+        out = zeros(size(scope.grid))
+        evaluate!(out, Compiled(parsed), scope.values, eachindex(out))
+    end
+    return scope.given[parsed] = name
+end
+
+is_costly(parsed) = false
+is_costly(parsed::Expr) = !(parsed.args[1] in (:+, :-, :*)) || any(is_costly, parsed.args[2:end])
 
 """Replace the parts of an expression that are computed fields by names for them."""
 name_computed(scope::Scope, parsed::Float64, allowed) = parsed

@@ -64,9 +64,9 @@ def edit(spec: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
     ``setKind`` of the species ``name`` to a ``kind`` (dynamic or algebraic); ``setDimension``
     to a ``dimension``; or ``setMask`` to whether the domain is ``masked``.
     """
-    # The images are large, and no change alters them.
-    images = {"images": spec["images"]} if "images" in spec else {}
-    changed = copy.deepcopy({k: v for k, v in spec.items() if k != "images"}) | images
+    # These are large, and no change alters them in place.
+    large = {k: spec[k] for k in ("images", "initialState") if k in spec}
+    changed = copy.deepcopy({k: v for k, v in spec.items() if k not in large}) | large
     try:
         match change["action"]:
             case "add":
@@ -166,6 +166,7 @@ def _rename(spec: dict[str, Any], old: str, new: str) -> None:
     _rewrite(spec, lambda text: _WORD.sub(renamed, text))
     if kind == "species":
         next(s for s in spec["species"] if s["name"] == old)["name"] = new
+        _set_saved(spec, {new if k == old else k: v for k, v in _saved(spec).items()})
     else:
         spec[kind] = {new if k == old else k: v for k, v in spec[kind].items()}
 
@@ -178,6 +179,7 @@ def _remove(spec: dict[str, Any], name: str) -> None:
     names = [s["name"] for s in spec["species"]]
     if len(names) == 1:
         raise ValueError("A model needs at least one species.")
+    _set_saved(spec, {k: v for k, v in _saved(spec).items() if k != name})
     i = names.index(name)
     del spec["species"][i], spec["diffusion"][i]
     for row in spec["diffusion"]:
@@ -205,6 +207,8 @@ def _set_dimension(spec: dict[str, Any], dimension: int) -> None:
     if clash := _names(spec) & {*COORDINATES[domain["dimension"] : dimension]}:
         name = clash.pop()
         raise ValueError(f"In {dimension}D, {name} is a coordinate, so rename your {name} first.")
+    if dimension != domain["dimension"]:
+        _set_saved(spec, {})
     if dimension > domain["dimension"]:
         along_y = [
             re.sub(r"\bL_x\b", "L_y", v) if isinstance(v, str) else v for v in domain["bounds"][0]
@@ -246,6 +250,18 @@ def _set_mask(spec: dict[str, Any], masked: bool) -> None:
         for side, condition in species["boundaryConditions"].items():
             if condition["type"] in ("periodic", "ghost"):  # not allowed on a mask
                 species["boundaryConditions"][side] = dict(NO_FLUX)
+
+
+def _saved(spec: dict[str, Any]) -> dict[str, str]:
+    """Return the values of each species in the saved state that a spec starts from."""
+    return spec.get("initialState", {}).get("values", {})
+
+
+def _set_saved(spec: dict[str, Any], values: dict[str, str]) -> None:
+    if values:
+        spec["initialState"] = spec["initialState"] | {"values": values}
+    else:
+        spec.pop("initialState", None)
 
 
 def _names(spec: dict[str, Any]) -> set[str]:

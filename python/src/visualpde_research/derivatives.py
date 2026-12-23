@@ -88,7 +88,7 @@ def expand_derivatives(
     ``stencil(name, suffix, shift)`` gives the symbol of a species' derivative some half steps
     away. ``constants`` are names that aren't derivatives whatever they look like, ``known`` are
     all those the expression may use, and ``refused(name)`` says whether a name is a random field,
-    which has no derivative.
+    which has no derivative. The grid's spacing is called ``__dx``, as a parameter may be ``dx``.
     """
     constants = set(constants)
     origin = (0,) * dimension
@@ -116,7 +116,7 @@ def expand_derivatives(
             sp.Float(w) * at(operand, tuple(a + s for a, s in zip(offset, shift, strict=True)))
             for offset, w in weights.items()
         ]
-        spacing = [sp.Symbol(f"d{AXIS_NAMES[d]}") ** n for d, n in enumerate(orders)]
+        spacing = [sp.Symbol(f"__d{AXIS_NAMES[d]}") ** n for d, n in enumerate(orders)]
         return sp.Add(*terms) / sp.Mul(*spacing)
 
     def symbol(e: sp.Symbol, shift: Offset) -> sp.Basic:
@@ -125,7 +125,7 @@ def expand_derivatives(
             return e if shift == origin else stencil(name, "", shift)
         if name in AXIS_NAMES[:dimension]:
             steps = shift[AXIS_NAMES.index(name)]
-            return e + sp.Rational(steps, 2) * sp.Symbol(f"d{name}") if steps else e
+            return e + sp.Rational(steps, 2) * sp.Symbol(f"__d{name}") if steps else e
         if name in constants:
             return e
         if found := species_derivative(name, species):

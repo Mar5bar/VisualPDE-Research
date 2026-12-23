@@ -49,7 +49,7 @@ The first time, the script offers to install [uv](https://docs.astral.sh/uv/), a
 
 Keep the terminal open whilst you use the hub. Closing it stops the hub, and any runs that haven't finished.
 
-**MATLAB and Julia are optional.** If you have either, the hub normally finds it for you, and you can choose which to use for each run. The Julia backend is still being built, and its first run takes several minutes to set up.
+**MATLAB and Julia are optional.** If you have either, the hub normally finds it for you, and you can choose which to use for each run. The first Julia run takes several minutes to set up.
 
 ## Your first run
 

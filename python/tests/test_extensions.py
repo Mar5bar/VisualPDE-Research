@@ -241,3 +241,37 @@ def test_images_in_2d_need_both_coordinates():
     spec["images"] = {"I_S": png([[[0, 0, 0, 255]]])}
     with pytest.raises(ValueError, match="2 coordinates"):
         initial(spec, 0.5)
+
+
+def saved_state(points: list[int], **values: np.ndarray) -> dict:
+    """Return a spec's ``initialState``. The values are indexed [y, x], as fields are."""
+    encoded = {k: base64.b64encode(v.astype("<f4").tobytes()).decode() for k, v in values.items()}
+    return {"points": points, "values": encoded}
+
+
+def test_a_saved_state_is_interpolated_between_the_centres_of_its_cells():
+    spec = in_2d(single("0", "7"))
+    x, y = np.meshgrid(0.125 + 0.25 * np.arange(8), 0.125 + 0.25 * np.arange(4))
+    spec["initialState"] = saved_state([8, 4], u=x + 10 * y)
+    spec["features"] = ["initialStateFile"]
+    np.testing.assert_allclose(initial(spec, 0.25, "web"), x + 10 * y)
+    x, y = np.meshgrid([0.125, 0.5, 1, 1.5, 1.875], [0.125, 0.5, 0.875])
+    np.testing.assert_allclose(initial(spec, 0.5), x + 10 * y)
+
+
+def test_species_left_out_of_a_saved_state_keep_their_initial_conditions():
+    pair = [species("u", "0", "7", NEUMANN), species("v", "0", "8", NEUMANN)]
+    spec = system_1d(pair, [["0", "0"], ["0", "0"]], 1)
+    spec["initialState"] = saved_state([2], u=np.array([1.0, 3.0]))
+    np.testing.assert_allclose(initial(spec, 0.25), [1, 1, 2, 3, 3])
+    np.testing.assert_array_equal(initial(spec, 0.25, name="v"), 8)
+
+
+def test_a_missing_or_misshapen_saved_state_is_refused():
+    spec = single("0", "0") | {"features": ["initialStateFile"]}
+    with pytest.raises(NotImplementedError, match="doesn't include the initial state"):
+        initial(spec, 0.5)
+    for points in ([3], [2, 1]):
+        spec["initialState"] = saved_state([2], u=np.ones(2)) | {"points": points}
+        with pytest.raises(ValueError, match="initial"):
+            initial(spec, 0.5)

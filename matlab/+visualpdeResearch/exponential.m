@@ -103,8 +103,13 @@ function c = coefficients(z)
 % their accuracy to rounding near zero, so they are averaged over a circle around z instead
 % (Kassam and Trefethen, 2005).
 points = 32;
+circle = exp(2i * pi * ((1:points) - 0.5) / points);
+if isreal(z) % the lower half of the circle gives the conjugates
+    points = points / 2;
+    circle = circle(1:points);
+end
 c = struct("e", exp(z), "e2", exp(z / 2), "q", 0, "f1", 0, "f2", 0, "f3", 0);
-for r = exp(2i * pi * ((1:points) - 0.5) / points)
+for r = circle
     w = z + r;
     e = exp(w);
     c.q = c.q + (exp(w / 2) - 1) ./ w / points;

@@ -80,7 +80,7 @@ def test_rejects_missing_or_extra_sides():
 
 def test_problem_refuses_unsupported_features():
     spec = load(EXAMPLES[0])
-    spec["features"] = ["initialStateFile"]
+    spec["features"] = ["webFunctions"]
     with pytest.raises(NotImplementedError):
         Problem(spec)
 

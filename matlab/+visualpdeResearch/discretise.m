@@ -22,9 +22,10 @@ function ode = discretise(prob, spacing, options)
 %   periodic, no-flux at both ends or zero at both ends along each axis (docs/decisions/0013).
 %
 %   ode has fields grid, gridType, space, constants, t0, tEnd ([] if open-ended), y0, rhs, fields and
-%   jacSparsity. ode.fields(t, y) returns each species' full field as a struct. jacSparsity
-%   leaves out integrals and values elsewhere (Int(u) and u[x, y]), which would fill it, and is
-%   empty for a spectral discretisation, whose Jacobian is full. ode.linear() returns the
+%   jacSparsity. ode.fields(t, y) returns each species' full field as a struct. ode.jacSparsity()
+%   returns where the Jacobian of rhs may be non-zero, for implicit methods. It leaves out
+%   integrals and values elsewhere (Int(u) and u[x, y]), which would fill it, and is empty for a
+%   spectral discretisation, whose Jacobian is full. ode.linear() returns the
 %   diffusion in its modes, as exponential integrators need: the rates of the modes and the
 %   functions toModes and fromModes. It is an error if the diffusion doesn't suit them.
 %   ode.separate() returns the two groups of species that a symplectic method needs, each with
@@ -198,6 +199,12 @@ end
 initial = cell(1, n);
 frozen = false(1, n);
 for i = dynamic
+    frozen(i) = str2double(strtrim(string(spec.species(i).reaction))) == 0 && ...
+        all(cellfun(@(entry) all(cellfun(@isempty, entry)), diffusion(i, :)));
+    if isfield(spec, "initialState") && isfield(spec.initialState.values, names(i))
+        initial{i} = savedField(spec.initialState, names(i), grid, bounds, constants);
+        continue
+    end
     [ic, inInitial] = compiled(spec.species(i).initialCondition, known, true);
     if any(isfield(derived, inInitial))
         error("visualpdeResearch:notImplemented", "An initial condition can't use Int(...): %s", ...
@@ -206,8 +213,6 @@ for i = dynamic
     env0 = base;
     env0.v_t = t0;
     initial{i} = ic(env0) + zeros(grid.shape);
-    frozen(i) = str2double(strtrim(string(spec.species(i).reaction))) == 0 && ...
-        all(cellfun(@(entry) all(cellfun(@isempty, entry)), diffusion(i, :)));
 end
 inside = [];
 outside = {};
@@ -691,6 +696,15 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         dydt = vertcat(parts{species});
     end
 
+    function sparsity = jacSparsity()
+        sparsity = [];
+        if ~isSpectral
+            sparsity = jacobianSparsity(grid, masks, boundaries, offsets, repeated, ...
+                split, numel(algebraic), ~isempty(differentiated(reached([inDiffusion{:}]))), ...
+                reaches());
+        end
+    end
+
     function rows = reaches()
         % How far each equation's derivatives of expressions reach, and one more node each way
         % within a diffusion coefficient, as a flux reads the coefficient at the nodes on either
@@ -1008,12 +1022,6 @@ settleHandle = [];
 if moving
     settleHandle = @settle;
 end
-sparsity = [];
-if ~isSpectral
-    sparsity = jacobianSparsity(grid, masks, boundaries, offsets, repeated, ...
-        split, numel(algebraic), ~isempty(differentiated(reached([inDiffusion{:}]))), ...
-        reaches());
-end
 ode = struct( ...
     "problem", prob, ...
     "grid", grid, ...
@@ -1026,7 +1034,7 @@ ode = struct( ...
     "rhs", @rhs, ...
     "fields", @fields, ...
     "usesDt", usesDt, ...
-    "jacSparsity", sparsity, ...
+    "jacSparsity", @jacSparsity, ...
     "linear", @linear, ...
     "separate", @separate, ...
     "quantity", @quantity, ...
@@ -1037,6 +1045,11 @@ end
 function checkSupported(spec)
 if spec.domain.dimension == 3
     error("visualpdeResearch:notImplemented", "3D domains are not supported yet.");
+end
+if isfield(spec, "features") && any(string(spec.features) == "initialStateFile") && ...
+        ~isfield(spec, "initialState")
+    error("visualpdeResearch:notImplemented", ...
+        "The spec doesn't include the initial state that it starts from.");
 end
 if ~isfield(spec.domain, "shape") || spec.domain.shape == "box"
     return
@@ -1176,6 +1189,28 @@ end
 for d = find(shared)
     values = setSlice(values, d, source.shape(d), takeSlice(values, d, 1));
 end
+values = visualpdeResearch.interpolate( ...
+    source, values, struct2cell(grid.coordinates)', nan(1, grid.dimension));
+end
+
+function values = savedField(saved, name, grid, bounds, constants)
+% A species' values in a saved state, which has one in the middle of each cell.
+counts = reshape(saved.points, 1, []);
+bytes = matlab.net.base64decode(saved.values.(name));
+if numel(counts) ~= grid.dimension || numel(bytes) ~= 4 * prod(counts)
+    error("visualpdeResearch:initialState", ...
+        "The initial state of %s has %g values, not %s.", name, numel(bytes) / 4, mat2str(counts));
+end
+values = double(typecast(uint8(bytes(:)), "single")); % every platform of MATLAB's is little-endian
+lengths = [constants.L_x constants.L_x];
+if grid.dimension == 2
+    lengths(2) = constants.L_y;
+end
+axes = cell(1, grid.dimension);
+for d = 1:grid.dimension
+    axes{d} = bounds(d, 1) + ((0:counts(d) - 1)' + 0.5) * lengths(d) / counts(d);
+end
+source = visualpdeResearch.gridFromAxes(axes);
 values = visualpdeResearch.interpolate( ...
     source, values, struct2cell(grid.coordinates)', nan(1, grid.dimension));
 end

@@ -36,6 +36,8 @@ Diff = sp.Function("Diff")
 minimum = sp.Function("min")
 maximum = sp.Function("max")
 clamp = sp.Function("clamp")
+step = sp.Function("step")
+mix = sp.Function("mix")
 smoothstep = sp.Function("smoothstep")
 
 
@@ -68,6 +70,16 @@ FUNCTIONS = {
     "mod": sp.Mod,
     "clamp": clamp,
     "smoothstep": smoothstep,
+    "step": step,
+    "mix": mix,
+    "round": sp.Function("round"),
+    "trunc": sp.Function("trunc"),
+    "exp2": sp.Function("exp2"),
+    "log2": sp.Function("log2"),
+    "inversesqrt": sp.Function("inversesqrt"),
+    "asinh": sp.asinh,
+    "acosh": sp.acosh,
+    "atanh": sp.atanh,
     "H": H,
     "ind": ind,
     "Bump": Bump,
@@ -84,8 +96,11 @@ _IMAGE_CALL = re.compile(r"\b(I_[ST][RGBA]?)\s*\(")
 _SUFFIX = re.compile(r"\)_((?:[xyz](?:[fb]2?)?)+)\b")
 _IDENT = re.compile(r"\b[A-Za-z]\w*\b")
 # SymPy's parser evaluates Python, so anything outside the web syntax is refused before it
-# runs: other characters, names starting with an underscore, and attribute access.
-_OUTSIDE_SYNTAX = re.compile(r"[^\w\s.+\-*/^(),<>=!&|]|(?<!\w)_|\.\s*[A-Za-z_]")
+# runs: other characters, names starting with an underscore, attribute access, and Python's own
+# powers, factorials and numbers (u**2, u!, 0x10, 1_000 and 1j).
+_OUTSIDE_SYNTAX = re.compile(
+    r"[^\w\s.+\-*/^(),<>=!&|]|(?<!\w)_|\.\s*[A-Za-z_]|\*\*|!(?!=)|(?<!\w)\d+[A-DF-Za-df-z_]"
+)
 
 
 def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
@@ -223,11 +238,28 @@ def _gauss(
     return np.exp(-q) / (2 * np.pi * sx * sy * np.sqrt(1 - rho**2))
 
 
+def _whole_power(base: np.ndarray, exponent: float) -> np.ndarray:
+    """Multiply out a power, as NumPy takes a logarithm for all but the square."""
+    if exponent < 0:
+        return 1 / _whole_power(base, -exponent)
+    n = int(exponent)
+    half = base if n < 4 else _whole_power(base, n // 2)
+    square = half * half
+    return square * base if n % 2 else square
+
+
+_whole = sp.Function("whole_power")
+
 _NUMPY = {
+    "whole_power": _whole_power,
     "H": _heaviside,
     "ind": lambda c: np.asarray(c, dtype=float),
     "clamp": lambda s, low, high: np.minimum(np.maximum(s, low), high),
     "smoothstep": _smoothstep,
+    "step": lambda edge, s: np.where(np.isnan(edge) | np.isnan(s), np.nan, s >= edge),
+    "mix": lambda a, b, s: a * (1 - s) + b * s,
+    "round": lambda s: np.trunc(s + np.copysign(0.5, s)),
+    "inversesqrt": lambda s: 1 / np.sqrt(s),
     "fract": lambda s: s - np.floor(s),
     "both": lambda *a: functools.reduce(np.logical_and, a),
     "either": lambda *a: functools.reduce(np.logical_or, a),
@@ -325,6 +357,12 @@ def numpy_function(expr: sp.Basic, args: list[str]) -> Callable[..., np.ndarray]
         A function of the named arguments that works elementwise on arrays.
     """
     flat = _comparisons_as_functions(expr)
+    flat = flat.replace(
+        lambda e: (
+            e.is_Pow and e.exp.is_Integer and 3 <= abs(e.exp) <= 16 and bool(e.base.free_symbols)
+        ),
+        lambda e: _whole(*e.args),
+    )
     # Python evaluates integer powers exactly, so 9^9^9 would never finish; floats overflow.
     flat = flat.xreplace({n: sp.Float(n) for n in flat.atoms(sp.Integer)})
     if flat.has(sp.zoo, sp.nan):

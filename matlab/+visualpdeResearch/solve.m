@@ -143,7 +143,10 @@ sol = struct("t", times, "grid", ode.grid, "fields", fields, "options", used, ..
 end
 
 function Y = adaptive(ode, times, tEnd, method, used)
-opts = odeset("RelTol", used.rtol, "AbsTol", used.atol, "JPattern", ode.jacSparsity);
+opts = odeset("RelTol", used.rtol, "AbsTol", used.atol);
+if any(method == ["BDF" "ode15s" "ode23s" "ode23t" "ode23tb"])
+    opts = odeset(opts, "JPattern", ode.jacSparsity());
+end
 if method == "BDF"
     integrator = @ode15s;
     opts = odeset(opts, "BDF", "on");

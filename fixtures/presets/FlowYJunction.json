@@ -1,5 +1,5 @@
 {
-  "specVersion": "0.1.3",
+  "specVersion": "0.1.4",
   "title": "Switching flow at a junction",
   "domain": {
     "dimension": 2,

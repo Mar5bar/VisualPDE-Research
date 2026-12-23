@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://visualpde.com/research/spec/0.1.3/schema.json",
+  "$id": "https://visualpde.com/research/spec/0.1.4/schema.json",
   "title": "VisualPDE Research problem specification",
   "description": "A language-neutral description of a system of PDEs. Each species u_i satisfies  tau_i d(u_i)/dt = sum_j div(D_ij grad u_j) + f_i  (dynamic)  or  tau_i u_i = sum_j div(D_ij grad u_j) + f_i  (algebraic). DRAFT v0: expect breaking changes before 1.0.",
   "type": "object",
@@ -96,6 +96,27 @@
       "properties": {
         "I_S": { "$ref": "#/$defs/image" },
         "I_T": { "$ref": "#/$defs/image" }
+      }
+    },
+    "initialState": {
+      "description": "A saved state that the species it holds start from, in place of their initial conditions.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["points", "values"],
+      "properties": {
+        "points": {
+          "description": "The number of equal cells along each dimension. The values are at their centres.",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 2 },
+          "minItems": 1,
+          "maxItems": 3
+        },
+        "values": {
+          "description": "Each species' values by name: little-endian 32-bit floats in base64, x varying fastest, from the domain's lowest corner.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "string", "contentEncoding": "base64" }
+        }
       }
     },
     "random": {

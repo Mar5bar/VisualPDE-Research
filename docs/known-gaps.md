@@ -12,9 +12,11 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - **Unused substitutions count.** `features` lists what a substitution uses even if no equation uses that substitution, so a backend may refuse a model that it could run.
 - **The Research button is hidden.** It appears only with `?research` (ADR 0006). Showing it to everyone, and a download of generated code, wait until the backends are ready for general users. It isn't on the live website at all yet, so the hub's **New run** page, its help and `docs/getting-started.md` say that sending a model is on its way: update all three when it is.
 
+- **Saved initial states are untested in a browser.** The conversion has tests, but not the page's part: exporting a simulation that starts from a saved checkpoint, such as `Banner`.
+
 ## Spec
 
-- **Not defined:** initial states loaded from a file (`Banner`), and GLSL functions beyond those in `spec/README.md`, such as `step` and `mix`. `Conway` is a cellular automaton whose algebraic species uses its own last value, which the spec doesn't allow.
+- **Not defined:** `Conway` is a cellular automaton whose algebraic species uses its own last value, which the spec doesn't allow.
 - **Anisotropic diffusion length** isn't checked against `domain.dimension` by the schema or by `Problem`; `discretise` checks it in both backends.
 
 ## Python
@@ -25,10 +27,10 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Solvers (every backend)
 
-- **Eventually: an optimisation pass on every backend.** A large, separate piece of work across Python, MATLAB and Julia, not yet started. Until then, each backend's code stays simple rather than tuned. ADR 0017 has some timings to start from.
+- **Optimisation** (ADR 0019). Python and Julia have been profiled, but MATLAB has not. `BDF` still spends most of its time factorising, which an iterative solver would avoid if it had a good preconditioner. The parts of equations that are repeated are computed once in Python only.
 - `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (which the converter never writes).
 - Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly. The comparisons of the backends cover them on the two examples only, not the presets.
-- In Python, a time step of 0 in `run.json` never finishes, and a parameter called `dx` or `dy` changes the spacing by which derivatives of expressions are divided. Julia refuses the first and divides by the grid's own spacing. MATLAB is unchecked.
+- A constant divided by zero, such as `1/0`, is refused by name in Python. In Julia the solve fails, saying that it blew up.
 - Python cancels a term whose coefficient is written as 0, but MATLAB and Julia still count the names in it. So a model that uses `dt` only in such a term (the presets `CatValAcoustic` and `CatValShockTube`) defaults to `RK45` in Python and `rungeKutta4` in the others, which refuse adaptive methods for it.
 - Spectral space refuses derivatives of expressions, and of species beyond `u_x` and `u_xx` (ADR 0018).
 - `symplectic` (ADR 0016) suits only models whose species split into two groups that drive each other, 6 of the presets as they stand. Hamiltonian models that don't split, such as the nonlinear Schrödinger equation, would need an implicit method. Unlike the other methods, its default time step can differ between the backends by rounding.
@@ -53,12 +55,12 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Julia
 
-- **Not ported yet** (ADR 0017): evaluating an expression at every node of a state, as Python's `SemiDiscrete.expression` does.
+- Only Python can evaluate an expression at every node of a state (`SemiDiscrete.expression`), which the hub's viewer uses.
 - **Before publishing it in the General registry:** check whether the registry needs `[compat]` entries for standard libraries, choose a licence (the repository has none, and the registry needs one in `julia/`; the FFTW library that FFTW.jl installs is under the GPL), and write a documentation site.
 - `load_spec` makes only the checks that `Problem` relies on, not those of the full schema. For example, it ignores keys that it doesn't know.
 - A species can't be called `t` or `dt`, which Python allows.
 - `julia/examples/gray-scott-2d.json` is a copy of the one in `spec/examples`, so that the package stands alone. A test checks that they match.
-- The Python–Julia comparison runs only where both are installed. Windows, Linux and Julia 1.10 are untested.
+- The Python–Julia comparison runs only where both are installed. Windows and Linux are untested. Julia 1.10 passes the package's own tests on macOS.
 
 ## Run directory and hub (ADRs 0005 and 0006)
 

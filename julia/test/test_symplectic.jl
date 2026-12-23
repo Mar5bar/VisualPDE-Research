@@ -64,11 +64,24 @@ end
     damped = discretise(Problem(wave(; damping="0.1")); spacing=0.1)
     reason = "that of u, which diffuses with coefficient 0.1"
     @test_throws reason solve(damped; method="symplectic")
+    # A dependence that is absent at the start time, and one that is absent at the end.
+    for reaction in ("v - t*u", "v - (5 - t)*u")
+        ode = discretise(Problem(oscillator(reaction)); spacing=0.5)
+        @test_throws "that of u" separate(ode)
+    end
     # Each drives the next, in a ring of three.
     ring =
         [(u, rate, "1", [PERIODIC, PERIODIC]) for (u, rate) in ("u" => "v", "v" => "w", "w" => "u")]
     ode = discretise(Problem(model(ring, no_diffusion(3))); spacing=0.5)
     @test_throws "two groups" solve(ode; method="symplectic")
+end
+
+@testset "a step longer than the time between outputs is cut to it" begin
+    ode = discretise(Problem(oscillator()); spacing=0.5)
+    solutions = [solve(ode; method="symplectic", output_times=[0.1], dt) for dt in (0.1, 1e10)]
+    @test solutions[1].fields["u"] == solutions[2].fields["u"]
+    # With no time to cover, there is no step to choose.
+    @test all(==(1), solve(ode; method="symplectic", output_times=[0]).fields["u"])
 end
 
 @testset "too long a step is reported" begin

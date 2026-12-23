@@ -257,3 +257,14 @@ def test_outputs_can_use_dt_when_the_steps_are_fixed():
     np.testing.assert_allclose(sol.quantities["scaled"], 10)
     with pytest.raises(ValueError, match="fixed-step"):
         solve(ode, output_times=[1], quantities=wanted)
+
+
+@pytest.mark.parametrize("name", ["dx", "WhiteNoise", "RAND"])
+def test_parameters_shadow_built_in_names_in_derivatives(name):
+    spec = single(f"({name}*x*u)_x + {name}*u", "x^2")
+    spec["parameters"] = {name: {"value": "3"}}
+    ode = discretise(Problem(spec), spacing=0.1)
+    assert ode.noise is None
+    x = X[1:-1]
+    expected = 9 * x**2 + 1.5 * 0.1**2 + 3 * x**2
+    np.testing.assert_allclose(ode.rhs(0, ode.y0)[1:-1], expected, atol=1e-12)
