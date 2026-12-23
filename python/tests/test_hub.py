@@ -3,9 +3,11 @@ import io
 import json
 import re
 import shutil
+import sys
 import threading
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 
@@ -13,7 +15,8 @@ import numpy as np
 import pytest
 from conftest import EXAMPLES, FIXTURES, REPO, load
 
-from visualpde_research.hub import backends, editor, server
+from visualpde_research.hub import backends, editor, results, server
+from visualpde_research.hub.runs import _step_errors
 from visualpde_research.hub.server import STATIC, Hub
 from visualpde_research.spec import SUPPORTED_FEATURES
 
@@ -407,8 +410,36 @@ def test_a_result_can_show_any_expression_and_its_history(client):
         path + "sum",
         path.replace("=u&", "=mystery&") + "max",
         path.replace("=u&", "=u%2B*2&") + "max",
+        path.replace("=u&", "=u,v&") + "max",
     ):
         assert client.request("GET", bad)[0] == 400
+
+
+def test_requests_at_once_do_not_share_integrals(client):
+    name = finished(client, {"outputTimes": [0, 0.1]})
+    directory = client.workspace / name
+    total = results.field(directory, "Int(T + 1)", 1)[0]
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        with ThreadPoolExecutor(6) as pool:
+            scaled = lambda k: results.field(directory, f"Int({k}*(T + 1))", 1)[0]  # noqa: E731
+            found = list(pool.map(scaled, range(1, 40)))
+    finally:
+        sys.setswitchinterval(interval)
+    np.testing.assert_allclose(found, total * np.arange(1, 40))
+
+
+def test_values_outside_a_mask_are_undefined(client):
+    spec = example("heat-1d")
+    spec["domain"] |= {"shape": "mask", "mask": {"indicator": "0.09 - (x - 0.5)^2"}}
+    options = {"backend": "python", "spacing": 0.1, "outputTimes": [0, 0.1]}
+    name = client.json("POST", "/api/runs", {"spec": spec, "options": options})["name"]
+    assert client.wait(name, lambda r: r["state"] not in ("starting", "running"))["state"] == "done"
+    for shown in ("T", "T%2B1"):
+        path = f"/api/runs/{name}/table?expression={shown}&index=1"
+        rows = client.request("GET", path)[1].decode().splitlines()[1:]
+        assert [row.endswith(",nan") for row in (rows[0], rows[5], rows[-1])] == [True, False, True]
 
 
 def test_checks_mark_every_use_of_a_name_that_means_nothing():
@@ -558,6 +589,53 @@ def test_a_time_check_measures_the_error_in_time(client, options, finer):
     listed = {r["name"]: r for r in client.json("GET", "/api/runs")}
     assert listed[run]["checkOf"] == name and listed[run]["level"] is None
     assert sorted(client.json("POST", f"/api/runs/{name}/delete")["deleted"]) == [name, run]
+
+
+def test_a_time_check_allows_for_steps_shortened_to_the_outputs(client):
+    # The output times are 0.001 apart, so steps of 0.0015 are taken as 0.001.
+    times = np.linspace(0, 0.1, 101).tolist()
+    name = finished(client, {"method": "forwardEuler", "dt": 1.5e-3, "outputTimes": times})
+    path = f"/api/runs/{name}/time-check"
+    described = client.json("POST", path)
+    assert described["finer"] == {"dt": pytest.approx(5e-4)}
+    client.wait(described["run"]["name"], lambda r: r["state"] == "done")
+    exact = finished(client, {"rtol": 1e-11, "atol": 1e-13})
+    ours, best = (
+        np.frombuffer(client.request("GET", f"/api/runs/{n}/frame?expression=T&index=-1")[1], "<f4")
+        for n in (name, exact)
+    )
+    error = client.json("GET", path)["comparison"]["errors"]["T"]
+    assert error == pytest.approx(np.abs(ours - best).max(), rel=0.05)
+
+
+@pytest.mark.parametrize("dt", [0.07, 0.1, 0.13])
+def test_the_error_of_uneven_steps_is_estimated(dt):
+    # y' = -y by forward Euler, with outputs 0.1 apart.
+    def solved(step):
+        y = 1.0
+        for _ in range(10):
+            left = 0.1
+            while left > 1e-12:
+                h = min(step, left)
+                y, left = y * (1 - h), left - h
+        return y
+
+    gaps, finer = np.full(10, 0.1), min(dt, 0.1) / 2
+    share = _step_errors(gaps, finer, 1) / _step_errors(gaps, dt, 1)
+    estimate = (solved(finer) - solved(dt)) / (1 - share)
+    assert estimate == pytest.approx(np.exp(-1) - solved(dt), rel=0.1)
+
+
+def test_restarting_a_time_check_replaces_the_run_that_did_not_finish(client):
+    name = finished(client, {})
+    path = f"/api/runs/{name}/time-check"
+    first = client.json("POST", path)["run"]["name"]
+    client.wait(first, lambda r: r["state"] == "done")
+    folder = client.workspace / first
+    (folder / "result.h5").unlink()
+    (folder / "status.json").write_text(json.dumps({"state": "failed", "error": "stopped"}))
+    second = client.json("POST", path)["run"]["name"]
+    assert second != first and not folder.exists()
 
 
 def test_a_time_check_needs_tolerances_it_can_tighten(client):

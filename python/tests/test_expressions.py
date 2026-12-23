@@ -96,6 +96,12 @@ def test_text_outside_the_web_syntax_is_refused_before_parsing(text):
         parse_expression(text)
 
 
+@pytest.mark.parametrize("text", ["u, v", "u = 1", "Int()", "Int(u, v)", "2*Int(u, v) + 1"])
+def test_text_that_is_not_one_expression_is_refused(text):
+    with pytest.raises(ValueError, match=r"single expression|write ==|one argument"):
+        parse_expression(text)
+
+
 def test_the_web_syntax_is_accepted():
     parse_expression("ind(u_x > 0.5) * ind(v != 1.5e-3) + .5*H(t, 2)^2 - min(a, b, c)")
 

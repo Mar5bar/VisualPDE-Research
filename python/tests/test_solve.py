@@ -166,7 +166,9 @@ def test_invalid_output_times_are_refused(times):
 
 def test_zero_tolerance_is_kept():
     ode = discretise(Problem(by_name("heat-1d")), spacing=0.1)
-    assert solve(ode, atol=0).options["atol"] == 0
+    assert solve(ode, method="ETDRK4", atol=0).options["atol"] == 0
+    with pytest.raises(ValueError, match="absolute tolerance above zero"):
+        solve(ode, atol=0)
 
 
 def test_rk45_is_a_portable_method():

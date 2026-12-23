@@ -83,7 +83,13 @@ export function drawAxes(context, box, [x0, x1], [y0, y1], { size, ink, font }) 
 export function drawCurve(context, x, values, { px, py }, { width, ink }) {
   Object.assign(context, { strokeStyle: ink, lineWidth: width });
   context.beginPath();
-  values.forEach((v, i) => (i ? context.lineTo(px(x[i]), py(v)) : context.moveTo(px(x[i]), py(v))));
+  let drawing = false;
+  values.forEach((v, i) => {
+    const defined = Number.isFinite(v);
+    if (defined && drawing) context.lineTo(px(x[i]), py(v));
+    else if (defined) context.moveTo(px(x[i]), py(v));
+    drawing = defined; // undefined values leave a gap
+  });
   context.stroke();
 }
 
@@ -234,7 +240,7 @@ export function interpolate(fromAxes, values, toAxes) {
   const out = new Float32Array(toAxes.reduce((n, axis) => n * axis.length, 1));
   if (toAxes.length === 1) {
     cells[0].forEach(([i, w], k) => {
-      out[k] = (1 - w) * values[i] + w * values[i + 1];
+      out[k] = between(values[i], values[i + 1], w);
     });
     return out;
   }
@@ -242,13 +248,16 @@ export function interpolate(fromAxes, values, toAxes) {
   const at = (i, j) => values[j * nx + i];
   cells[1].forEach(([j, wy], l) => {
     cells[0].forEach(([i, wx], k) => {
-      const below = (1 - wx) * at(i, j) + wx * at(i + 1, j);
-      const above = (1 - wx) * at(i, j + 1) + wx * at(i + 1, j + 1);
-      out[l * tx + k] = (1 - wy) * below + wy * above;
+      const below = between(at(i, j), at(i + 1, j), wx);
+      const above = between(at(i, j + 1), at(i + 1, j + 1), wx);
+      out[l * tx + k] = between(below, above, wy);
     });
   });
   return out;
 }
+
+// At a node, its neighbour doesn't matter, even if it is undefined.
+const between = (a, b, w) => (w === 0 ? a : w === 1 ? b : (1 - w) * a + w * b);
 
 // The cell of an increasing axis that holds x, and how far across it x lies, from 0 to 1.
 function bracket(axis, x) {

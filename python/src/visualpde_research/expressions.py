@@ -10,6 +10,7 @@ import functools
 import keyword
 import re
 from collections.abc import Callable, Iterable
+from typing import cast
 
 import numpy as np
 import sympy as sp
@@ -94,6 +95,8 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
     outside = _OUTSIDE_SYNTAX.search(_LOOKUP.sub(r"\1(\2,\3)", expr))
     if outside:
         raise ValueError(f"Expression {expr!r} has {outside.group()!r}, outside the web syntax")
+    if re.search(r"(?<![<>=!])=(?!=)", expr):
+        raise ValueError(f"Expression {expr!r} has '=': write == to compare")
     user = set(names)
     text = _LOOKUP.sub(r"__at(\1,(\2),(\3))", expr.strip())
     text = _IMAGE_CALL.sub(lambda m: m[0] if m[1] in user else f"__at({m[1]},", text)
@@ -115,9 +118,15 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
         else:
             local[name] = sp.Symbol(name)
     try:
-        return parse_expr(text, local_dict=local, transformations=_TRANSFORMS, evaluate=False)
+        parsed = parse_expr(text, local_dict=local, transformations=_TRANSFORMS, evaluate=False)
     except Exception as exc:  # SymPy raises a zoo of exception types
         raise ValueError(f"Could not parse expression {expr!r}: {exc}") from exc
+    if not isinstance(parsed, sp.Basic):  # "u, v" is a tuple
+        raise ValueError(f"Expression {expr!r} must be a single expression")
+    for call in parsed.atoms(Int):
+        if len(call.args) != 1:
+            raise ValueError(f"Int takes one argument, not {len(call.args)}, in {expr!r}")
+    return cast(sp.Expr, parsed)
 
 
 def _rewrite_logic(text: str) -> str:

@@ -152,6 +152,8 @@ def solve(
         if chosen == "ETDRK4":
             ys = _exponential(ode, times, *tolerances)
         else:
+            if tolerances[1] <= 0:  # SciPy would never finish where the solution is zero
+                raise ValueError(f"{chosen} needs an absolute tolerance above zero")
             ys = _solve_ivp(ode, chosen, times, t_end, *tolerances)
     frames = [ode.fields(t, y) for t, y in zip(times, ys, strict=True)]
     fields = {name: np.stack([f[name] for f in frames]) for name in ode.problem.species_names}

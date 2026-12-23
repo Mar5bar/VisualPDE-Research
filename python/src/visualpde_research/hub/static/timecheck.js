@@ -53,7 +53,7 @@ export function timePanel({
     $("check-time").disabled = !waiting;
     $("check-time").textContent = run ? "Restart the check" : "Check the error in time";
     const change = finer.dt
-      ? `half the time step, $${texNumber(finer.dt)}$`
+      ? `steps at most half as long, of up to $${texNumber(finer.dt)}$`
       : `relative tolerance $${texNumber(finer.rtol)}$ and absolute tolerance $${texNumber(finer.atol)}$`;
     if (comparison) {
       setProse($("time-check-state"), `Compared with ${change}, at the end time:`);
@@ -76,13 +76,24 @@ export function timePanel({
     }
   }
 
-  function describe(name, { errors, rmsErrors, scales }) {
-    const [error, rms, scale] = [errors[name], rmsErrors[name], scales[name]];
+  function describe(name, { errors, rmsErrors, scales, peaks }) {
+    const [error, rms, scale, peak] = [errors, rmsErrors, scales, peaks].map((found) => found[name]);
     if (error == null || !scale) {
       return error === 0 ? `$${name}$: no error, as it stays at zero.` : `$${name}$: the difference could not be measured.`;
     }
     const share = error / scale;
-    if (share < 1e-12) return `$${name}$: no error beyond rounding.`;
+    if (share < 1e-12) {
+      return (
+        `$${name}$: the two solutions agree to rounding error. Either the error is that small, or ` +
+        "both took the same steps, which this check can't tell apart."
+      );
+    }
+    if (error < 1e-8 * peak) {
+      return (
+        `$${name}$: the largest error in time is about $${texNumber(error, 2)}$. That is negligible ` +
+        `beside the largest $\\lvert ${name} \\rvert$ during the run, $${texNumber(peak, 2)}$.`
+      );
+    }
     const size =
       `$${name}$: the largest error in time is about $${texNumber(error, 2)}$, which is ` +
       `$${texNumber(100 * share, 2)}\\%$ of $\\max\\lvert ${name} \\rvert$. Its root mean square is ` +

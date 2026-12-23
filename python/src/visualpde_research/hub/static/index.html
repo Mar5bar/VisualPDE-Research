@@ -329,7 +329,7 @@
             <span id="colour-min"></span><canvas id="colourbar"></canvas
             ><span id="colour-max"></span>
           </div>
-          <p class="error" id="viewer-error"></p>
+          <p class="error" id="viewer-error" role="alert"></p>
           <div class="controls">
             <button id="save-image">Save image</button>
             <button id="save-animation">Save animation</button>
@@ -352,7 +352,7 @@
               </select>
               <button id="save-history">Save values (CSV)</button>
             </div>
-            <svg id="history-plot" class="sweep-plot" role="img" aria-label="The measure against time"></svg>
+            <svg id="history-plot" class="sweep-plot" role="group" aria-label="The measure against time"></svg>
             <p class="small" id="history-note"></p>
           </div>
           <div id="convergence" class="panel" hidden>
@@ -424,7 +424,8 @@
                   contain every node of the coarser ones, so values are compared
                   at the same points. Otherwise, and on the browser's grids,
                   which never nest, the finer solutions are interpolated
-                  linearly onto $\mathcal{G}$.
+                  onto $\mathcal{G}$: linearly, or with spectral derivatives
+                  from their Fourier series.
                 </p>
                 <p>
                   If the error behaves like $u_h - u \approx C h^p$ as

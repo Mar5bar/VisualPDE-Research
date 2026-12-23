@@ -642,8 +642,13 @@ def discretise(
         return evaluate
 
     def expression(text: str) -> Callable[[float, np.ndarray], np.ndarray]:
-        evaluate = evaluator(text)
-        return lambda t, y: evaluate(t, y)[0]
+        evaluated = evaluator(text)
+
+        def evaluate(t: float, y: np.ndarray) -> np.ndarray:
+            values, env = evaluated(t, y)
+            return np.where(env["__inside"], values, np.nan) if "__inside" in env else values
+
+        return evaluate
 
     def quantity(expression: str, reduce: str) -> Callable[[float, np.ndarray], float]:
         if reduce not in REDUCTIONS:

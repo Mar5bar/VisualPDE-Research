@@ -6,6 +6,7 @@ import csv
 import functools
 import io
 import json
+import threading
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -20,6 +21,8 @@ from ..grid import AXIS_NAMES
 from ..run_directory import discretise_run, read_outline
 
 T = TypeVar("T")
+# Compiling an expression adds to its discretisation, which requests share.
+_compiling = threading.RLock()
 
 
 def outline(path: Path) -> dict[str, Any]:
@@ -60,9 +63,13 @@ def stored(path: Path, species: str, index: int) -> np.ndarray:
 
 
 def field(directory: Path, expression: str, index: int) -> np.ndarray:
-    """Evaluate a species, or any expression of the model's, at one output time."""
+    """Evaluate a species, or any expression of the model's, at one output time.
+
+    It is NaN outside a mask, where a solution is stored as its boundary value.
+    """
     path = directory / "result.h5"
-    if expression in outline(path)["species"]:
+    masked = spec_of(directory)["domain"].get("shape") == "mask"
+    if not masked and expression in outline(path)["species"]:
         return stored(path, expression, index)
     ode = _discretised(directory)
     y = _unknowns(path, ode, index)
@@ -152,7 +159,8 @@ def _discretise_once(directory: Path, modified: int) -> SemiDiscrete:
 
 def _working(expression: str, evaluate: Callable[[], T]) -> T:
     try:
-        return evaluate()
+        with _compiling:
+            return evaluate()
     except (ValueError, NotImplementedError, ArithmeticError, TypeError) as exc:
         raise ValueError(f"The hub can't show {expression}: {exc}") from exc
 

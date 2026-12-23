@@ -1917,11 +1917,14 @@ function colourRange(species, values) {
     return viewer.range;
   let [lo, hi] = [Infinity, -Infinity];
   for (const v of values) {
+    if (!Number.isFinite(v)) continue;
     if (v < lo) lo = v;
     if (v > hi) hi = v;
   }
   return Number.isFinite(lo) ? [lo, hi] : [0, 1];
 }
+
+const MAX_KEPT = 5e7; // values, of 4 bytes each
 
 async function frame(species, index) {
   const { name, frames } = viewer; // a later run must not receive this run's frames
@@ -1930,23 +1933,30 @@ async function frame(species, index) {
     const path =
       `runs/${encodeURIComponent(name)}/frame` +
       `?expression=${encodeURIComponent(species)}&index=${index}`;
-    frames.set(key, new Float32Array(await (await api(path)).arrayBuffer()));
+    const values = new Float32Array(await (await api(path)).arrayBuffer());
+    if (frames.size * values.length > MAX_KEPT) frames.delete(frames.keys().next().value);
+    frames.set(key, values);
+    return values;
   }
   return frames.get(key);
 }
 
 // Show a species, or any expression of the model's. If it can't be evaluated, say why and leave
-// the plot as it was. Returns whether it is shown.
+// the plot as it was. Returns whether it could be, or has been overtaken by a later choice.
+let fieldRequest = 0; // only the latest choice may be shown
+
 async function showField(expression) {
   const { name } = viewer;
+  const request = ++fieldRequest;
   $("viewer-error").textContent = "";
   try {
     await frame(expression, Number($("time").value));
   } catch (error) {
-    if (viewer.name === name) $("viewer-error").textContent = error.message;
+    if (viewer.name !== name || request !== fieldRequest) return true;
+    $("viewer-error").textContent = error.message;
     return false;
   }
-  if (viewer.name !== name) return false;
+  if (viewer.name !== name || request !== fieldRequest) return true;
   viewer.shown = expression;
   if ([...$("shown").options].some((option) => option.value === expression)) {
     $("shown").value = expression;
@@ -1967,6 +1977,12 @@ function chooseField() {
     $("expression").placeholder = `e.g. ${first}^2 or ${first}_x`;
   }
   $("expression").focus();
+  showTyped();
+}
+
+function showTyped() {
+  const expression = $("expression").value.trim();
+  if (expression) showField(expression);
 }
 
 // The figure for the shown field at one output time.
@@ -1979,10 +1995,12 @@ const resultName = (what) => `${fileName(viewer.name)}-${fileName(what)}`;
 
 async function saveImage() {
   const index = Number($("time").value);
-  const values = await frame(viewer.shown, index);
+  const { name: run, shown } = viewer;
+  const values = await frame(shown, index);
+  if (viewer.name !== run || viewer.shown !== shown) return;
   const canvas = document.createElement("canvas");
-  drawFigure(canvas, figure(index, values, colourRange(viewer.shown, values)));
-  const name = resultName(viewer.shown);
+  drawFigure(canvas, figure(index, values, colourRange(shown, values)));
+  const name = resultName(shown);
   canvas.toBlob((image) => download(image, `${name}-t${index}.png`));
 }
 
@@ -2052,20 +2070,20 @@ async function showOverTime() {
   const { name, shown } = viewer;
   const reduce = $("history-measure").value;
   const query = `expression=${encodeURIComponent(shown)}&reduce=${reduce}`;
+  historyShown = null;
+  $("history-plot").replaceChildren();
+  $("save-history").disabled = true;
+  $("history-note").textContent = "Calculating…";
   let found;
   try {
     found = await getJson(`runs/${encodeURIComponent(name)}/history?${query}`);
   } catch (error) {
-    if (request !== historyRequest) return;
-    historyShown = null;
-    $("history-plot").replaceChildren();
-    $("save-history").disabled = true;
-    $("history-note").textContent = error.message;
+    if (request === historyRequest) $("history-note").textContent = error.message;
     return;
   }
   if (request !== historyRequest) return;
   const { values, scale } = found;
-  historyShown = { name: resultName(`${reduce}-${shown}`), t: found.t, values };
+  historyShown = { name: resultName(`${reduce}-${shown}`), reduce, t: found.t, values };
   $("save-history").disabled = false;
   const marks = found.t.map((t, k) => ({
     x: t,
@@ -2096,29 +2114,36 @@ const HISTORY_NAMES = {
 function describeHistory(values, scale) {
   const found = values.filter((v) => v != null);
   if (found.length < values.length) return "It is undefined or infinite at some times.";
+  if (found.length === 1) return "There is only one output time.";
   const [lo, hi] = [Math.min(...found), Math.max(...found)];
   if (lo === hi) return "It stays exactly the same.";
   const change = (hi - lo) / scale;
   if (change < 1e-3) {
     const rounding = change < 1e-12 ? ", which is no more than rounding error" : "";
-    return `It varies by only $${texNumber(change, 2)}$ times the size of what is shown${rounding}.`;
+    return `It is nearly constant: it changes by at most $${texNumber(change, 2)}$ times the size of what is shown${rounding}.`;
   }
-  return `It goes from $${texNumber(values[0])}$ to $${texNumber(values.at(-1))}$. Choose a point to see the solution then.`;
+  return (
+    `It starts at $${texNumber(values[0])}$, ends at $${texNumber(values.at(-1))}$, and ranges from ` +
+    `$${texNumber(lo)}$ to $${texNumber(hi)}$. Choose a point to see the solution then.`
+  );
 }
 
 function saveHistory() {
-  const { name, t, values } = historyShown;
+  const { name, reduce, t, values } = historyShown;
   const rows = t.map((time, k) => `${time},${values[k] ?? "nan"}`);
-  const heading = `t,${$("history-measure").value}`;
+  const heading = `t,${reduce}`;
   download(new Blob([[heading, ...rows, ""].join("\n")], { type: "text/csv" }), `${name}.csv`);
 }
 
+let drawRequest = 0; // only the latest frame asked for may be drawn
+
 async function draw() {
   const { name } = viewer;
+  const request = ++drawRequest;
   const species = viewer.shown;
   const index = Number($("time").value);
   const values = await frame(species, index);
-  if (viewer.name !== name) return;
+  if (viewer.name !== name || request !== drawRequest) return;
   const [lo, hi] = colourRange(species, values);
   setProse($("colour-min"), `$${texNumber(lo, 3)}$`);
   setProse($("colour-max"), `$${texNumber(hi, 3)}$`);
@@ -2146,21 +2171,21 @@ function drawColourbar() {
 }
 
 const FRAME_TIME = 100; // milliseconds
-let playing = false;
+let playing = null; // identifies the latest press of Play, so that an earlier one stops
 
 function stopPlaying() {
   if (playing) drawSnapshots();
-  playing = false;
+  playing = null;
   $("play").textContent = "Play";
 }
 
 async function play() {
   if (Number($("time").value) === viewer.outline.t.length - 1)
     $("time").value = 0;
-  playing = true;
+  const press = (playing = {});
   $("play").textContent = "Pause";
   // Each frame is drawn before the next is requested, so frames never arrive out of order.
-  while (playing) {
+  while (playing === press) {
     const next = Number($("time").value) + 1;
     if (next >= viewer.outline.t.length) return stopPlaying();
     $("time").value = next;
@@ -2267,10 +2292,10 @@ $("delete-run").addEventListener("click", () => {
   const ofCheck = listed.find((run) => run.name === name)?.checkOf;
   $("delete-message").textContent =
     `This deletes its folder, ${name}, with its results and log` +
-    (checks === 1 ? ", and the other run of its convergence check" : "") +
-    (checks > 1 ? `, and the ${checks} other runs of its convergence check` : "") +
+    (checks === 1 ? ", and the run made to check it" : "") +
+    (checks > 1 ? `, and the ${checks} runs made to check it` : "") +
     ". This can't be undone." +
-    (ofCheck ? " Its convergence check will show a gap, which restarting the check fills." : "");
+    (ofCheck ? " The run it checks will lose this part of its check, which you can restart there." : "");
   $("delete-error").textContent = "";
   $("delete-dialog").returnValue = "";
   $("delete-dialog").onclose = async () => {
@@ -2286,7 +2311,7 @@ $("delete-run").addEventListener("click", () => {
       resetEditor();
       show("new-run", "new-run", true);
     } else if (current) {
-      openRun(current, true); // its convergence check may have lost a run
+      openRun(current, true); // one of its checks may have lost a run
     }
   };
   $("delete-dialog").showModal();
@@ -2314,10 +2339,7 @@ for (const id of ["coarser", "finer"]) $(id).addEventListener("change", estimate
 $("convergence-norm").addEventListener("change", () => check?.comparison && renderComparison());
 $("show-differences").addEventListener("change", drawSnapshots);
 $("shown").addEventListener("change", chooseField);
-$("expression").addEventListener("change", () => {
-  const expression = $("expression").value.trim();
-  if (expression) showField(expression);
-});
+$("expression").addEventListener("change", showTyped);
 $("history-measure").addEventListener("change", showOverTime);
 $("save-history").addEventListener("click", saveHistory);
 saves("save-image", saveImage);

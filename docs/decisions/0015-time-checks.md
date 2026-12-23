@@ -11,7 +11,7 @@ The hub's convergence checks (ADR 0009) refine the grid, and assume that the err
 A finished run has a second, separate check. It solves the same problem on the same grid once more, and compares the two solutions at the end time, by their largest and root-mean-square differences for each species.
 
 - **Adaptive methods** solve again with both tolerances 100 times smaller. The second error is then so much smaller that the difference is the first run's error. A run whose relative tolerance is below $10^{-11}$ is refused, as rounding would limit the second solve.
-- **Fixed-step methods** solve again with half the time step. The difference is multiplied by $2^p / (2^p - 1)$, for a method of order $p$, to give the first run's error.
+- **Fixed-step methods** solve again with half the longest step the run took. That can be shorter than its `dt`, as steps are shortened to land on the output times. The error of a method of order $p$ is taken as proportional to $E = \sum h^{p+1}$ over its steps $h$, so the difference is multiplied by $1 / (1 - E_\text{fine} / E_\text{coarse})$. That is $2^p / (2^p - 1)$ when every step is halved.
 
 `time-check.json` in the run's directory records `{"run": "<run>"}`. The run list shows that run under the one it checks, and deleting a run deletes its check. The comparison needs only two frames, so it is made afresh each time.
 
@@ -23,5 +23,6 @@ A finished run has a second, separate check. It solves the same problem on the s
 ## Consequences
 
 - The estimate assumes that errors shrink as the tolerances or the method's order say. They may not where the right-hand side jumps, or when the model amplifies small differences, and the page says so when the error is large.
+- When both solves take the same steps, as closely spaced output times can make an adaptive method do, they agree exactly and the check can't measure the error. The page says so.
 - White noise is drawn afresh at every step, so a model that uses it can't be checked.
 - Scripts need nothing new: solve twice, and pass both solutions to `compare_solutions` or `compareSolutions`.

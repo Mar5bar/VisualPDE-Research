@@ -78,7 +78,7 @@ These limits apply to a single step, and errors build up over many, so the error
 
 ### Checking the error in time
 
-**Check the error in time**, below a result, solves the model once more on the same grid and compares the two solutions at the end time. With RK45, BDF or ETDRK4 the second solve uses tolerances 100 times smaller, so nearly all of the difference is the first run's error. With one of the browser's methods it uses half the time step $\Delta t$: the error of a method of order $p$ shrinks by $2^p$, so the run's error is $2^p / (2^p - 1)$ times the difference.
+**Check the error in time**, below a result, solves the model once more on the same grid and compares the two solutions at the end time. With RK45, BDF or ETDRK4 the second solve uses tolerances 100 times smaller, so nearly all of the difference is the first run's error. With one of the browser's methods its steps are at most half as long as the run's: when every step is halved, the error of a method of order $p$ shrinks by $2^p$, so the run's error is $2^p / (2^p - 1)$ times the difference. (Steps are shortened to land on the output times, so not every step may halve exactly. The estimate allows for that.)
 
 This is the error in time alone. **Check convergence** measures the error from the grid. There is little to gain from making one much smaller than the other, so spend your computing time on the larger.
 

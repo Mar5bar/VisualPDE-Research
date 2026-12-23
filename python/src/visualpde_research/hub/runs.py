@@ -266,6 +266,7 @@ class Runs:
 
     def check_time(self, name: str, executable: Callable[[], str]) -> None:
         """Start the run that checks a finished run's error in time, unless it has one."""
+        backend = executable()
         with self.lock:
             described = self.time_check(name)
             if reason := described.get("refused"):
@@ -277,21 +278,28 @@ class Runs:
             spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
             finer = self.create(spec, self.options(name) | described["finer"])
             _write_json(directory / "time-check.json", {"run": finer})
-            self.start(finer, executable())
+            self.start(finer, backend)
+            if run is not None:  # the one that didn't finish
+                self._forget(run["name"])
 
     def time_check(self, name: str) -> dict[str, Any]:
         """Describe the check of a run's error in time: its run, then the errors when done.
 
         The errors are at the end time. For a fixed-step method they allow for the error that
-        remains with half the step, which is known from the method's order.
+        remains with smaller steps, which is known from the method's order.
         """
         self._finished(name)
         if reason := self.uncheckable(name):
             return {"refused": reason}
         directory = self.directory(name)
-        _, _, used, _ = read_outline(directory / "result.h5")
+        times, _, used, _ = read_outline(directory / "result.h5")
+        spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+        # Steps are shortened to land on the output times, so none is longer than these gaps.
+        gaps = np.diff(times, prepend=spec.get("time", {}).get("start", 0))
+        if gaps.max() == 0:
+            return {"refused": "This run has no output after its start, so nothing to check."}
         if "dt" in used:
-            finer = {"dt": used["dt"] / 2}
+            finer = {"dt": min(used["dt"], float(gaps.max())) / 2}
         elif used["rtol"] < TIGHTER * SMALLEST_RTOL:
             return {"refused": "This run's tolerances are too close to rounding error to tighten."}
         else:
@@ -304,14 +312,18 @@ class Runs:
         if described["run"]["state"] != "done":
             return described
         ours, theirs = _final(directory), _final(self.directory(run))
-        spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
         found = compare_solutions(Problem(spec), [ours, theirs])
-        gain = 2 ** ORDERS[used["method"]] if "dt" in used else np.inf
-        remaining = 1 / (1 - 1 / gain)
+        remaining = 1.0
+        if "dt" in used:
+            order = ORDERS[used["method"]]
+            fine, coarse = (_step_errors(gaps, dt, order) for dt in (finer["dt"], used["dt"]))
+            remaining = 1 / (1 - fine / coarse)
         described["comparison"] = {
             "errors": {k: _finite(remaining * d[0]) for k, d in found.differences.items()},
             "rmsErrors": {k: _finite(remaining * d[0]) for k, d in found.rms_differences.items()},
             "scales": {k: _finite(np.nanmax(np.abs(v[-1]))) for k, v in theirs.fields.items()},
+            # The largest values during the run, as a species may have decayed by its end.
+            "peaks": {k: _finite(_peak(directory, k)) for k in theirs.fields},
         }
         return described
 
@@ -361,11 +373,13 @@ class Runs:
             if any(self.summary(n)["state"] in ("starting", "running") for n in names):
                 raise ValueError("Stop the run, and its checks, before deleting it")
             for n in names:
-                shutil.rmtree(self.directory(n))
-                self.processes.pop(n, None)
-                self.refinable.pop(n, None)
-                self.described.pop(n, None)
+                self._forget(n)
             return names
+
+    def _forget(self, name: str) -> None:
+        shutil.rmtree(self.directory(name))
+        for known in (self.processes, self.refinable, self.described):
+            known.pop(name, None)
 
     def exists(self, name: str | None) -> bool:
         try:
@@ -427,6 +441,19 @@ def _levels(check: dict[str, Any]) -> dict[int, str]:
     if "levels" in check:
         return {int(k): v for k, v in check["levels"].items()}
     return dict(enumerate(check["runs"]))  # the run, then half and a quarter of its spacing
+
+
+def _step_errors(gaps: np.ndarray, dt: float, order: int) -> float:
+    """Return the size of a fixed-step method's error, from the steps it takes over each gap."""
+    whole = np.floor(gaps / dt + 1e-9)
+    last = np.maximum(gaps - whole * dt, 0)
+    return float(np.sum(whole * dt ** (order + 1) + last ** (order + 1)))
+
+
+def _peak(directory: Path, species: str) -> float:
+    with h5py.File(directory / "result.h5", "r") as f:
+        field = cast(h5py.Dataset, f[f"species/{species}"])
+        return max(float(np.nanmax(np.abs(field[k]))) for k in range(field.shape[0]))
 
 
 def _finite(x: float) -> float | None:
