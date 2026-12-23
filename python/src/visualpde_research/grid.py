@@ -146,10 +146,13 @@ class Grid:
             # A point meant to be a node should give that node's value exactly.
             nearest = np.round(position)
             position = np.where(np.abs(position - nearest) < 1e-6, nearest, position)
+            # An undefined point has an undefined value: its weights are NaN, and its nodes any.
+            undefined = ~np.isfinite(position)
+            position = np.where(undefined, 0, position)
             if period is None:
                 position = np.clip(position, 0, len(axis) - 1)
             low = np.floor(position)
-            weight = position - low
+            weight = np.where(undefined, np.nan, position - low)
             k = low.astype(int)
             above = np.minimum(k + 1, len(axis) - 1) if period is None else (k + 1) % period
             corners.append(((k if period is None else k % period, 1 - weight), (above, weight)))

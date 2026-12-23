@@ -223,6 +223,13 @@ def test_undefined_points_give_undefined_values(sides):
     assert np.isnan(rate(single("u[sqrt(u - 2), y]", "0", sides), 0.1)).all()
 
 
+def test_undefined_coordinates_give_undefined_pixels():
+    spec = in_2d(single("0", "I_S(sqrt(x - 0.4), y)"))
+    spec["images"] = {"I_S": png([[[255, 255, 255, 255]]])}
+    values = initial(spec, 0.5)
+    assert np.isnan(values[:, 0]).all() and (values[:, 1:] == 1).all()
+
+
 @pytest.mark.parametrize("text", ["u[x]", "u[x, y, x]", "u[u[x, y], y]"])
 def test_malformed_points_are_refused(text):
     with pytest.raises(ValueError):

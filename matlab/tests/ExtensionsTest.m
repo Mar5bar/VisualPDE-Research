@@ -57,6 +57,10 @@ classdef ExtensionsTest < matlab.unittest.TestCase
             % Points off the image take its edge.
             spec.species.initialCondition = 'I_SR(x - 10, y + 10)';
             tc.verifyEqual(initial(spec, 0.5), ones(5, 3));
+            % Undefined ones are undefined.
+            spec.species.initialCondition = 'I_SR(sqrt(x - 0.4), y)';
+            u = initial(spec, 0.5);
+            tc.verifyTrue(all(isnan(u(1, :))) && ~any(isnan(u(2:end, :)), "all"));
         end
 
         function integralOfAQuadraticIsTheTrapeziumRule(tc)

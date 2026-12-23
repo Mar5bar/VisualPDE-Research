@@ -1,7 +1,7 @@
 function values = sampleImage(pixels, channel, across, up)
 %SAMPLEIMAGE The nearest pixel at fractions across and up an image, held at its edges.
 %   pixels comes from decodeImage. channel is "R", "G", "B" or "A", or "" for the mean of red,
-%   green and blue.
+%   green and blue. An undefined fraction gives an undefined value.
 arguments
     pixels (:,:,4) double
     channel (1,1) string
@@ -18,4 +18,5 @@ else
     layer = pixels(:, :, strfind("RGBA", channel));
 end
 values = reshape(layer(index), size(index));
+values(isnan(across) | isnan(up)) = NaN;
 end

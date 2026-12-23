@@ -39,6 +39,8 @@ markers = ["matlab: runs MATLAB too (slow; deselect with -m 'not matlab')"]
 # Don't rely on the editable-install .pth file: on iCloud-synced folders macOS can flag it
 # hidden, and Python 3.13 then skips it.
 pythonpath = ["src"]
+# What NaN becomes as an integer depends on the processor, so none may be converted.
+filterwarnings = ["error:invalid value encountered in cast:RuntimeWarning"]
 
 [tool.ruff]
 line-length = 100
