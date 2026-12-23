@@ -518,7 +518,9 @@ function showStepping() {
   describeChoice($("method-about"), METHODS[solvingMethod()]);
   // Worth knowing for a model whose diffusion the exponential method can treat exactly.
   if (solvingMethod() === "RK45" && needs?.unsuitable && !unavailable("ETDRK4")) {
-    $("method-about").append(" This model also suits ETDRK4, which may be much faster.");
+    $("method-about").append(
+      " This model also suits ETDRK4: try it if the diffusion is fast or the grid is fine.",
+    );
   }
 }
 
