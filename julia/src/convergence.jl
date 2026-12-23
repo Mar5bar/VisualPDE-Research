@@ -25,14 +25,15 @@ struct Convergence
 end
 
 """
-    convergence_test(problem; spacings=nothing, grid_type="vertex", dt=nothing, kwargs...)
+    convergence_test(problem; spacings=nothing, grid_type, space, dt=nothing, kwargs...)
 
 Solve a problem at a sequence of spacings, and compare the solutions in a [`Convergence`](@ref).
 
 # Arguments
 - `spacings`: decreasing spacings, at least two. Defaults to the spacing of the grid that
   [`discretise`](@ref) would use, then half and a quarter of it.
-- `grid_type`: as for [`discretise`](@ref).
+- `grid_type`, `space`: as for [`discretise`](@ref). Spectral solutions converge faster than any
+  fixed order while their grids resolve them.
 - `dt`: the time step of a fixed-step scheme at the first spacing. It is scaled by the square of the
   spacing after that, which keeps the scheme stable.
 - `kwargs`: the other options of [`solve`](@ref).
@@ -44,6 +45,7 @@ function convergence_test(
     problem::Problem;
     spacings=nothing,
     grid_type="vertex",
+    space="finiteDifference",
     dt=nothing,
     kwargs...,
 )
@@ -59,7 +61,7 @@ function convergence_test(
             first_dt = get(Dict(solutions[1].options), "dt", nothing)
             isnothing(first_dt) || (dt = first_dt * (spacing / spacings[1])^2)
         end
-        ode = discretise(problem; spacing, grid_type)
+        ode = discretise(problem; spacing, grid_type, space)
         if !isempty(ode.noisy)
             throw(
                 ArgumentError("White noise differs on every grid, so its solutions don't converge"),
@@ -67,7 +69,7 @@ function convergence_test(
         end
         push!(solutions, solve(ode; dt, kwargs...))
     end
-    return compare_solutions(solutions)
+    return compare_solutions(problem, solutions)
 end
 
 """
@@ -84,23 +86,25 @@ function base_spacing(problem::Problem, grid_type)
 end
 
 """
-    compare_solutions(solutions)
+    compare_solutions(problem, solutions)
 
 Compare solutions of one problem at different spacings, coarsest first, as
 [`convergence_test`](@ref) does.
 
-Each solution at the final time is interpolated linearly onto the first solution's grid, so the
-grids needn't nest. Throws an `ArgumentError` if the solutions end at different times.
+Each solution at the final time is interpolated onto the first solution's grid, so the grids needn't
+nest: linearly, or by evaluating its Fourier series if it was solved with spectral methods, as
+interpolating linearly would hide their accuracy. Throws an `ArgumentError` if the solutions end at
+different times.
 """
-function compare_solutions(solutions::Vector{Solution})
+function compare_solutions(problem::Problem, solutions::Vector{Solution})
     ends = [s.t[end] for s in solutions]
     if !all(t -> isapprox(t, ends[1]; rtol=1e-12), ends)
         throw(ArgumentError("The solutions end at different times: $ends"))
     end
     h = [maximum(grid_spacing(s.grid)) for s in solutions]
     changes = Dict(
-        name => diff([resampled(s, name, solutions[1].grid) for s in solutions]) for
-        name in keys(solutions[1].fields)
+        species.name => diff([resampled(s, species, solutions[1].grid) for s in solutions]) for
+        species in problem.species
     )
     # A difference of zero (an exact solution) gives an infinite or undefined order.
     orders(sizes) = Dict(
@@ -112,11 +116,19 @@ function compare_solutions(solutions::Vector{Solution})
     return Convergence(h, solutions, largest, orders(largest), rms, orders(rms))
 end
 
-"""Return a species' final field, interpolated linearly onto another grid an axis at a time."""
-function resampled(solution::Solution, name, target::Grid)
-    field = solution.fields[name]
+"""Return a species' final field, interpolated onto another grid an axis at a time."""
+function resampled(solution::Solution, species::Species, target::Grid)
+    field = solution.fields[species.name]
+    is_spectral = Dict(solution.options)["space"] == "spectral"
     values = collect(selectdim(field, ndims(field), length(solution.t)))
     for (d, (nodes, wanted)) in enumerate(zip(solution.grid.axes, target.axes))
+        if is_spectral
+            symmetry = SYMMETRIES[species.boundary_conditions[SIDES[d][1]]["type"]]
+            h = grid_spacing(solution.grid)[d]
+            at(line) = series_at(collect(line), symmetry, h, wanted .- nodes[1])
+            values = mapslices(at, values; dims=d)
+            continue
+        end
         below = clamp.(searchsortedlast.(Ref(nodes), wanted), 1, length(nodes) - 1)
         weight = (wanted .- nodes[below]) ./ (nodes[below .+ 1] .- nodes[below])
         w = reshape(weight, ntuple(a -> a == d ? length(weight) : 1, ndims(values)))

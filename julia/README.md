@@ -2,7 +2,7 @@
 
 Solve models built on [VisualPDE](https://visualpde.com) with research-grade numerics, in Julia. Use it by itself, as below, or through [the hub](../docs/getting-started.md), a page in your browser that runs models on Python, MATLAB or Julia.
 
-**It is in early development,** and isn't in Julia's registry yet. It solves 1D and 2D models on rectangular and masked domains with finite differences. [`docs/known-gaps.md`](../docs/known-gaps.md) lists what the Python and MATLAB backends can do that it can't.
+**It is in early development,** and isn't in Julia's registry yet. It solves 1D and 2D models on rectangular and masked domains, with finite differences or spectral methods. [`docs/known-gaps.md`](../docs/known-gaps.md) lists what is missing.
 
 ## Install
 
@@ -32,7 +32,8 @@ v = sol.fields["v"][:, :, end] # indexed [x, y, time]
 
 With Plots.jl, `heatmap(x, y, v')` draws it. [`examples/gray_scott.jl`](examples/gray_scott.jl) checks whether three grids are fine enough.
 
-- **Methods:** `solve(ode; method="BDF")` suits stiff models, after `using OrdinaryDiffEqBDF`. The default is `"RK45"`, and the browser's `"forwardEuler"`, `"adamsBashforth2"`, `"midpoint"` and `"rungeKutta4"` take a time step `dt`.
+- **Methods:** `solve(ode; method="BDF")` suits stiff models, after `using OrdinaryDiffEqBDF`. `"ETDRK4"` is fast when constant diffusion is what makes them stiff, and `"symplectic"` conserves the energy of waves over long runs. The default is `"RK45"`, and the browser's `"forwardEuler"`, `"adamsBashforth2"`, `"midpoint"` and `"rungeKutta4"` take a time step `dt`.
+- **Smooth solutions on simple boxes:** `discretise(problem; space="spectral")` needs far fewer nodes ([ADR 0013](../docs/decisions/0013-spectral-and-exponential.md)).
 - **Is the grid fine enough?** `convergence_test(problem; spacings=[1, 0.5, 0.25])` compares the solutions on successive grids.
 - **Numbers instead of fields:** `solve(ode; quantities=Dict("peak" => Dict("expression" => "v", "reduce" => "max")))` records them at every output time.
 - **Models with images** need `using PNGFiles`.

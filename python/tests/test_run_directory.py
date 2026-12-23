@@ -174,6 +174,21 @@ def fixture_cases() -> dict:
     return cases
 
 
+def special_cases() -> dict:
+    """Return cases for the exponential integrator, spectral space and the symplectic method."""
+    cases = {}
+    for path in EXAMPLES:
+        options = {"method": "ETDRK4", "tEnd": 1, "outputTimes": [0, 1]}
+        options |= {"rtol": 1e-9, "atol": 1e-11}
+        for space in ("finiteDifference", "spectral"):
+            cases[f"{path.stem}-{space}"] = (load(path), options | {"space": space}, 1e-5)
+    for path in FIXTURES:
+        if path.stem in ("waveEquation1D", "quantumTunneling"):
+            options = {"method": "symplectic", "tEnd": 1, "outputTimes": [0.3, 1], "dt": 0.01}
+            cases[f"{path.stem}-symplectic"] = (load(path), options, 1e-9)
+    return cases
+
+
 def check_agreement(tmp_path: Path, cases: dict, backend: str) -> None:
     """Compare a backend's results with Python's, to each case's tolerance."""
     for name, (_, _, tolerance) in cases.items():
@@ -200,17 +215,10 @@ def check_agreement(tmp_path: Path, cases: dict, backend: str) -> None:
 @pytest.mark.skipif(MATLAB is None, reason="MATLAB is not installed")
 def test_python_and_matlab_agree(tmp_path):
     """Both backends solve the same run directories (ADR 0005) and give the same results."""
-    cases = fixture_cases()
+    cases = fixture_cases() | special_cases()
     for path in EXAMPLES:
         options = {"tEnd": 1, "outputTimes": [0, 1], "rtol": 1e-9, "atol": 1e-11}
         cases[path.stem] = (load(path), options, 1e-5)
-        for space in ("finiteDifference", "spectral"):
-            exponential = options | {"method": "ETDRK4", "space": space}
-            cases[f"{path.stem}-{space}"] = (load(path), exponential, 1e-5)
-    for path in FIXTURES:
-        if path.stem in ("waveEquation1D", "quantumTunneling"):
-            options = {"method": "symplectic", "tEnd": 1, "outputTimes": [0.3, 1], "dt": 0.01}
-            cases[f"{path.stem}-symplectic"] = (load(path), options, 1e-9)
     cases["lopsided"] = (lopsided(), {"spacing": 1, "tEnd": 1, "outputTimes": [1]}, 1e-5)
     assert len(cases) > 70
 
@@ -238,7 +246,7 @@ def test_python_and_matlab_agree(tmp_path):
 @pytest.mark.skipif(JULIA is None, reason="Julia is not installed")
 def test_python_and_julia_agree(tmp_path):
     """Both backends solve the same run directories (ADR 0005) and give the same results."""
-    cases = fixture_cases()
+    cases = fixture_cases() | special_cases()
     for path in EXAMPLES:
         for method in ("RK45", "BDF"):
             options = {"tEnd": 1, "outputTimes": [0, 1], "rtol": 1e-9, "atol": 1e-11}

@@ -17,15 +17,13 @@ WP3 asks for a port of the core to Julia. The spec (ADR 0002), the fixtures (ADR
 - **Undefined values are NaN,** as in the other backends. Julia's own `sqrt(-1.0)` and `(-1.0)^0.5` throw errors.
 - **Fields are indexed `[x, y, time]`,** the order in which Julia stores arrays.
 
-**Methods.** `RK45` is `DP5`, the Dormand–Prince pair that the other backends use, and `BDF` is `FBDF` with the Jacobian's sparsity pattern and finite differences.
+**Methods.** `RK45` is `DP5`, the Dormand–Prince pair that the other backends use, and `BDF` is `FBDF` with the Jacobian's sparsity pattern and finite differences. `ETDRK4` and `symplectic` are our own code, as in the other backends, with FFTW for the transforms.
 
 **Packages that are slow to load are optional.** Loading `BDF`'s takes over a second, and the one that reads images nearly half a second, so each belongs to a package extension. A script asks for one with `using OrdinaryDiffEqBDF` or `using PNGFiles`. `app/main.jl` loads those that a run may need.
 
 **A sweep solves a run on each thread** (ADR 0012) of one process, so the packages load once. Each run has its own `SemiDiscrete`.
 
 **The hub's first Julia run installs the packages,** in an environment of their own in `julia/app/`. `main.jl` does so under a lock file, and says so in the log. It then leaves a stamp, `installed.txt`, and repeats the installation only if Julia's version or the lists of packages change.
-
-**It is built in stages,** and refuses what it can't solve yet: boxes with finite differences first, then algebraic species, masks and extensions, then sweeps, then spectral space, `ETDRK4` and `symplectic`.
 
 ## Consequences
 

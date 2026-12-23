@@ -14,6 +14,8 @@ include("models.jl")
     include("test_extensions.jl")
     include("test_derivatives.jl")
     include("test_convergence.jl")
+    include("test_spectral.jl")
+    include("test_symplectic.jl")
     include("test_run_directory.jl")
     include("test_sweeps.jl")
 end

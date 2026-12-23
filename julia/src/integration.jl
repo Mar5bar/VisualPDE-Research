@@ -4,7 +4,9 @@ using OrdinaryDiffEqLowOrderRK: DP5
 
 # The browser's schemes, which take a fixed step dt (docs/decisions/0007).
 const FIXED_STEP = ("forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4")
-const ADAPTIVE = ("RK45", "BDF")
+const ADAPTIVE = ("RK45", "BDF", "ETDRK4")
+# The methods that can solve equations that use dt (docs/decisions/0018).
+const USE_DT = (FIXED_STEP..., "symplectic")
 
 """
 The solution of a problem at the output times.
@@ -33,20 +35,27 @@ Integrate a semi-discretised problem in time, and return a [`Solution`](@ref).
 Each option defaults to the spec's hint (`solver`, `time`), then to the default below.
 
 # Arguments
-- `method`: `"RK45"` (the default; docs/decisions/0008), `"BDF"`, which needs
-  `using OrdinaryDiffEqBDF` first, or one of the browser's
-  fixed-step schemes `"forwardEuler"`, `"adamsBashforth2"`, `"midpoint"` and `"rungeKutta4"`.
+- `method`: one of
+  - `"RK45"`, the default (docs/decisions/0008);
+  - `"BDF"`, which needs `using OrdinaryDiffEqBDF` first;
+  - `"ETDRK4"`, which treats constant diffusion exactly (docs/decisions/0013);
+  - `"symplectic"`, for models that conserve an energy (docs/decisions/0016);
+  - the browser's fixed-step schemes `"forwardEuler"`, `"adamsBashforth2"`, `"midpoint"` and
+    `"rungeKutta4"`.
+
   These mean the same in every backend (docs/decisions/0005 and 0007). A problem with a mask that
   changes in time needs a fixed-step scheme, and one with white noise needs `"forwardEuler"`; they
   default to it (docs/decisions/0011). One whose equations use the time step `dt` needs a fixed-step
-  scheme, and defaults to `"rungeKutta4"` (docs/decisions/0018).
+  scheme or `"symplectic"`, and defaults to `"rungeKutta4"` (docs/decisions/0018).
 - `t_end`: the end time. Required if the spec's `time.end` is null.
 - `output_times`: the times at which to record the solution, increasing and within the time span.
   Defaults to the spec's `outputTimes`, or 101 equally spaced times if there are none or `t_end`
   is given.
 - `rtol`, `atol`: tolerances for adaptive methods. Default 1e-6 and 1e-9.
-- `dt`: the time step for the fixed-step schemes. Defaults to the spec's `solver.dt`, then the step
-  the web used (`provenance.web.dt`). A step is shortened to land on each output time.
+- `dt`: the time step for the fixed-step schemes and `"symplectic"`. Defaults to the spec's
+  `solver.dt`. After that, the fixed-step schemes use the step the web used (`provenance.web.dt`),
+  and `"symplectic"` one that resolves the model's fastest oscillation. A step is shortened to land
+  on each output time.
 - `quantities`: numbers to compute at every output time, as
   `Dict(name => Dict("expression" => ..., "reduce" => ...))` ([`quantity`](@ref)).
 - `progress`: a function called with the time at each evaluation of the right-hand side.
@@ -81,8 +90,8 @@ function SciMLBase.solve(
             ),
         )
     end
-    if ode.uses_dt && !(method in FIXED_STEP)
-        known = join(FIXED_STEP, ", ")
+    if ode.uses_dt && !(method in USE_DT)
+        known = join(USE_DT, ", ")
         throw(
             ArgumentError(
                 "The equations use the time step dt, so they need a method with fixed steps " *
@@ -90,11 +99,14 @@ function SciMLBase.solve(
             ),
         )
     end
+    if ode.space == "spectral" && method == "BDF"
+        throw(ArgumentError("BDF is too slow in spectral space: use ETDRK4 or RK45"))
+    end
     times = choose_times(ode, t_end, output_times)
     options = Pair{String,Any}[
         "method"=>method,
         "gridType"=>ode.grid_type,
-        "space"=>"finiteDifference",
+        "space"=>ode.space,
         "spacing"=>grid_spacing(ode.grid),
     ]
     measures = Dict(name => quantity(ode, q["expression"], q["reduce"]) for (name, q) in quantities)
@@ -103,19 +115,41 @@ function SciMLBase.solve(
         web = get(get(spec, "provenance", Dict()), "web", Dict())
         dt = something(dt, hint("dt"), get(web, "dt", nothing), Some(nothing))
         isnothing(dt) && throw(ArgumentError("$method needs a time step: pass dt"))
-        dt > 0 || throw(ArgumentError("The time step dt must be positive, not $dt"))
+        check_step(dt)
         push!(options, "dt" => Float64(dt))
         states = fixed_step(f, times, Float64(dt), method)
+    elseif method == "symplectic"
+        groups = separate(ode)
+        dt = something(dt, hint("dt"), Some(nothing))
+        if isnothing(dt)
+            if ode.uses_dt
+                throw(
+                    ArgumentError(
+                        "symplectic can't choose the time step of equations that use it: pass dt",
+                    ),
+                )
+            end
+            dt = resolving_step(ode, groups, times[end] - ode.t0)
+        end
+        check_step(dt)
+        push!(options, "dt" => Float64(dt))
+        states = symplectic(f, groups, times, Float64(dt))
     elseif method in ADAPTIVE
         rtol, atol = something(rtol, hint("rtol"), 1e-6), something(atol, hint("atol"), 1e-9)
         if method == "BDF" && isempty(methods(bdf))
             throw(ArgumentError("BDF needs another package: run `using OrdinaryDiffEqBDF` first"))
         end
-        atol > 0 || throw(ArgumentError("$method needs an absolute tolerance above zero"))
+        if method != "ETDRK4" && atol <= 0
+            throw(ArgumentError("$method needs an absolute tolerance above zero"))
+        end
         push!(options, "rtol" => Float64(rtol), "atol" => Float64(atol))
-        states = adaptive(f, times, method, rtol, atol)
+        states = if method == "ETDRK4"
+            exponential(f, times, rtol, atol)
+        else
+            adaptive(f, times, method, rtol, atol)
+        end
     else
-        known = join((ADAPTIVE..., FIXED_STEP...), ", ")
+        known = join((ADAPTIVE..., USE_DT...), ", ")
         throw(ArgumentError("The Julia backend has no method $method, only $known"))
     end
     step = get(Dict(options), "dt", nothing)
@@ -130,15 +164,17 @@ function SciMLBase.solve(
     return Solution(times, ode.grid, stacked, options, measured)
 end
 
+check_step(dt) = dt > 0 || throw(ArgumentError("The time step dt must be positive, not $dt"))
+
 """The right-hand side as the integrators call it: `f(dydt, y, p, t)`."""
 struct RightHandSide
     ode::SemiDiscrete
     progress::Any
 end
 
-function (f::RightHandSide)(dydt, y, p, t; noise=nothing, dt=nothing)
+function (f::RightHandSide)(dydt, y, p, t; noise=nothing, dt=nothing, species=f.ode.dynamic)
     f.progress(t)
-    rhs!(dydt, f.ode, t, y, noise; dt)
+    rhs!(dydt, f.ode, t, y, noise; dt, species)
     return nothing
 end
 
@@ -163,7 +199,8 @@ end
 Give a semi-discretised problem to the solvers of DifferentialEquations.jl, for methods that
 [`solve`](@ref) doesn't offer. `implicit` adds the sparsity of the Jacobian, which implicit methods
 need to be fast. They must use finite differences for it, as in
-`FBDF(; autodiff=AutoFiniteDiff())`. [`fields`](@ref) turns their solution into fields.
+`FBDF(; autodiff=AutoFiniteDiff())`. In spectral space, the Jacobian is full and `implicit` does
+nothing. [`fields`](@ref) turns their solution into fields.
 
 Throws an `ArgumentError` for a problem with white noise, a mask that changes in time or equations
 that use the time step, which aren't ordinary differential equations.
@@ -181,7 +218,7 @@ function SciMLBase.ODEProblem(ode::SemiDiscrete, t_end=ode.t_end; implicit=false
 end
 
 function ode_problem(f::RightHandSide, t_end, implicit)
-    prototype = implicit ? Float64.(jacobian_sparsity(f.ode)) : nothing
+    prototype = implicit && f.ode.space != "spectral" ? Float64.(jacobian_sparsity(f.ode)) : nothing
     integrand = SciMLBase.ODEFunction{true}(f; jac_prototype=prototype)
     return SciMLBase.ODEProblem(integrand, f.ode.y0, (f.ode.t0, t_end))
 end

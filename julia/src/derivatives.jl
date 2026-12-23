@@ -109,6 +109,13 @@ end
 function difference_of(scope, u::Symbol, suffix, shift, allowed)
     if !(u in allowed && Symbol(u, "_x") in allowed)
         throw(ArgumentError("The derivatives of $u can't be used here"))
+    elseif scope.is_spectral
+        throw(
+            UnsupportedError(
+                "Spectral methods can't use one-sided derivatives, those of expressions, or any " *
+                "of a species but $(u)_x and $(u)_xx and their like",
+            ),
+        )
     end
     nodes = Dict{Vector{Int},Float64}()
     weights = difference_weights(suffix, grid_spacing(scope.grid))

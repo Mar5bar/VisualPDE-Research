@@ -22,7 +22,7 @@ MATLAB takes a while to start, so a short MATLAB run spends most of its time sta
 
 ## Julia
 
-The Julia backend is still being built. It solves the same models as Python, with finite differences. It can't yet use spectral methods, ETDRK4 or the symplectic method.
+The Julia backend solves the same models as Python, with the same methods.
 
 You need Julia 1.10 or later, from [julialang.org](https://julialang.org/downloads/). If you give a path under **Settings → Julia executable**, the hub uses that and nothing else. Otherwise it looks for:
 

@@ -41,3 +41,11 @@ end
     write_json(path, Dict("mystery" => 1))
     @test_throws "mystery" read_options(path)
 end
+
+@testset "options choose the space and method" begin
+    options = Dict("spacing" => 0.1, "space" => "spectral", "method" => "ETDRK4")
+    solution, _ = read_result(joinpath(solve_directory(heat(), options), "result.h5"))
+    @test Dict(solution.options)["space"] == "spectral"
+    exact = exp(-0.4 * pi^2) .* cos.(2 * pi * solution.grid.axes[1])
+    @test solution.fields["T"][:, end] ≈ exact rtol = 1e-6
+end

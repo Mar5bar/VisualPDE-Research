@@ -58,6 +58,7 @@ end
 
 dimension(grid::Grid) = length(grid.axes)
 Base.size(grid::Grid) = Tuple(length.(grid.axes))
+Base.size(grid::Grid, d) = length(grid.axes[d])
 
 # Over the whole axis, which rounds less than one step.
 grid_spacing(grid::Grid) = [(a[end] - a[1]) / (length(a) - 1) for a in grid.axes]

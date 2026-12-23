@@ -78,6 +78,7 @@ struct Scope
     periods::Matrix{Int} # [species, axis]
     lows::Vector{Float64}
     weights::Array{Float64}
+    is_spectral::Bool
 end
 
 """Compile an expression that may use the names `allowed` as well as those that never change."""
@@ -153,6 +154,14 @@ function elsewhere(scope::Scope, field, args...)
     scratch = [zeros(size(grid)) for _ in axes]
     i = findfirst(==(field), species)
     if !isnothing(i) && field in allowed
+        if scope.is_spectral
+            throw(
+                UnsupportedError(
+                    "Spectral methods can't use values elsewhere, $field[...], which are " *
+                    "interpolated linearly",
+                ),
+            )
+        end
         return Elsewhere([reads; field], field, points, scratch, grid, scope.periods[i, :])
     end
     image = match(IMAGE_NAME, string(field))

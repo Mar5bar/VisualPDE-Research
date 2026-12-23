@@ -92,13 +92,11 @@ function solve_in(directory, log)
     options = read_options(joinpath(directory, "run.json"))
     spec = with_values(load_spec(joinpath(directory, "spec.json")), options)
     option(name) = get(options, name, nothing)
-    if something(option("space"), "finiteDifference") != "finiteDifference"
-        throw(UnsupportedError("The Julia backend has no $(option("space")) space yet"))
-    end
     ode = discretise(
         Problem(spec);
         spacing=option("spacing"),
         grid_type=something(option("gridType"), "vertex"),
+        space=something(option("space"), "finiteDifference"),
     )
     # The log (log.txt in the hub) says what is being solved, and then how it went.
     title = get(spec, "title", "the untitled model")

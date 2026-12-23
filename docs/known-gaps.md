@@ -26,8 +26,9 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 - **Eventually: an optimisation pass on every backend.** A large, separate piece of work across Python, MATLAB and Julia, not yet started. Until then, each backend's code stays simple rather than tuned. ADR 0017 has some timings to start from.
 - `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (which the converter never writes).
-- Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly. The comparison between Python and MATLAB covers them on the two examples only, not the presets.
+- Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly. The comparisons of the backends cover them on the two examples only, not the presets.
 - In Python, a time step of 0 in `run.json` never finishes, and a parameter called `dx` or `dy` changes the spacing by which derivatives of expressions are divided. Julia refuses the first and divides by the grid's own spacing. MATLAB is unchecked.
+- Python cancels a term whose coefficient is written as 0, but MATLAB and Julia still count the names in it. So a model that uses `dt` only in such a term (the presets `CatValAcoustic` and `CatValShockTube`) defaults to `RK45` in Python and `rungeKutta4` in the others, which refuse adaptive methods for it.
 - Spectral space refuses derivatives of expressions, and of species beyond `u_x` and `u_xx` (ADR 0018).
 - `symplectic` (ADR 0016) suits only models whose species split into two groups that drive each other, 6 of the presets as they stand. Hamiltonian models that don't split, such as the nonlinear Schrödinger equation, would need an implicit method. Unlike the other methods, its default time step can differ between the backends by rounding.
 - In spectral space, integrals and means still use the trapezoidal rule, which is only second order for a species that is zero at the boundary. The hub's snapshots of a convergence check still interpolate linearly, so they overstate the differences between spectral solutions when the spacing doesn't divide every side.
@@ -50,8 +51,8 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Julia
 
-- **Not ported yet** (ADR 0017): spectral space, `ETDRK4` and `symplectic`, and evaluating an expression at every node of a state, as Python's `SemiDiscrete.expression` does. The hub offers these choices for Julia, and the run then fails with the reason.
-- **Before publishing it in the General registry:** check whether the registry needs `[compat]` entries for standard libraries, choose a licence (the repository has none, and the registry needs one in `julia/`), and write a documentation site.
+- **Not ported yet** (ADR 0017): evaluating an expression at every node of a state, as Python's `SemiDiscrete.expression` does.
+- **Before publishing it in the General registry:** check whether the registry needs `[compat]` entries for standard libraries, choose a licence (the repository has none, and the registry needs one in `julia/`; the FFTW library that FFTW.jl installs is under the GPL), and write a documentation site.
 - `load_spec` makes only the checks that `Problem` relies on, not those of the full schema. For example, it ignores keys that it doesn't know.
 - A species can't be called `t` or `dt`, which Python allows.
 - `julia/examples/gray-scott-2d.json` is a copy of the one in `spec/examples`, so that the package stands alone. A test checks that they match.

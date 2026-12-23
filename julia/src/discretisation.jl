@@ -1,11 +1,11 @@
-# Method-of-lines semi-discretisation of a problem by finite differences.
+# Method-of-lines semi-discretisation of a problem by finite differences or spectrally.
 #
 # Each species is a field on a grid of nodes. A dynamic species' unknowns are the nodes it doesn't
 # determine from boundary data: Dirichlet nodes take their boundary values, on a periodic axis the
 # last node copies the first, and nodes outside a mask are fixed. An algebraic species has no
 # unknowns: its equation gives its field from the other species. The right-hand side rebuilds the
-# full fields, applies the operators in operators.jl, and gives the time derivatives of the
-# unknowns. docs/decisions/0010 covers algebraic species, masks and species that disagree on
+# full fields, applies the operators in operators.jl or spectral.jl, and gives the time derivatives
+# of the unknowns. docs/decisions/0010 covers algebraic species, masks and species that disagree on
 # whether an axis is periodic.
 
 using SparseArrays: SparseMatrixCSC, dropzeros!, sparse, spzeros
@@ -48,6 +48,7 @@ here, so a `SemiDiscrete` must not be shared between threads.
 # Fields
 - `problem`, `grid`: the problem that was discretised, and the grid.
 - `grid_type`: `"vertex"` or `"web"`.
+- `space`: `"finiteDifference"` or `"spectral"`.
 - `constants`: the values of the parameters and the domain lengths (`L_x`, `L`, ...).
 - `t0`, `t_end`: the start time, and the end time from the spec or `nothing` if it is open-ended.
 - `y0`: the initial values of the unknowns.
@@ -56,6 +57,7 @@ struct SemiDiscrete
     problem::Problem
     grid::Grid
     grid_type::String
+    space::String
     constants::Dict{Symbol,Float64}
     t0::Float64
     t_end::Union{Float64,Nothing}
@@ -91,14 +93,15 @@ struct SemiDiscrete
     current::Set{Symbol}
     ghosts::Matrix{Ghosts} # [species, axis]
     current_ghosts::Matrix{Bool}
+    spectral::Union{SpectralSpace,Nothing}
     rate::Array{Float64}
     coefficient::Array{Float64}
 end
 
 """
-    discretise(problem; spacing=nothing, grid_type="vertex")
+    discretise(problem; spacing=nothing, grid_type="vertex", space="finiteDifference")
 
-Semi-discretise a problem in space with second-order finite differences.
+Semi-discretise a problem in space with finite differences or spectrally.
 
 # Arguments
 - `spacing`: the target grid spacing. Defaults to the spec's `discretisation.spacing`, or a
@@ -106,15 +109,23 @@ Semi-discretise a problem in space with second-order finite differences.
 - `grid_type`: `"vertex"` divides each side into a whole number of steps, so the actual spacing
   may differ slightly. `"web"` copies the browser's grid, which keeps the spacing and shortens the
   sides instead, and so the side lengths `L_x` etc. (docs/decisions/0007).
+- `space`: `"finiteDifference"` uses second-order differences. `"spectral"` differentiates Fourier
+  series, which converge faster than any fixed order for smooth solutions. It needs a box whose
+  sides are periodic, no-flux or zero Dirichlet for each species (docs/decisions/0013).
 
 Throws an [`UnsupportedError`](@ref) for a problem this package can't solve, and an
 `ArgumentError` if an expression uses a name that isn't defined, algebraic species depend on each
 other in a cycle, or the domain is invalid.
 """
-function discretise(problem::Problem; spacing=nothing, grid_type="vertex")
+function discretise(problem::Problem; spacing=nothing, grid_type="vertex", space="finiteDifference")
+    if !(space in ("finiteDifference", "spectral"))
+        throw(ArgumentError("The space must be \"finiteDifference\" or \"spectral\", not $space"))
+    end
+    is_spectral = space == "spectral"
     spec = problem.spec
     check_supported(problem)
     read = reader(problem)
+    is_spectral && check_spectral(problem, read, grid_type)
     constants, bounds = constant_values(problem, read)
     kinds = [
         Tuple(s.boundary_conditions[side]["type"] for side in SIDES[d]) for
@@ -151,18 +162,21 @@ function discretise(problem::Problem; spacing=nothing, grid_type="vertex")
     for d in findall(shared)
         weights[lines[d].highs] .= 0
     end
+    # Spectral methods have no one-sided derivatives.
+    kept(name, field) = !haskey(constants, name) && !(is_spectral && field.which in ("b", "f"))
     scope = Scope(
         read,
         spec,
         grid,
         constants,
         fixed_values(grid, lines, constants),
-        filter(((name, _),) -> !haskey(constants, name), derivatives(names, axes)),
+        filter(((name, field),) -> kept(name, field), derivatives(names, axes)),
         Dict{Expr,Symbol}(),
         names,
         [periodic[i, d] ? size(grid)[d] - repeated[d] : 0 for i in eachindex(names), d in axes],
         [a[1] - (grid_type == "web" ? h / 2 : 0) for (a, h) in zip(grid.axes, grid_spacing(grid))],
         weights,
+        is_spectral,
     )
     everything = union(nameable(scope), keys(NOISE))
     equations = [equation(scope, problem, i, everything) for i in eachindex(names)]
@@ -232,6 +246,7 @@ function discretise(problem::Problem; spacing=nothing, grid_type="vertex")
         problem,
         grid,
         grid_type,
+        space,
         constants,
         t0,
         end_time(spec, read, constants),
@@ -258,6 +273,7 @@ function discretise(problem::Problem; spacing=nothing, grid_type="vertex")
         Set{Symbol}(),
         ghosts,
         falses(size(ghosts)),
+        is_spectral ? SpectralSpace(grid, kinds) : nothing,
         zeros(size(grid)),
         zeros(size(grid)),
     )
@@ -393,20 +409,21 @@ function mask_for(indicator, scope::Scope, dynamic, frozen, lines, without_ends)
 end
 
 """
-    rhs!(dydt, ode, t, y, noise=nothing; dt=nothing)
+    rhs!(dydt, ode, t, y, noise=nothing; dt=nothing, species=ode.dynamic)
 
 Set `dydt` to the time derivatives of the unknowns of a [`SemiDiscrete`](@ref).
 
 `noise` holds the white noise fields drawn for this step, by name. It is zero without them.
-A model whose equations use the time step needs `dt`, its length.
+A model whose equations use the time step needs `dt`, its length. Only the unknowns of `species`,
+given by index, are set.
 """
-function rhs!(dydt, ode::SemiDiscrete, t, y, noise=nothing; dt=nothing)
+function rhs!(dydt, ode::SemiDiscrete, t, y, noise=nothing; dt=nothing, species=ode.dynamic)
     (; rate, values) = ode
     set_state!(ode, t, y, dt)
     for name in ode.noisy
         values[name] = isnothing(noise) ? 0.0 : noise[name]
     end
-    for i in ode.dynamic
+    for i in species
         set_rate!(ode, i)
         for (d, line) in enumerate(ode.lines)
             if ode.split[d] && is_periodic(ode.boundaries[i, d])
@@ -563,6 +580,11 @@ end
 compute!(out, ode::SemiDiscrete, field::Computed) = compute!(out, field, ode.values, ode.mask)
 function compute!(out, ode::SemiDiscrete, field::Derivative)
     (; species, axis, which) = field
+    if !isnothing(ode.spectral)
+        (; series, symmetries) = ode.spectral
+        u, order = ode.values[ode.names[species]], which == "2" ? 2 : 1
+        return differentiate!(out, u, series[species, axis], symmetries[species, axis], order)
+    end
     g, u, line = current_ghosts(ode, species, axis), ode.values[ode.names[species]], ode.lines[axis]
     if isnothing(ode.mask)
         derivative!(out, u, line, g.lo, g.hi, which)
@@ -598,6 +620,10 @@ function set_rate!(ode::SemiDiscrete, i)
     for (d, line) in enumerate(ode.lines), (j, u) in enumerate(ode.names)
         equation.diffusion[j, d] === 0.0 && continue
         D = evaluate!(coefficient, equation.diffusion[j, d], values, every)
+        if !isnothing(ode.spectral)
+            add_spectral_divergence!(rate, values[u], D, ode.spectral, line, j, d)
+            continue
+        end
         g, b = current_ghosts(ode, j, d), ode.boundaries[j, d]
         if isnothing(mask)
             repeated = ode.repeated[d]

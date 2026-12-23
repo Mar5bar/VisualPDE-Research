@@ -29,9 +29,10 @@ function small_model(dimension, reaction, diffusion)
     )
 end
 
-function solve_small_models(methods)
-    # Numbers in place of expressions compile different code.
-    models = (("a*u*v - u", "a + u"), ("0", "1"))
+# Numbers in place of expressions compile different code.
+const SMALL_MODELS = (("a*u*v - u", "a + u"), ("0", "1"))
+
+function solve_small_models(methods; models=SMALL_MODELS, space="finiteDifference")
     for dimension in (1, 2), (reaction, diffusion) in models, method in methods
         mktempdir() do directory
             write_json(
@@ -39,11 +40,17 @@ function solve_small_models(methods)
                 small_model(dimension, reaction, diffusion),
             )
             quantities = Dict("peak" => Dict("expression" => "u", "reduce" => "max"))
-            options = Dict("method" => method, "dt" => 1e-3, "quantities" => quantities)
+            options =
+                Dict("method" => method, "dt" => 1e-3, "space" => space, "quantities" => quantities)
             write_json(joinpath(directory, "run.json"), options)
             run(directory; log=devnull)
         end
     end
 end
 
-@compile_workload solve_small_models(("RK45", FIXED_STEP...))
+@compile_workload begin
+    solve_small_models(("RK45", FIXED_STEP...))
+    for space in ("finiteDifference", "spectral")
+        solve_small_models(("RK45", "ETDRK4"); models=(("a*u*v - u", "1"),), space)
+    end
+end

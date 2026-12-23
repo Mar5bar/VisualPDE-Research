@@ -40,7 +40,7 @@ end
 @testset "solutions must end together, and not have white noise" begin
     ode = discretise(Problem(heat()); spacing=0.1)
     solutions = [solve(ode; t_end) for t_end in (0.1, 0.05)]
-    @test_throws "different times" compare_solutions(solutions)
+    @test_throws "different times" compare_solutions(Problem(heat()), solutions)
     noisy = Problem(model([("u", "WhiteNoise", "0", [NEUMANN, NEUMANN])], [["0"]]))
     @test_throws "White noise" convergence_test(noisy; spacings=[0.2, 0.1], dt=0.01)
 end
