@@ -210,12 +210,140 @@ classdef SolveTest < matlab.unittest.TestCase
             tc.verifyTrue(all(isnan(ode.rhs(0, ode.y0))));
         end
 
-        function speciesThatDisagreeOnPeriodicityAreRefused(tc)
+        function biharmonicThroughAnAlgebraicSpeciesConvergesAtSecondOrder(tc)
+            % u_t = -w_xx with w = u_xx, so cos(kx) decays at the rate k^4.
+            periodic = struct("type", "periodic");
+            spec = system1d([species("u", "0", "cos(2*pi*x)", periodic) ...
+                species("w", "0", "0", periodic, "algebraic")], {'0' '-1'; '1' '0'}, 5e-4);
+            exact = @(t, c) exp(-(2*pi)^4 * t) * cos(2*pi * c.x);
+            errors = arrayfun(@(h) maxError(spec, "u", h, exact), [0.1 0.05 0.025]);
+            tc.verifyEqual(log2(errors(end - 1) / errors(end)), 2, "AbsTol", 0.1);
+        end
+
+        function algebraicSpeciesAreEvaluatedInTheOrderTheyDependOnEachOther(tc)
+            % a needs b, which is listed after it. b's timescale divides its equation.
+            b = species("b", "4*u", "0", neumann(), "algebraic");
+            b.timescale = '2';
+            spec = system1d([species("u", "-a", "1", neumann()) ...
+                species("a", "b + 1", "0", neumann(), "algebraic") b], repmat({'0'}, 3), 1);
+            ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.25);
+            tc.verifyEqual(ode.fields(0, ode.y0).a, 3 * ones(5, 1), "AbsTol", 1e-12);
+            tc.verifyEqual(ode.rhs(0, ode.y0), -3 * ones(5, 1), "AbsTol", 1e-12);
+        end
+
+        function algebraicSpeciesThatDependOnEachOtherInACycleAreRefused(tc)
+            spec = system1d([species("u", "-a", "1", neumann()) ...
+                species("a", "b", "0", neumann(), "algebraic") ...
+                species("b", "a_x", "0", neumann(), "algebraic")], repmat({'0'}, 3), 1);
+            tc.verifyError(@() visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.25), ...
+                "visualpdeResearch:algebraic");
+        end
+
+        function periodicSpeciesForcedByOneThatIsNotConvergesAtSecondOrder(tc)
+            % u_t = u_xx + c with c = x, whose Fourier series jumps where u joins up.
+            spec = system1d([species("u", "c", "0", struct("type", "periodic")) ...
+                species("c", "0", "x", neumann())], {'1' '0'; '0' '0'}, 0.05);
+            errors = arrayfun(@(h) maxError(spec, "u", h, @forcedByX), [0.1 0.05 0.025]);
+            tc.verifyEqual(log2(errors(end - 1) / errors(end)), 2, "AbsTol", 0.1);
+        end
+
+        function webGridWrapsAPeriodicSpeciesBesideOneThatIsNot(tc)
+            others = {neumann() struct("type", "periodic")};
+            rates = zeros(10, 2);
+            for k = 1:2
+                spec = system1d([species("u", "u_x", "sin(2*pi*x) + x", struct("type", "periodic")) ...
+                    species("c", "0", "0", others{k})], {'1 + u' '0'; '0' '0'}, 1);
+                ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.1, gridType="web");
+                tc.assertNumElements(ode.y0, 20);
+                rate = ode.rhs(0, ode.y0);
+                rates(:, k) = rate(1:10);
+            end
+            tc.verifyEqual(rates(:, 1), rates(:, 2), "RelTol", 1e-12);
+        end
+
+        function maskThatCutsABoxGivesTheSmallerBox(tc)
+            % Nodes are 0.1 apart. Neumann and Robin conditions act on the last node inside, and
+            % Dirichlet values on the first node outside, so each mask gives the box [0, 0.5].
+            % Coefficients aren't read outside, so only a uniform one matches exactly there.
+            cases = {"neumann" "1 + t" '1 + u' "x < 0.55"
+                "robin" "1 - u" '1 + u' "0.55 - x"
+                "dirichlet" "2 + t" '3' "x < 0.45"};
+            for k = 1:size(cases, 1)
+                side = struct("type", cases{k, 1}, "value", cases{k, 2});
+                spec = system1d(species("u", "u*u_x", "2 + x", side), cases(k, 3), 0.1);
+                whole = visualpdeResearch.solve(visualpdeResearch.discretise( ...
+                    visualpdeResearch.problem(masked(spec, cases{k, 4})), 0.1), rtol=1e-9);
+                spec.domain.bounds = [0 0.5];
+                half = visualpdeResearch.solve(visualpdeResearch.discretise( ...
+                    visualpdeResearch.problem(spec), 0.1), rtol=1e-9);
+                tc.verifyEqual(whole.fields.u(1:6, :), half.fields.u, "RelTol", 1e-7, cases{k, 1});
+            end
+        end
+
+        function neumannMaskOneNodeWideBalancesTheTwoFluxes(tc)
+            % A single node is a cell of width h, gaining (g_left + g_right)/h.
+            u = species("u", "0", "5", struct("type", "neumann", "value", "1"));
+            u.boundaryConditions.right.value = "2";
+            spec = masked(system1d(u, {'3'}, 1), "abs(x - 0.5) < 0.05");
+            ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.1);
+            tc.verifyEqual(ode.rhs(0, ode.y0), 3 * (1 + 2) / 0.1, "RelTol", 1e-12);
+        end
+
+        function insulatedMaskedDiskKeepsAUniformState(tc)
+            ode = visualpdeResearch.discretise(visualpdeResearch.problem(disk(neumann(), "0", "1")), 0.1);
+            tc.verifyEqual(ode.rhs(0, ode.y0), zeros(size(ode.y0)));
+            u = ode.fields(0, ode.y0).u;
+            tc.verifyEqual(sum(u, "all"), numel(ode.y0));
+            tc.verifyEqual(u(1, 1), 0);
+        end
+
+        function masksMayUseASpeciesThatNeverChanges(tc)
+            spec = system1d([species("u", "0", "1", struct("type", "dirichlet", "value", "0")) ...
+                species("w", "0", "H(x - 0.5)", struct("type", "dirichlet", "value", "w"))], ...
+                {'1' '0'; '0' '0'}, 1);
+            ode = visualpdeResearch.discretise(visualpdeResearch.problem(masked(spec, "w < 0.4")), 0.1);
+            fields = ode.fields(0, ode.y0);
+            tc.verifyEqual(fields.u', [0 1 1 1 1 0 0 0 0 0 0], "AbsTol", 1e-12);
+            tc.verifyEqual(fields.w', [0 0 0 0 0 0.5 1 1 1 1 1], "AbsTol", 1e-12);
+        end
+
+        function unsupportedMasksAreRefused(tc)
+            uneven = species("u", "-u", "1", struct("type", "dirichlet", "value", "0"));
+            uneven.boundaryConditions.right = neumann();
+            insulated = species("u", "-u", "1", neumann());
+            cases = {insulated "x < t" "notImplemented"
+                insulated "u < 2" "notImplemented"
+                species("u", "-u", "1", struct("type", "periodic")) "x < 0.5" "notImplemented"
+                uneven "x" "notImplemented"
+                insulated "-1" "domain"};
+            for k = 1:size(cases, 1)
+                spec = masked(system1d(cases{k, 1}, {'1'}, 1), cases{k, 2});
+                tc.verifyError(@() visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.1), ...
+                    "visualpdeResearch:" + cases{k, 3});
+            end
+        end
+
+        function jacobianSparsityCoversAlgebraicSpeciesAndMixedPeriodicity(tc)
             spec = tc.example("gray-scott-2d");
-            spec.species(2).boundaryConditions.left = struct("type", "neumann", "value", "0");
-            spec.species(2).boundaryConditions.right = struct("type", "neumann", "value", "0");
-            tc.verifyError(@() visualpdeResearch.discretise(visualpdeResearch.problem(spec), 10), ...
-                "visualpdeResearch:notImplemented");
+            spec.domain.bounds = [0 1; 0 1.2];
+            spec.species = reshape(spec.species, 1, []);
+            w = spec.species(1);
+            [w.name, w.kind, w.reaction] = deal('w', 'algebraic', 'u_x*v');
+            [spec.species.reaction] = deal('w_y*v + x', 'u*w');
+            [spec.species.initialCondition] = deal('x*y + sin(3*x)', '1 + x*y^2');
+            for side = ["left" "right"]
+                spec.species(2).boundaryConditions.(side) = struct("type", "robin", "value", "u - v");
+                w.boundaryConditions.(side) = struct("type", "neumann", "value", "u");
+            end
+            spec.species(3) = w;
+            spec.diffusion = {'1' '0' 'u'; '0.1*w' '1' '0'; '1' 'v' '0'};
+            tc.verifyEqual(entriesOutsidePattern(spec, 0.2), 0);
+        end
+
+        function jacobianSparsityCoversAMaskedDomain(tc)
+            spec = disk(struct("type", "robin", "value", "-u^2"), "u*u_x", "1 + x*y");
+            spec.diffusion = {'1 + u_y^2'};
+            tc.verifyEqual(entriesOutsidePattern(spec, 0.2), 0);
         end
 
         function reversedBoundsAreRefused(tc)
@@ -281,7 +409,7 @@ classdef SolveTest < matlab.unittest.TestCase
                 tc.verifyTrue(all(cellfun(@(f) all(isfinite(f), "all"), values)), files(k).name);
                 ran = ran + 1;
             end
-            tc.verifyGreaterThanOrEqual(ran, 70);
+            tc.verifyGreaterThanOrEqual(ran, 121);
         end
     end
 
@@ -302,6 +430,49 @@ species = struct("name", 'u', "kind", 'dynamic', "timescale", '1', "reaction", r
 spec = struct("specVersion", visualpdeResearch.specVersion(), ...
     "domain", struct("dimension", 1, "shape", "box", "bounds", [0 1]), ...
     "species", species, "diffusion", {{diffusion}}, "time", struct("start", 0, "end", 0.5));
+end
+
+function side = neumann()
+side = struct("type", "neumann", "value", "0");
+end
+
+function s = species(name, reaction, ic, side, kind)
+% A species with the same condition on both sides.
+arguments
+    name
+    reaction
+    ic
+    side
+    kind = 'dynamic'
+end
+s = struct("name", char(name), "kind", char(kind), "timescale", '1', "reaction", reaction, ...
+    "initialCondition", ic, "boundaryConditions", struct("left", side, "right", side));
+end
+
+function spec = system1d(species, diffusion, tEnd)
+spec = struct("specVersion", visualpdeResearch.specVersion(), ...
+    "domain", struct("dimension", 1, "shape", "box", "bounds", [0 1]), ...
+    "species", species, "diffusion", {diffusion}, "time", struct("start", 0, "end", tEnd));
+end
+
+function spec = masked(spec, indicator)
+spec.domain.shape = "mask";
+spec.domain.mask = struct("indicator", indicator);
+end
+
+function spec = disk(side, reaction, ic)
+spec = system1d(species("u", reaction, ic, side), {'1'}, 0.5);
+spec.species.boundaryConditions.bottom = side;
+spec.species.boundaryConditions.top = side;
+spec.domain.dimension = 2;
+spec.domain.bounds = [-1 1; -1 1];
+spec = masked(spec, "0.64 - x^2 - y^2");
+end
+
+function u = forcedByX(t, c)
+n = 1:1999;
+rate = (2*pi*n).^2;
+u = t/2 - sum(sin(2*pi*c.x*n) ./ (pi*n) .* (1 - exp(-rate*t)) ./ rate, 2);
 end
 
 function u = forcedDecay(dt, method, outputTimes)

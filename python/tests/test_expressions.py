@@ -58,6 +58,14 @@ def test_indicator_and_minmax_broadcast():
     np.testing.assert_allclose(evaluate("min(x, 0.6) + max(x, 0.2, 0.4)", x=x), [0.4, 1.0, 1.6])
 
 
+def test_logical_operators_bind_as_on_the_web():
+    x = np.array([0.0, 1.0, 2.0, 3.0])
+    # && binds tighter than ||, and both more loosely than comparisons.
+    np.testing.assert_allclose(evaluate("ind(x < 1 || x > 1 && x < 3)", x=x), [1, 0, 1, 0])
+    np.testing.assert_allclose(evaluate("ind((x < 1 || x > 1) && x < 2)", x=x), [1, 0, 0, 0])
+    np.testing.assert_allclose(evaluate("max(ind(x > 0 && a > 0), 0.5)", x=x, a=1), [0.5, 1, 1, 1])
+
+
 def test_bump_is_one_at_the_centre_and_zero_outside():
     x = np.array([1.0, 1.5, 3.0])
     y = np.ones(3)

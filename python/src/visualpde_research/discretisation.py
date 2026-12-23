@@ -1,9 +1,12 @@
 """Method-of-lines semi-discretisation of a problem by finite differences.
 
-Each species is a field on a grid of nodes (see `grid`). Its unknowns are the nodes
-it doesn't determine from boundary data: Dirichlet nodes take their boundary values, and on a
-periodic axis the last node copies the first. The right-hand side rebuilds the full fields,
-applies the operators in `operators`, and returns the time derivatives of the unknowns.
+Each species is a field on a grid of nodes (see `grid`). A dynamic species' unknowns are the
+nodes it doesn't determine from boundary data: Dirichlet nodes take their boundary values, on a
+periodic axis the last node copies the first, and nodes outside a mask are fixed. An algebraic
+species has no unknowns: its equation gives its field from the other species. The right-hand
+side rebuilds the full fields, applies the operators in `operators`, and returns the time
+derivatives of the unknowns. docs/decisions/0010 covers algebraic species, masks and species
+that disagree on whether an axis is periodic.
 """
 
 from __future__ import annotations
@@ -19,7 +22,14 @@ import sympy as sp
 
 from .expressions import expand_spatial_functions, numpy_function, parse_expression
 from .grid import AXIS_NAMES, Grid
-from .operators import first_derivative, flux_divergence, ghosts, pad, second_derivative
+from .operators import (
+    first_derivative,
+    flux_divergence,
+    masked_flux_divergence,
+    masked_neighbours,
+    neighbours,
+    second_derivative,
+)
 from .problem import Problem
 
 SIDES = (("left", "right"), ("bottom", "top"), ("front", "back"))
@@ -114,11 +124,12 @@ def discretise(
     Raises
     ------
     NotImplementedError
-        For 3D or masked domains, algebraic species, a species that is periodic at only one
-        end of an axis, or species that disagree on whether an axis is periodic.
+        For 3D domains, masks that change in time, periodic species or Dirichlet conditions
+        that differ between sides on a masked domain, a species that is periodic at only one
+        end of an axis, or a dynamic species' Dirichlet value that uses an algebraic species.
     ValueError
-        If an expression uses a name that isn't defined, the domain is invalid, or
-        ``grid_type`` is unknown.
+        If an expression uses a name that isn't defined, algebraic species depend on each
+        other in a cycle, the domain is invalid, or ``grid_type`` is unknown.
     """
     spec = problem.spec
     _check_supported(problem)
@@ -131,8 +142,9 @@ def discretise(
     if grid_type == "vertex":
         grid = Grid.from_bounds(bounds, spacing)
     elif grid_type == "web":
+        # A species that isn't periodic needs the last node to be its own.
         periodic = [
-            problem.species[0].boundary_conditions[SIDES[d][0]]["type"] == "periodic"
+            all(s.boundary_conditions[SIDES[d][0]]["type"] == "periodic" for s in problem.species)
             for d in range(len(bounds))
         ]
         grid = Grid.from_web(bounds, spacing, periodic)
@@ -158,6 +170,8 @@ def discretise(
         parsed = parse(expr)
         args = tuple(sorted(str(s) for s in parsed.free_symbols))
         unknown = set(args) - allowed
+        if unknown & {"interior", "exterior"}:
+            raise NotImplementedError(f"The web's interior and exterior are not supported: {expr}")
         if unknown:
             raise ValueError(f"Undefined name(s) {sorted(unknown)} in {expr}")
         return _Compiled(numpy_function(parsed, list(args)), args)
@@ -175,70 +189,161 @@ def discretise(
         [_boundary(s.boundary_conditions, d, compile_expr, no_derivatives) for d in dims]
         for s in problem.species
     ]
-    masks = [_unknowns(grid, b) for b in boundaries]
-    offsets = np.cumsum([0] + [int(m.sum()) for m in masks])
-    in_diffusion = {a for row in diffusion for entry in row for c in entry if c for a in c.args}
-    used = in_diffusion | {a for c in [*reactions, *timescales] for a in c.args}
-    needed = {name: derivatives[name] for name in used & derivatives.keys()}
+    periodic_species = [[b[d].periodic for b in boundaries] for d in dims]
+    # Where every species is periodic, the last node is the first. Otherwise a periodic
+    # species still repeats its first node on the vertex grid, whose ends are one period apart.
+    shared = [all(p) for p in periodic_species]
+    repeated = [shared[d] or grid_type == "vertex" for d in dims]
+    # The two copies of that node then differ in the data that isn't periodic.
+    split = [repeated[d] and any(periodic_species[d]) and not shared[d] for d in dims]
 
-    def fields(t: float, y: np.ndarray) -> dict[str, np.ndarray]:
-        out = {}
-        for i, s in enumerate(names):
-            u = np.zeros(grid.shape)
-            u[masks[i]] = y[offsets[i] : offsets[i + 1]]
-            for d in dims:
-                if boundaries[i][d].periodic:
-                    v = np.moveaxis(u, grid.array_axis(d), 0)
-                    v[-1] = v[0]
-            out[s] = u
-        env = {**base, "t": t, **out}
-        for i, s in enumerate(names):
-            for d, b in enumerate(boundaries[i]):
-                for end, (kind, value) in enumerate(zip(b.kind, b.value, strict=True)):
-                    if kind == "dirichlet" and value is not None:
-                        axis = grid.array_axis(d)
-                        np.moveaxis(out[s], axis, 0)[-end] = value(_slice(env, axis, -end))
-        return out
-
-    def rhs(t: float, y: np.ndarray) -> np.ndarray:
-        u = fields(t, y)
-        env: dict[str, Any] = {**base, "t": t, **u}
-        padded = {}
-        for i, s in enumerate(names):
-            for d in dims:
-                axis, b = grid.array_axis(d), boundaries[i][d]
-                lo_g, hi_g = (
-                    v(_slice(env, axis, -end)) if v is not None and k != "dirichlet" else 0.0
-                    for end, (k, v) in enumerate(zip(b.kind, b.value, strict=True))
-                )
-                lo, hi = ghosts(u[s], axis, b.kind, (lo_g, hi_g), grid.spacing[d])
-                padded[s, d] = pad(u[s], axis, lo, hi)
-        for name, (s, d, k) in needed.items():
-            derivative = first_derivative if k == 1 else second_derivative
-            env[name] = derivative(padded[s, d], grid.array_axis(d), grid.spacing[d])
-        out = []
-        for i in range(len(names)):
-            total = np.broadcast_to(reactions[i](env), grid.shape).copy()
-            for j, s in enumerate(names):
-                for d in dims:
-                    coeff = diffusion[i][j][d]
-                    if coeff is not None:
-                        total += flux_divergence(
-                            padded[s, d],
-                            coeff(env),
-                            grid.array_axis(d),
-                            grid.spacing[d],
-                            boundaries[j][d].periodic,
-                        )
-            out.append((total / timescales[i](env))[masks[i]])
-        return np.concatenate(out)
+    dynamic = [i for i, s in enumerate(problem.species) if s.kind == "dynamic"]
+    if not dynamic:
+        raise ValueError("At least one species must be dynamic")
+    in_diffusion = [{a for entry in row for c in entry if c for a in c.args} for row in diffusion]
+    used = [
+        in_diffusion[i] | set(reactions[i].args) | set(timescales[i].args)
+        for i in range(len(names))
+    ]
+    algebraic = _algebraic_order(names, dynamic, used, derivatives, diffusion, boundaries)
 
     t0 = float(spec.get("time", {}).get("start", 0))
     env0 = {**base, "t": t0}
-    initial = [compile_expr(s.initial_condition, {*base, "t"}) for s in problem.species]
-    y0 = np.concatenate(
-        [np.broadcast_to(ic(env0), grid.shape)[m] for ic, m in zip(initial, masks, strict=True)]
-    )
+    initial = {
+        i: np.broadcast_to(
+            compile_expr(problem.species[i].initial_condition, {*base, "t"})(env0), grid.shape
+        )
+        for i in dynamic
+    }
+    frozen = {
+        names[i]: initial[i]
+        for i in dynamic
+        if parse(problem.species[i].reaction).is_zero
+        and all(c is None for entry in diffusion[i] for c in entry)
+    }
+    inside = None
+    if spec["domain"].get("shape", "box") == "mask":
+        indicator = compile_expr(spec["domain"]["mask"]["indicator"], everything)
+        changing = set(indicator.args) - base.keys() - frozen.keys()
+        if changing:
+            raise NotImplementedError(
+                f"Masks that change in time are not supported yet: the mask uses {sorted(changing)}"
+            )
+        inside = np.broadcast_to(indicator({**base, **frozen}) > 0, grid.shape).copy()
+        if grid_type == "web":
+            # The browser leaves the outermost nodes out of a masked domain.
+            for d in dims:
+                np.moveaxis(inside, grid.array_axis(d), 0)[[0, -1]] = False
+        if not inside.any():
+            raise ValueError("The mask leaves no grid nodes inside the domain")
+    outside = None if inside is None else [_outside_neighbours(inside, grid, d) for d in dims]
+    none = np.zeros(grid.shape, dtype=bool)
+    masks = [
+        _unknowns(grid, b, repeated, inside) if i in dynamic else none
+        for i, b in enumerate(boundaries)
+    ]
+    offsets = np.cumsum([0] + [int(m.sum()) for m in masks])
+
+    def neighbour_fields(env: dict[str, Any], i: int, d: int) -> tuple[np.ndarray, np.ndarray]:
+        """Return a species' neighbours along an axis, computed once per evaluation."""
+        key = f"{names[i]} neighbours {d}"
+        if key not in env:
+            u, axis, b, h = env[names[i]], grid.array_axis(d), boundaries[i][d], grid.spacing[d]
+            if outside is not None and b.kind[0] != "dirichlet":
+                lo_g, hi_g = (np.broadcast_to(v(env), grid.shape) for v in b.value if v is not None)
+                env[key] = masked_neighbours(u, axis, (lo_g, hi_g), h, outside[d])
+            else:
+                lo_g, hi_g = (
+                    v(_slice(env, v.args, axis, -end))
+                    if v is not None and k != "dirichlet"
+                    else 0.0
+                    for end, (k, v) in enumerate(zip(b.kind, b.value, strict=True))
+                )
+                env[key] = neighbours(u, axis, b.kind, (lo_g, hi_g), h, repeated[d])
+        return env[key]
+
+    def equation(env: dict[str, Any], i: int) -> np.ndarray:
+        """Evaluate the right-hand side of a species' equation, over its timescale."""
+        for name in used[i] & derivatives.keys() - env.keys():
+            s, d, k = derivatives[name]
+            lo, hi = neighbour_fields(env, names.index(s), d)
+            h = grid.spacing[d]
+            env[name] = (
+                first_derivative(lo, hi, h) if k == 1 else second_derivative(lo, env[s], hi, h)
+            )
+        total = np.broadcast_to(reactions[i](env), grid.shape).copy()
+        for j, s in enumerate(names):
+            for d in dims:
+                coeff = diffusion[i][j][d]
+                if coeff is None:
+                    continue
+                lo, hi = neighbour_fields(env, j, d)
+                axis, b, h = grid.array_axis(d), boundaries[j][d], grid.spacing[d]
+                if outside is None:
+                    total += flux_divergence(
+                        lo, env[s], hi, coeff(env), axis, h, b.periodic, repeated[d]
+                    )
+                else:
+                    mirrored = b.kind[0] != "dirichlet"
+                    total += masked_flux_divergence(
+                        lo, env[s], hi, coeff(env), axis, h, outside[d], mirrored
+                    )
+        return total / timescales[i](env)
+
+    def set_fixed_values(env: dict[str, Any], i: int) -> None:
+        """Set a species' Dirichlet nodes, and its nodes outside the mask."""
+        u = env[names[i]]
+        for d, b in enumerate(boundaries[i]):
+            for end, (kind, value) in enumerate(zip(b.kind, b.value, strict=True)):
+                if kind == "dirichlet" and value is not None:
+                    axis = grid.array_axis(d)
+                    np.moveaxis(u, axis, 0)[-end] = value(_slice(env, value.args, axis, -end))
+        if inside is not None:
+            b = boundaries[i][0]
+            value = b.value[0] if b.kind[0] == "dirichlet" else None
+            u[~inside] = 0.0 if value is None else np.broadcast_to(value(env), grid.shape)[~inside]
+
+    def state(t: float, y: np.ndarray) -> dict[str, Any]:
+        """Evaluate every species' full field."""
+        env: dict[str, Any] = {**base, "t": t}
+        for i in dynamic:
+            # A frozen species may take its own value as its Dirichlet value, as drawn masks do.
+            u = frozen[names[i]].copy() if names[i] in frozen else np.zeros(grid.shape)
+            u[masks[i]] = y[offsets[i] : offsets[i + 1]]
+            for d in dims:
+                if boundaries[i][d].periodic and repeated[d]:
+                    v = np.moveaxis(u, grid.array_axis(d), 0)
+                    v[-1] = v[0]
+            env[names[i]] = u
+        for i in dynamic:
+            set_fixed_values(env, i)
+        for i in algebraic:
+            u = equation(env, i)
+            for d in dims:
+                if shared[d]:
+                    v = np.moveaxis(u, grid.array_axis(d), 0)
+                    v[-1] = v[0]
+            env[names[i]] = u
+            set_fixed_values(env, i)
+        return env
+
+    def fields(t: float, y: np.ndarray) -> dict[str, np.ndarray]:
+        env = state(t, y)
+        return {s: env[s] for s in names}
+
+    def rhs(t: float, y: np.ndarray) -> np.ndarray:
+        env = state(t, y)
+        out = []
+        for i in dynamic:
+            rate = equation(env, i)
+            for d in dims:
+                if boundaries[i][d].periodic and split[d]:
+                    v = np.moveaxis(rate, grid.array_axis(d), 0)
+                    v[0] = (v[0] + v[-1]) / 2
+            out.append(rate[masks[i]])
+        return np.concatenate(out)
+
+    y0 = np.concatenate([initial[i][masks[i]] for i in dynamic])
     end = spec.get("time", {}).get("end")
     if end is None or isinstance(end, int | float):
         t_end = end
@@ -255,7 +360,14 @@ def discretise(
         rhs=rhs,
         fields=fields,
         jac_sparsity=_jacobian_sparsity(
-            grid, masks, boundaries, offsets, diagonal=bool(in_diffusion & derivatives.keys())
+            grid,
+            masks,
+            boundaries,
+            offsets,
+            repeated,
+            split,
+            algebraic,
+            diagonal=any(a & derivatives.keys() for a in in_diffusion),
         ),
     )
 
@@ -264,20 +376,66 @@ def _check_supported(problem: Problem) -> None:
     domain = problem.spec["domain"]
     if domain["dimension"] == 3:
         raise NotImplementedError("3D domains are not supported yet")
-    if domain.get("shape", "box") != "box":
-        raise NotImplementedError("Masked domains are not supported yet")
-    algebraic = [s.name for s in problem.species if s.kind != "dynamic"]
-    if algebraic:
-        raise NotImplementedError(f"Algebraic species are not supported yet: {algebraic}")
-    for d in range(domain["dimension"]):
-        periodic = {
-            s.boundary_conditions[SIDES[d][0]]["type"] == "periodic" for s in problem.species
-        }
-        if len(periodic) > 1:
+    if domain.get("shape", "box") == "box":
+        return
+    for s in problem.species:
+        conditions = [
+            (c["type"], c.get("value")) if c["type"] == "dirichlet" else c["type"]
+            for c in s.boundary_conditions.values()
+        ]
+        if "periodic" in conditions:
+            raise NotImplementedError(f"{s.name} is periodic, which a masked domain can't be")
+        if any(isinstance(c, tuple) for c in conditions) and len(set(conditions)) > 1:
             raise NotImplementedError(
-                f"Species that disagree on whether {AXIS_NAMES[d]} is periodic "
-                "are not supported yet"
+                f"On a masked domain, a Dirichlet condition must be the same on every side, "
+                f"unlike that of {s.name}"
             )
+
+
+def _algebraic_order(
+    names: list[str],
+    dynamic: list[int],
+    used: list[set[str]],
+    derivatives: dict[str, tuple[str, int, int]],
+    diffusion: list[list[list[_Compiled | None]]],
+    boundaries: list[list[_Boundary]],
+) -> list[int]:
+    """Order the algebraic species so that each uses only those before it."""
+    algebraic = [i for i in range(len(names)) if i not in dynamic]
+
+    def boundary_names(i: int, dirichlet: bool) -> set[str]:
+        return {
+            a
+            for b in boundaries[i]
+            for kind, value in zip(b.kind, b.value, strict=True)
+            if value is not None and (kind == "dirichlet") == dirichlet
+            for a in value.args
+        }
+
+    for i in dynamic:
+        clash = boundary_names(i, dirichlet=True) & {names[a] for a in algebraic}
+        if clash:
+            raise NotImplementedError(
+                f"The Dirichlet value of {names[i]} uses algebraic species: {sorted(clash)}"
+            )
+    needs = {}
+    for i in algebraic:
+        differentiated = {derivatives[a][0] for a in used[i] & derivatives.keys()}
+        differentiated |= {names[j] for j, entry in enumerate(diffusion[i]) if any(entry)}
+        direct = used[i] | differentiated
+        for s in differentiated:
+            # The neighbours of a differentiated species need its Neumann or Robin values.
+            direct |= boundary_names(names.index(s), dirichlet=False)
+        direct |= boundary_names(i, dirichlet=True) - {names[i]}
+        needs[i] = {j for j in algebraic if names[j] in direct}
+    order: list[int] = []
+    while len(order) < len(algebraic):
+        ready = [i for i in algebraic if i not in order and needs[i] <= set(order)]
+        if not ready:
+            cycle = [names[i] for i in algebraic if i not in order]
+            raise ValueError(f"The algebraic species depend on each other in a cycle: {cycle}")
+        order += ready
+    return order
 
 
 def _parser(problem: Problem, dimension: int) -> Callable[[sp.Expr | str], sp.Basic]:
@@ -402,16 +560,26 @@ def _boundary(
     return _Boundary(kind, value)
 
 
-def _slice(env: dict[str, Any], axis: int, index: int) -> dict[str, Any]:
-    """Restrict ``env`` to the boundary ``index`` (0 or -1) of ``axis``."""
-    return {k: np.take(v, index, axis=axis) if np.ndim(v) else v for k, v in env.items()}
+def _slice(env: dict[str, Any], names: tuple[str, ...], axis: int, index: int) -> dict[str, Any]:
+    """Restrict the named fields to the boundary ``index`` (0 or -1) of ``axis``."""
+    return {k: np.take(env[k], index, axis=axis) if np.ndim(env[k]) else env[k] for k in names}
 
 
-def _unknowns(grid: Grid, boundaries: list[_Boundary]) -> np.ndarray:
-    mask = np.ones(grid.shape, dtype=bool)
+def _outside_neighbours(inside: np.ndarray, grid: Grid, dim: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return the nodes whose low and high neighbours along an axis are outside the domain."""
+    v = np.moveaxis(inside, grid.array_axis(dim), 0)
+    lo, hi = np.ones_like(v), np.ones_like(v)
+    lo[1:], hi[:-1] = ~v[:-1], ~v[1:]
+    return np.moveaxis(lo, 0, grid.array_axis(dim)), np.moveaxis(hi, 0, grid.array_axis(dim))
+
+
+def _unknowns(
+    grid: Grid, boundaries: list[_Boundary], repeated: list[bool], inside: np.ndarray | None
+) -> np.ndarray:
+    mask = np.ones(grid.shape, dtype=bool) if inside is None else inside.copy()
     for d, b in enumerate(boundaries):
         v = np.moveaxis(mask, grid.array_axis(d), 0)
-        if b.periodic:
+        if b.periodic and repeated[d]:
             v[-1] = False
         for end, kind in enumerate(b.kind):
             if kind == "dirichlet":
@@ -424,26 +592,22 @@ def _jacobian_sparsity(
     masks: list[np.ndarray],
     boundaries: list[list[_Boundary]],
     offsets: np.ndarray,
+    repeated: list[bool],
+    split: list[bool],
+    algebraic: list[int],
     diagonal: bool,
 ) -> scipy.sparse.csr_array:
     """Where the Jacobian may be non-zero.
 
-    Every unknown depends at most on all species within two nodes of it along each axis, and,
+    Every equation depends at most on all species within two nodes of it along each axis, and,
     when a diffusion coefficient involves derivatives (``diagonal``), on its diagonal
     neighbours too. A neighbour beyond an end is a ghost, which depends on the reflected node,
     the one inside it (Dirichlet extrapolation) or the node one period away; all are
-    included, which over-approximates slightly.
+    included, which over-approximates slightly. An algebraic species passes on the
+    dependences of its own equation.
     """
-    index = []
-    for i, mask in enumerate(masks):
-        idx = np.full(grid.shape, -1)
-        idx[mask] = np.arange(offsets[i], offsets[i + 1])
-        for d, b in enumerate(boundaries[i]):
-            if b.periodic:
-                v = np.moveaxis(idx, grid.array_axis(d), 0)
-                v[-1] = v[0]
-        index.append(idx.ravel())
     ndim = len(grid.shape)
+    size = int(np.prod(grid.shape))
     nodes = np.indices(grid.shape).reshape(ndim, -1)
     steps = {
         tuple(o if a == axis else 0 for a in range(ndim))
@@ -452,30 +616,54 @@ def _jacobian_sparsity(
     }
     if diagonal:
         steps |= set(itertools.product((-1, 0, 1), repeat=ndim))
-    neighbours = []
+    # In the order of the array axes.
+    periods = [n - r for n, r in zip(grid.shape, reversed(repeated), strict=True)]
+    splits = list(reversed(split))
+    reached = []
     for step in steps:
-        per_axis = [_neighbours(nodes[a], o, grid.shape[a] - 1) for a, o in enumerate(step)]
+        per_axis = [
+            _neighbours(nodes[a], o, grid.shape[a] - 1, periods[a], splits[a])
+            for a, o in enumerate(step)
+        ]
         for q in itertools.product(*per_axis):
-            neighbours.append(np.ravel_multi_index(q, grid.shape))
-    rows, cols = [], []
-    for i, mask in enumerate(masks):
-        own = mask.ravel()
-        for q in neighbours:
-            for j in range(len(masks)):
-                r, c = index[i][own], index[j][q[own]]
-                keep = c >= 0
-                rows.append(r[keep])
-                cols.append(c[keep])
+            reached.append(np.ravel_multi_index(q, grid.shape))
+    stencil = _pattern(
+        np.tile(np.arange(size), len(reached)), np.concatenate(reached), (size, size)
+    )
+
     n = int(offsets[-1])
-    r, c = np.concatenate(rows), np.concatenate(cols)
-    return scipy.sparse.csr_array((np.ones(len(r)), (r, c)), shape=(n, n))
+    unknowns = scipy.sparse.csr_array((size, n))
+    for i, mask in enumerate(masks):
+        idx = np.full(grid.shape, -1)
+        idx[mask] = np.arange(offsets[i], offsets[i + 1])
+        for d, b in enumerate(boundaries[i]):
+            if b.periodic and repeated[d]:
+                v = np.moveaxis(idx, grid.array_axis(d), 0)
+                v[-1] = v[0]
+        own = np.flatnonzero(idx.ravel() >= 0)
+        unknowns = unknowns + _pattern(own, idx.ravel()[own], (size, n))
+    seen = unknowns
+    for _ in algebraic:
+        seen = seen + stencil @ seen
+    jac = scipy.sparse.csr_array(unknowns.T @ (stencil @ seen))
+    jac.data[:] = 1
+    return jac
 
 
-def _neighbours(k: np.ndarray, offset: int, last: int) -> list[np.ndarray]:
+def _pattern(rows: np.ndarray, cols: np.ndarray, shape: tuple[int, int]) -> scipy.sparse.csr_array:
+    return scipy.sparse.csr_array((np.ones(len(rows)), (rows, cols)), shape=shape)
+
+
+def _neighbours(
+    k: np.ndarray, offset: int, last: int, period: int, split: bool
+) -> list[np.ndarray]:
     """Return the nodes a neighbour ``offset`` from each ``k`` can depend on."""
-    if offset == 0:
-        return [k]
     m = k + offset
+    wrapped = m % period
+    # Both copies of a periodic species' end node, which reads the other species at each.
+    copies = [wrapped, np.where(wrapped == 0, last, wrapped)] if split else [wrapped]
+    if offset == 0:
+        return [k, *copies] if split else [k]
     reflected = np.where(m < 0, -m, np.where(m > last, 2 * last - m, m))
     inside = np.clip(np.where(m < 0, 1 - m, np.where(m > last, 2 * last - m - 1, m)), 0, last)
-    return [reflected, inside, m % last]
+    return [reflected, inside, *copies]

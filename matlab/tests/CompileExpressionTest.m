@@ -48,6 +48,14 @@ classdef CompileExpressionTest < matlab.unittest.TestCase
                 "AbsTol", 1e-14);
         end
 
+        function logicalOperatorsBindAsOnTheWeb(tc)
+            % && binds tighter than ||, and both more loosely than comparisons.
+            x = [0 1 2 3];
+            tc.verifyEqual(evaluate("ind(x < 1 || x > 1 && x < 3)", "x", x), [1 0 1 0]);
+            tc.verifyEqual(evaluate("ind((x < 1 || x > 1) && x < 2)", "x", x), [1 0 0 0]);
+            tc.verifyEqual(evaluate("max(ind(x > 0 && a > 0), 0.5)", "x", x, "a", 1), [0.5 1 1 1]);
+        end
+
         function bumpIsOneAtTheCentreAndZeroOutside(tc)
             x = [1 1.5 3];
             expected = [1 exp(1 - 4/3) 0];

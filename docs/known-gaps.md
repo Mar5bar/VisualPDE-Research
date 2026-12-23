@@ -6,12 +6,14 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 - **Noisy grid-step warning.** "The domain is not a whole number of grid steps" fires on about 1 in 5 presets, e.g. `heatEquation`. It's accurate, but it may need demoting to an informational note once the solvers define how they handle `L_x`.
 - **Invalid species names.** Unnamed slots are filled with `u`, `v`, `w`, …, whereas the web uses placeholders, and the web resets invalid names (e.g. `2u`) to the defaults while the converter passes them through.
+- **Periodic at one end.** `NavierStokes` and `differentialStiffness` export a species as periodic at only one end of an axis. The browser appears to clamp an unlisted side when the opposite one is given (`clampSpeciesToEdgeShader`), which is closer to a zero Neumann condition, so check what the converter should write.
+- **`interior` and `exterior`**, which the web's shaders define, are not reported as web-only features.
 - **`outputs.plot`** is not scanned for web-only features.
 - **The export buttons are hidden.** "Research spec" and "Open in hub" sit in the developer tools and appear only after `?research` (ADR 0006). A visible "Export to VisualPDE Research" button, and a download of generated code, wait until the backends are ready for general users.
 
 ## Spec
 
-- **Masked domains:** the meaning of boundary conditions on the mask boundary isn't defined yet (the converter warns about this).
+- **Masked domains:** ADR 0010 defines the boundary conditions on a mask. `spec/README.md` should say the same at the next spec version, and the converter's warning about it can then go.
 - **Web-only features** still to decide on, in order of how many presets they unlock (see `fixtures/coverage.md`): random initial conditions, images, explicit `dx`/`dy`/`dt`, one-sided derivatives, ghost BCs, white noise, non-local evaluation, `Int(...)`.
 - **Anisotropic diffusion length** isn't checked against `domain.dimension` by the schema or by `Problem`; `discretise` checks it in both backends.
 
@@ -23,7 +25,8 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Solvers (both backends)
 
-- `discretise` refuses 3D and masked domains, algebraic species, a species that is periodic at only one end of an axis, and species that disagree on whether an axis is periodic (the duplicate node of a periodic species would then see non-periodic data). That leaves 79 of the 126 portable fixtures running (see the skips in `test_portable_fixtures_take_finite_steps_as_in_the_browser`).
+- `discretise` refuses 3D domains, masks that change in time (`FHNGrowingHeart`, `KellerSegelGrowingHeart`), periodic species on masked domains, Dirichlet conditions that differ between the sides of a masked domain, a species that is periodic at only one end of an axis (`NavierStokes`, `differentialStiffness`), and the web's undocumented `interior` and `exterior` (`heatEquationDrawDomain`). That leaves 121 of the 126 portable fixtures running (see the skips in `test_portable_fixtures_take_finite_steps_as_in_the_browser`).
+- Algebraic species lag by one step in the browser but not in the backends, and the browser finds the edge of a mask slightly differently (ADR 0010).
 - The web grid and schemes (ADR 0007) haven't been compared with output from the browser itself, which would need a way to export the browser's fields. Differences remain in single-precision arithmetic, and in how the browser discretises variable and cross-diffusion coefficients. The number of cells, $\lfloor L/h \rfloor$, is taken from the evaluated bounds, which can round to one more cell than the browser's `floor(domainWidth / h)` when $L/h$ is within rounding of a whole number (as can the converter's `webPoints`). In 1D the browser's `L_min` is the smaller of `L_x` and the canvas height, but the backends' is `L_x`.
 - `^` with a negative base and a non-integer exponent, and `sqrt` or `log` of a negative number, give NaN in both backends. The web's `safepow` instead extends the power by parity. `^` chains also associate differently: right to left in Python, left to right in MATLAB.
 - Boundary values can't use derivatives (`u_x`), and a Dirichlet value that depends on another species' Dirichlet value sees it before it is set.
@@ -35,10 +38,6 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 - CI runs the MATLAB tests, but the Python–MATLAB comparison (`test_python_and_matlab_agree`) runs only locally, where both are installed.
 - Species names become struct field names in `sol.fields`, so a name that isn't a valid MATLAB identifier (e.g. `end`) fails there.
-
-## Expressions
-
-- `&&` and `||` (used inside `ind(...)` by Conway, treeInvasion and bistableSurvivalDumbbell) parse in neither backend: Python refuses them, and MATLAB passes them through, where they fail on arrays.
 
 ## Run directory and hub (ADRs 0005 and 0006)
 

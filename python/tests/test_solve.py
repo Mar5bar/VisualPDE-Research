@@ -190,12 +190,223 @@ def test_fractional_power_of_a_negative_number_is_nan():
         assert np.isnan(ode.rhs(0.0, ode.y0)).all()
 
 
-def test_species_that_disagree_on_periodicity_are_refused():
+NEUMANN = {"type": "neumann", "value": "0"}
+PERIODIC = {"type": "periodic"}
+
+
+def species(name: str, reaction: str, ic: str, sides: dict | list[dict], kind="dynamic") -> dict:
+    """Return a species with the same condition on both sides, or one for each of [left, right]."""
+    left, right = sides if isinstance(sides, list) else (sides, sides)
+    return {
+        "name": name,
+        "kind": kind,
+        "reaction": reaction,
+        "initialCondition": ic,
+        "boundaryConditions": {"left": left, "right": right},
+    }
+
+
+def system_1d(species: list[dict], diffusion: list[list[str]], end: float) -> dict:
+    return {
+        "specVersion": "0.1.1",
+        "domain": {"dimension": 1, "shape": "box", "bounds": [[0, 1]]},
+        "species": species,
+        "diffusion": diffusion,
+        "time": {"start": 0, "end": end},
+    }
+
+
+def test_biharmonic_through_an_algebraic_species_converges_at_second_order():
+    # u_t = -w_xx with w = u_xx, so cos(kx) decays at the rate k^4.
+    spec = system_1d(
+        [
+            species("u", "0", "cos(2*pi*x)", PERIODIC),
+            species("w", "0", "0", PERIODIC, "algebraic"),
+        ],
+        [["0", "-1"], ["1", "0"]],
+        end=5e-4,
+    )
+
+    def exact(t, x):
+        return np.exp(-((2 * np.pi) ** 4) * t) * np.cos(2 * np.pi * x)
+
+    assert order([max_error(spec, h, exact) for h in (0.1, 0.05, 0.025)]) == pytest.approx(
+        2, abs=0.1
+    )
+
+
+def test_algebraic_species_are_evaluated_in_the_order_they_depend_on_each_other():
+    # a needs b, which is listed after it. b's timescale divides its equation.
+    b = species("b", "4*u", "0", NEUMANN, "algebraic") | {"timescale": "2"}
+    spec = system_1d(
+        [species("u", "-a", "1", NEUMANN), species("a", "b + 1", "0", NEUMANN, "algebraic"), b],
+        [["0"] * 3] * 3,
+        end=1,
+    )
+    ode = discretise(Problem(spec), spacing=0.25)
+    np.testing.assert_allclose(ode.fields(0.0, ode.y0)["a"], 3)
+    np.testing.assert_allclose(ode.rhs(0.0, ode.y0), -3)
+
+
+def test_algebraic_species_that_depend_on_each_other_in_a_cycle_are_refused():
+    spec = system_1d(
+        [
+            species("u", "-a", "1", NEUMANN),
+            species("a", "b", "0", NEUMANN, "algebraic"),
+            species("b", "a_x", "0", NEUMANN, "algebraic"),
+        ],
+        [["0"] * 3] * 3,
+        end=1,
+    )
+    with pytest.raises(ValueError, match=r"cycle: \['a', 'b'\]"):
+        discretise(Problem(spec), spacing=0.25)
+
+
+def test_periodic_species_forced_by_one_that_is_not_converges_at_second_order():
+    # u_t = u_xx + c with c = x, whose Fourier series jumps where u joins up.
+    spec = system_1d(
+        [species("u", "c", "0", PERIODIC), species("c", "0", "x", NEUMANN)],
+        [["1", "0"], ["0", "0"]],
+        end=0.05,
+    )
+
+    def exact(t, x):
+        n = np.arange(1, 2000)[:, None]
+        rate = (2 * np.pi * n) ** 2
+        modes = np.sin(2 * np.pi * n * x) / (np.pi * n) * (1 - np.exp(-rate * t)) / rate
+        return t / 2 - modes.sum(axis=0)
+
+    assert order([max_error(spec, h, exact) for h in (0.1, 0.05, 0.025)]) == pytest.approx(
+        2, abs=0.1
+    )
+
+
+def test_web_grid_wraps_a_periodic_species_beside_one_that_is_not():
+    def rate(other: dict) -> np.ndarray:
+        spec = system_1d(
+            [species("u", "u_x", "sin(2*pi*x) + x", PERIODIC), species("c", "0", "0", other)],
+            [["1 + u", "0"], ["0", "0"]],
+            end=1,
+        )
+        ode = discretise(Problem(spec), spacing=0.1, grid_type="web")
+        assert ode.y0.size == 20
+        return ode.rhs(0.0, ode.y0)[:10]
+
+    np.testing.assert_allclose(rate(NEUMANN), rate(PERIODIC), rtol=1e-12)
+
+
+def masked(spec: dict, indicator: str) -> dict:
+    spec = copy.deepcopy(spec)
+    spec["domain"] |= {"shape": "mask", "mask": {"indicator": indicator}}
+    return spec
+
+
+@pytest.mark.parametrize(
+    ("side", "diffusion", "indicator"),
+    [
+        # Nodes are 0.1 apart. Neumann and Robin conditions act on the last node inside, and
+        # Dirichlet values on the first node outside, so each mask gives the box [0, 0.5].
+        ({"type": "neumann", "value": "1 + t"}, "1 + u", "x < 0.55"),
+        ({"type": "robin", "value": "1 - u"}, "1 + u", "0.55 - x"),
+        # Coefficients aren't read outside, so only a uniform one matches exactly.
+        ({"type": "dirichlet", "value": "2 + t"}, "3", "x < 0.45"),
+    ],
+)
+def test_mask_that_cuts_a_box_gives_the_smaller_box(side, diffusion, indicator):
+    spec = system_1d([species("u", "u*u_x", "2 + x", side)], [[diffusion]], end=0.1)
+    whole = solve(discretise(Problem(masked(spec, indicator)), spacing=0.1), rtol=1e-9)
+    spec["domain"]["bounds"] = [[0, 0.5]]
+    half = solve(discretise(Problem(spec), spacing=0.1), rtol=1e-9)
+    np.testing.assert_allclose(whole.fields["u"][:, :6], half.fields["u"], rtol=1e-7)
+
+
+def test_neumann_mask_one_node_wide_balances_the_two_fluxes():
+    # A single node is a cell of width h, gaining (g_left + g_right)/h.
+    sides = [{"type": "neumann", "value": "1"}, {"type": "neumann", "value": "2"}]
+    spec = system_1d([species("u", "0", "5", sides)], [["3"]], end=1)
+    ode = discretise(Problem(masked(spec, "abs(x - 0.5) < 0.05")), spacing=0.1)
+    np.testing.assert_allclose(ode.rhs(0.0, ode.y0), [3 * (1 + 2) / 0.1])
+
+
+def disk(side: dict, reaction: str = "0", ic: str = "1") -> dict:
+    spec = spec_1d(reaction, "1", ic, side, side)
+    spec["species"][0]["boundaryConditions"] |= {"bottom": side, "top": side}
+    spec["domain"] = {"dimension": 2, "bounds": [[-1, 1], [-1, 1]]}
+    return masked(spec, "0.64 - x^2 - y^2")
+
+
+def test_heat_in_a_masked_disk_converges():
+    # J_0(kr) decays at the rate k^2 when its first zero is on the boundary.
+    spec = disk({"type": "dirichlet", "value": "0"}, ic="1 - (x^2 + y^2)/0.64")
+    spec["time"]["end"] = 0.3
+    rates = []
+    for h in (0.1, 0.05, 0.025):
+        sol = solve(discretise(Problem(spec), spacing=h), output_times=[0.2, 0.3], method="BDF")
+        u = sol.fields["u"].max(axis=(1, 2))
+        rates.append(np.log(u[0] / u[1]) / 0.1)
+    errors = np.abs(np.array(rates) - (2.404825557695773 / 0.8) ** 2)
+    # The staircase puts the boundary within a grid step of the circle.
+    assert errors[2] < errors[0] / 2
+    assert errors[2] < 0.05 * rates[2]
+
+
+def test_insulated_masked_disk_keeps_a_uniform_state():
+    ode = discretise(Problem(disk(NEUMANN)), spacing=0.1)
+    np.testing.assert_array_equal(ode.rhs(0.0, ode.y0), 0)
+    u = ode.fields(0.0, ode.y0)["u"]
+    assert u.sum() == ode.y0.size and u[0, 0] == 0
+
+
+def test_masks_may_use_a_species_that_never_changes():
+    spec = system_1d(
+        [
+            species("u", "0", "1", {"type": "dirichlet", "value": "0"}),
+            species("w", "0", "H(x - 0.5)", {"type": "dirichlet", "value": "w"}),
+        ],
+        [["1", "0"], ["0", "0"]],
+        end=1,
+    )
+    ode = discretise(Problem(masked(spec, "w < 0.4")), spacing=0.1)
+    fields = ode.fields(0.0, ode.y0)
+    np.testing.assert_allclose(fields["u"], [0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0])
+    np.testing.assert_allclose(fields["w"], [0, 0, 0, 0, 0, 0.5, 1, 1, 1, 1, 1])
+
+
+@pytest.mark.parametrize(
+    ("sides", "indicator", "error", "message"),
+    [
+        (NEUMANN, "x < t", NotImplementedError, r"change in time.*\['t'\]"),
+        (NEUMANN, "u < 2", NotImplementedError, r"change in time.*\['u'\]"),
+        (PERIODIC, "x < 0.5", NotImplementedError, "periodic"),
+        ([{"type": "dirichlet", "value": "0"}, NEUMANN], "x", NotImplementedError, "every side"),
+        (NEUMANN, "-1", ValueError, "no grid nodes"),
+    ],
+)
+def test_unsupported_masks_are_refused(sides, indicator, error, message):
+    spec = system_1d([species("u", "-u", "1", sides)], [["1"]], end=1)
+    with pytest.raises(error, match=message):
+        discretise(Problem(masked(spec, indicator)), spacing=0.1)
+
+
+def test_jacobian_sparsity_covers_algebraic_species_and_mixed_periodicity():
     spec = by_name("gray-scott-2d")
+    spec["domain"]["bounds"] = [[0, 1], [0, 1.2]]
+    u, v = spec["species"]
+    w = copy.deepcopy(u) | {"name": "w", "kind": "algebraic", "reaction": "u_x*v"}
+    u |= {"reaction": "w_y*v + x", "initialCondition": "x*y + sin(3*x)"}
+    v |= {"reaction": "u*w", "initialCondition": "1 + x*y^2"}
     for side in ("left", "right"):
-        spec["species"][1]["boundaryConditions"][side] = {"type": "neumann", "value": "0"}
-    with pytest.raises(NotImplementedError, match="periodic"):
-        discretise(Problem(spec), spacing=10)
+        v["boundaryConditions"][side] = {"type": "robin", "value": "u - v"}
+        w["boundaryConditions"][side] = {"type": "neumann", "value": "u"}
+    spec["species"].append(w)
+    spec["diffusion"] = [["1", "0", "u"], ["0.1*w", "1", "0"], ["1", "v", "0"]]
+    assert numerical_jacobian_outside_pattern(spec, 0.2) == 0
+
+
+def test_jacobian_sparsity_covers_a_masked_domain():
+    spec = disk({"type": "robin", "value": "-u^2"}, reaction="u*u_x", ic="1 + x*y")
+    spec["diffusion"] = [["1 + u_y^2"]]
+    assert numerical_jacobian_outside_pattern(spec, 0.2) == 0
 
 
 def test_reversed_bounds_are_refused():
@@ -263,7 +474,7 @@ def test_most_portable_fixtures_are_supported():
         except NotImplementedError:
             continue
         supported += 1
-    assert supported >= 70
+    assert supported >= 121
 
 
 def forced_decay(dt: float, method: str, output_times: list[float] | np.ndarray) -> np.ndarray:

@@ -21,6 +21,9 @@ ind = sp.Function("ind")
 Bump = sp.Function("Bump")
 Gauss = sp.Function("Gauss")
 fract = sp.Function("fract")
+# && and ||. SymPy's And and Or compile to reductions that don't broadcast.
+both = sp.Function("both")
+either = sp.Function("either")
 
 FUNCTIONS = {
     "sin": sp.sin,
@@ -92,6 +95,8 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
     # Rename identifiers that Python can't parse (keywords such as `lambda`), then make
     # every remaining unknown identifier a plain Symbol (SymPy otherwise treats names like
     # S, N, E, I, Q as its own objects).
+    text = _rewrite_logic(text)
+    local |= {"__both": both, "__either": either}
     for name in sorted(set(_IDENT.findall(text)), key=len, reverse=True):
         if name in local and name not in user:
             continue
@@ -105,6 +110,31 @@ def parse_expression(expr: str, names: Iterable[str] = ()) -> sp.Expr:
         return parse_expr(text, local_dict=local, transformations=_TRANSFORMS, evaluate=False)
     except Exception as exc:  # SymPy raises a zoo of exception types
         raise ValueError(f"Could not parse expression {expr!r}: {exc}") from exc
+
+
+def _rewrite_logic(text: str) -> str:
+    """Rewrite ``a && b`` and ``a || b`` as calls, as Python has no such operators."""
+    if "&" not in text and "|" not in text:
+        return text
+    # Innermost parentheses first, holding each finished group as a placeholder.
+    groups: list[str] = []
+
+    def rewrite(part: str) -> str:
+        for symbol, function in (("||", "__either"), ("&&", "__both")):
+            if symbol in part:
+                return f"{function}({','.join(rewrite(p) for p in part.split(symbol))})"
+        return part
+
+    def finish(match: re.Match[str]) -> str:
+        groups.append(f"({','.join(rewrite(p) for p in match[1].split(','))})")
+        return f"\0{len(groups) - 1}\0"
+
+    while (reduced := re.sub(r"\(([^()]*)\)", finish, text)) != text:
+        text = reduced
+    text = rewrite(text)
+    while "\0" in text:
+        text = re.sub("\0(\\d+)\0", lambda m: groups[int(m[1])], text)
+    return text
 
 
 # Bump and Gauss with the coordinates made explicit, and n-ary min/max that broadcast.
@@ -138,6 +168,8 @@ _NUMPY = {
     "H": _heaviside,
     "ind": lambda c: np.asarray(c, dtype=float),
     "fract": lambda s: s - np.floor(s),
+    "both": lambda *a: functools.reduce(np.logical_and, a),
+    "either": lambda *a: functools.reduce(np.logical_or, a),
     "BumpXY": _bump,
     "GaussXY": _gauss,
     "MinN": lambda *a: functools.reduce(np.minimum, a),

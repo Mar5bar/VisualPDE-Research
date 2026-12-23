@@ -22,7 +22,7 @@ if depth > numEntries(substitutions)
     error("visualpdeResearch:expression", ...
         "The substitutions refer to each other in a cycle: %s", strjoin(keys(substitutions), ", "));
 end
-tokens = regexp(text, '\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|[A-Za-z_]\w*|<=|>=|==|!=|\S', "match");
+tokens = regexp(text, '\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|[A-Za-z_]\w*|<=|>=|==|!=|&&|\|\||\S', "match");
 parts = strings(1, numel(tokens));
 used = string.empty;
 k = 1;
@@ -47,6 +47,9 @@ while k <= numel(tokens)
             parts(k) = "pi";
         elseif tok == "e"
             parts(k) = "exp(1)";
+        elseif any(tok == ["interior" "exterior"])
+            error("visualpdeResearch:notImplemented", ...
+                "The web's interior and exterior are not supported: %s", text);
         else
             error("visualpdeResearch:expression", "Undefined name %s in %s", tok, text);
         end
@@ -77,7 +80,7 @@ end
 end
 
 function op = operator(tok, text)
-translated = dictionary(["*" "/" "^" "!="], [".*" "./" ".^" "~="]);
+translated = dictionary(["*" "/" "^" "!=" "&&" "||"], [".*" "./" ".^" "~=" "&" "|"]);
 if isKey(translated, tok)
     op = translated(tok);
 elseif any(tok == ["+" "-" "(" ")" "," "<" ">" "<=" ">=" "=="])
