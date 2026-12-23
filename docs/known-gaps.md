@@ -4,11 +4,12 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Converter (`sim/scripts/RD/research_export.js` in the VisualPDE repo)
 
-- **Untested in a real browser** since it was rebuilt: the Research button and its popup, reading images and the handoff to the hub. Run `node --test research-export.test.mjs` in `sim/scripts/tests/preset-smoke` there.
+- **The handoff to a real hub is untested.** The website's browser tests cover the Research button, its popup, the images in a download, and the handoff to a stand-in for the hub. Try **Open in hub** with `GrayScott`, and with `Alan`, which has an image.
 - **Noisy grid-step warning.** "The domain is not a whole number of grid steps" fires on about 1 in 5 presets, e.g. `heatEquation`. It's accurate, but it may need demoting to an informational note once the solvers define how they handle `L_x`.
 - **Names the web reserves.** The converter replaces unusable species names with the defaults, as the web does, but doesn't know the names that the web's shaders reserve. Exports from the page are unaffected, as the web has already replaced those.
 - **Combinations of conditions on a masked domain.** The web applies them on the sides of the box, but the spec applies them on the mask's boundary (ADR 0010), and the converter doesn't warn. No preset has them.
 - **`outputs.plot`** is not scanned for web-only features.
+- **Unused substitutions count.** `features` lists what a substitution uses even if no equation uses that substitution, so a backend may refuse a model that it could run.
 - **The Research button is hidden.** It appears only with `?research` (ADR 0006). Showing it to everyone, and a download of generated code, wait until the backends are ready for general users. It isn't on the live website at all yet, so the hub's **New run** page, its help and `docs/getting-started.md` say that sending a model is on its way: update all three when it is.
 
 ## Spec
@@ -36,6 +37,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - `Int(...)` and white noise give a node on the edge of a mask its whole cell, whereas the finite differences treat a Neumann or Robin edge as passing through the last node. The mismatch is first order in the spacing, like the staircase itself (ADR 0010).
 - A PNG that stores its transparency as a colour key (tRNS), rather than an alpha channel, may be read as opaque in MATLAB. The hub always writes an alpha channel.
 - BDF ignores integrals and values elsewhere in its Jacobian (ADR 0011).
+- Near a Robin side whose flux depends on the species, derivatives that reach two nodes away are only first order on the website, which evaluates the flux at the current node rather than on the side.
 - Algebraic species lag by one step in the browser but not in the backends, and the browser finds the edge of a mask slightly differently (ADR 0010).
 - The web grid and schemes (ADR 0007) haven't been compared with output from the browser itself, which would need a way to export the browser's fields. Differences remain in single-precision arithmetic, and in how the browser discretises variable and cross-diffusion coefficients. The number of cells, $\lfloor L/h \rfloor$, is taken from the evaluated bounds, which can round to one more cell than the browser's `floor(domainWidth / h)` when $L/h$ is within rounding of a whole number (as can the converter's `webPoints`). In 1D the browser's `L_min` is the smaller of `L_x` and the canvas height, but the backends' is `L_x`.
 - `^` with a negative base and a non-integer exponent, and `sqrt` or `log` of a negative number, give NaN in both backends. The web's `safepow` instead extends the power by parity. `^` chains also associate differently: right to left in Python, left to right in MATLAB.
