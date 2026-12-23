@@ -25,7 +25,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 ## Solvers (both backends)
 
 - `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (`NavierStokes`, `differentialStiffness`).
-- Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly, and there are no symplectic integrators. MATLAB's versions, and `SpectralTest.m`, have been linted but never run.
+- Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly, and there are no symplectic integrators. The comparison between Python and MATLAB covers them on the two examples only, not the presets.
 - In spectral space, integrals and means still use the trapezoidal rule, which is only second order for a species that is zero at the boundary. The hub's snapshots of a convergence check still interpolate linearly, so they overstate the differences between spectral solutions when the spacing doesn't divide every side.
 - The comparison between Python and MATLAB doesn't cover images, which the fixtures leave out. Each backend's own tests do.
 - `Int(...)` and white noise give a node on the edge of a mask its whole cell, whereas the finite differences treat a Neumann or Robin edge as passing through the last node. The mismatch is first order in the spacing, like the staircase itself (ADR 0010).
@@ -60,7 +60,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - The hub shows a species as its value outside a mask, rather than leaving the outside blank.
 - The hub's equations show the system only, not the initial and boundary conditions. Its checks use the Python backend, so an expression MATLAB can't handle is only found when MATLAB runs. Errors found by evaluating an expression (rather than parsing it) are shown for the spec as a whole, not beside their field.
 - The hub typesets names with SymPy, which reads suffixes as modifiers: `u__2` appears as $u^2$ and `xhat` as $\hat{x}$. Products written number-last show that way (`u 0.5`).
-- Sweeps (ADR 0012): the MATLAB code, and its comparison with Python, haven't been run yet. The hub's sweep pages have been exercised only in a simulated browser, so their look is unchecked.
+- The hub's sweep pages (ADR 0012) have been exercised only in a simulated browser, so their look is unchecked.
 - A sweep's measures are fixed when it starts. Expressions of the final states could be evaluated afterwards without solving again.
 - The hub's sweeps use equally spaced values only. Python and MATLAB scripts can give any list.
 - MATLAB reports a parallel sweep's progress in batches, of a fiftieth of the runs or more, and its time estimate in the hub ignores the Parallel Computing Toolbox.
