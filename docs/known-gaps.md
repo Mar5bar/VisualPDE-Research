@@ -4,12 +4,12 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Converter (`sim/scripts/RD/research_export.js` in the VisualPDE repo)
 
-- **Untested in a real browser** since it was rebuilt: the export buttons, reading images and the handoff to the hub. Run `node --test research-export.test.mjs` in `sim/scripts/tests/preset-smoke` there.
+- **Untested in a real browser** since it was rebuilt: the Research button and its popup, reading images and the handoff to the hub. Run `node --test research-export.test.mjs` in `sim/scripts/tests/preset-smoke` there.
 - **Noisy grid-step warning.** "The domain is not a whole number of grid steps" fires on about 1 in 5 presets, e.g. `heatEquation`. It's accurate, but it may need demoting to an informational note once the solvers define how they handle `L_x`.
 - **Names the web reserves.** The converter replaces unusable species names with the defaults, as the web does, but doesn't know the names that the web's shaders reserve. Exports from the page are unaffected, as the web has already replaced those.
 - **Combinations of conditions on a masked domain.** The web applies them on the sides of the box, but the spec applies them on the mask's boundary (ADR 0010), and the converter doesn't warn. No preset has them.
 - **`outputs.plot`** is not scanned for web-only features.
-- **The export buttons are hidden.** "Research spec" and "Open in hub" sit in the developer tools and appear only after `?research` (ADR 0006). A visible "Export to VisualPDE Research" button, and a download of generated code, wait until the backends are ready for general users. They aren't on the live website at all yet, so the hub's **New run** page, its help and `docs/getting-started.md` say that sending a model is on its way: update all three when it is.
+- **The Research button is hidden.** It appears only with `?research` (ADR 0006). Showing it to everyone, and a download of generated code, wait until the backends are ready for general users. It isn't on the live website at all yet, so the hub's **New run** page, its help and `docs/getting-started.md` say that sending a model is on its way: update all three when it is.
 
 ## Spec
 

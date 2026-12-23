@@ -21,7 +21,7 @@ if (window.opener) {
   window.opener.postMessage({ type: "visualpdeResearchReady" }, "*");
 } else {
   say(
-    "This page receives models from VisualPDE: use Open in hub in its developer tools.",
+    "This page receives models from VisualPDE: press its Research button, then Open in hub.",
   );
 }
 

@@ -190,7 +190,7 @@ function show(id, address = id, replace = false) {
 
 async function loadState() {
   state = await getJson("state");
-  // The query shows the Simulator's export buttons, and tells it where this hub is.
+  // The query shows the Simulator's Research button, and tells it where this hub is.
   const simulator = `https://visualpde.com/sim/?research&hubPort=${location.port}`;
   $("visualpde-link").href = $("simulator-link").href = simulator;
   $("workspace").textContent = state.workspace;
