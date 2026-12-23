@@ -82,7 +82,7 @@ classdef ConvergenceTest < matlab.unittest.TestCase
             ode = visualpdeResearch.discretise(tc.heat(), 0.1);
             early = visualpdeResearch.solve(ode, tEnd=0.05);
             late = visualpdeResearch.solve(ode, tEnd=0.1);
-            tc.verifyError(@() visualpdeResearch.compareSolutions({early, late}), ...
+            tc.verifyError(@() visualpdeResearch.compareSolutions(ode.problem, {early, late}), ...
                 "visualpdeResearch:convergence");
         end
 

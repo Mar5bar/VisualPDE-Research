@@ -5,7 +5,9 @@ import shutil
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
+import numpy as np
 import pytest
 from conftest import EXAMPLES, FIXTURES, REPO, load
 
@@ -118,9 +120,9 @@ def test_a_run_goes_from_start_to_viewable_result(client):
 
     outline = client.json("GET", f"/api/runs/{name}/result")
     assert len(outline["axes"][0]) == 11 and outline["attributes"]["backend"] == "python"
-    status, frame = client.request("GET", f"/api/runs/{name}/frame?species=T&index=0")
+    status, frame = client.request("GET", f"/api/runs/{name}/frame?expression=T&index=0")
     assert status == 200 and len(frame) == 4 * 11
-    assert client.request("GET", f"/api/runs/{name}/frame?species=T&index=999")[0] == 404
+    assert client.request("GET", f"/api/runs/{name}/frame?expression=T&index=999")[0] == 404
     assert [r["name"] for r in client.json("GET", "/api/runs")] == [name]
 
 
@@ -367,6 +369,44 @@ def test_a_spectral_run_says_whether_the_grid_resolves_it(client):
     client.wait(name, lambda run: run["state"] == "done")
     result = client.json("GET", f"/api/runs/{name}/result")
     assert result["attributes"]["space"] == "spectral" and result["tail"] < 1e-6
+
+
+def test_a_result_can_show_any_expression_and_its_history(client):
+    spec = load(next(p for p in EXAMPLES if p.stem == "gray-scott-2d"))
+    options = {"backend": "python", "tEnd": 2, "spacing": 5, "gridType": "web"}
+    name = client.json("POST", "/api/runs", {"spec": spec, "options": options})["name"]
+    client.wait(name, lambda run: run["state"] == "done")
+
+    def shown(expression, part="frame"):
+        query = f"expression={quote(expression)}&index=1"
+        status, content = client.request("GET", f"/api/runs/{name}/{part}?{query}")
+        assert status == 200, content
+        return content
+
+    u, v, both = (np.frombuffer(shown(e), "<f4") for e in ("u", "v", "u - 2*v"))
+    np.testing.assert_allclose(both, u - 2 * v, atol=1e-6)
+    assert np.frombuffer(shown("u_x"), "<f4").any()
+
+    lines = shown("u - 2*v", "table").decode().splitlines()
+    assert lines[0] == "x,y,u - 2*v" and len(lines) == u.size + 1
+    rows = np.array([[float(c) for c in line.split(",")] for line in lines[1:]])
+    np.testing.assert_allclose(rows[:, 2], both, atol=1e-6)
+    assert rows[1, 0] > rows[0, 0] and rows[1, 1] == rows[0, 1]
+
+    path = f"/api/runs/{name}/history?expression=u&reduce="
+    history = client.json("GET", path + "max")
+    assert len(history["t"]) == len(history["values"]) == 101
+    assert history["values"][1] == pytest.approx(u.max(), rel=1e-6)
+    # The scale is the size of the expression, even if the measure of it is tiny.
+    odd = path.replace("=u&", f"={quote('sin(2*pi*x/L_x)')}&") + "mean"
+    history = client.json("GET", odd)
+    assert max(map(abs, history["values"])) < 1e-12 < 0.5 < history["scale"]
+    for bad in (
+        path + "sum",
+        path.replace("=u&", "=mystery&") + "max",
+        path.replace("=u&", "=u%2B*2&") + "max",
+    ):
+        assert client.request("GET", bad)[0] == 400
 
 
 def test_checks_mark_every_use_of_a_name_that_means_nothing():

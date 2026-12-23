@@ -176,7 +176,7 @@ def test_etdrk4_takes_far_fewer_steps_when_diffusion_is_stiff():
 def test_etdrk4_meets_uneven_output_times_and_reports_a_blow_up():
     spec = model({"u": ("u", "1", ["periodic"])}, [[0, 1]], [["1"]], 3)
     ode = discretise(Problem(spec), spacing=0.25, space="spectral")
-    times = np.array([0, 0, 0.1, 0.35, 2.9, 3])
+    times = np.array([0, 0.1, 0.35, 2.9, 3])
     sol = solve(ode, method="ETDRK4", output_times=times, rtol=1e-9, atol=1e-9)
     np.testing.assert_allclose(sol.fields["u"][:, 0], np.exp(times), rtol=1e-6)
     assert sol.options["space"] == "spectral" and sol.options["rtol"] == 1e-9
@@ -193,7 +193,7 @@ def refusals() -> list:
     one = {"type": "dirichlet", "value": "1"}
     return [
         ("spectral", mixed, "left and right"),
-        ("spectral", model({"u": ("0", "1", [one])}, line, [["1"]]), "zero at both ends"),
+        ("spectral", model({"u": ("0", "1", [one])}, line, [["1"]]), "both zero"),
         ("spectral", model({"u": ("0", "1", [robin])}, line, [["1"]]), "no-flux"),
         ("spectral", model({"u": ("u_xb", "1", ["periodic"])}, line, [["1"]]), "one-sided"),
         ("spectral", model({"u": ("u[0, 0]", "1", ["periodic"])}, line, [["1"]]), "elsewhere"),
@@ -253,6 +253,8 @@ def test_the_tail_shows_whether_a_grid_resolves_a_field():
     assert tail(np.cos(np.pi * x), ["even"]) < 1e-12
     assert tail(np.tanh((x - 0.5) / 0.005), ["even"]) > 1e-3
     assert tail(np.zeros(33), ["odd"]) == 0
+    assert tail(1000 + np.tanh((x - 0.5) / 0.005), ["even"]) > 1e-3
+    assert tail(np.full(33, 7.0), ["even"]) == 0
 
 
 def test_gray_scott_agrees_with_finite_differences():
@@ -265,3 +267,65 @@ def test_gray_scott_agrees_with_finite_differences():
         discretise(Problem(spec), spacing=2, space="spectral"), method="ETDRK4", output_times=[20]
     )
     np.testing.assert_allclose(ours.fields["u"][0], fine.fields["u"][0][::2, ::2], atol=1e-3)
+
+
+@pytest.mark.parametrize("kind", ["neumann", "periodic"])
+def test_varying_diffusion_damps_the_finest_mode(kind):
+    spec = model({"u": ("0", "cos(16*pi*x)", [kind])}, [[0, 1]], [["0.1*(1 + 0.5*cos(2*pi*x))"]])
+    assert np.abs(solved(spec, 1 / 16, "RK45").fields["u"][-1]).max() < 1e-3
+
+
+def test_etdrk4_keeps_exact_zeros():
+    # Rounding would switch the reaction on where v is 0, and make the root of -1e-17.
+    species = {
+        "u": ("ind(v > 0) - u", "0", ["neumann"]),
+        "v": ("-v^1.5", "H(x - 0.5)", ["neumann"]),
+    }
+    spec = model(species, [[0, 1]], [["0.01", "0"], ["0", "0"]])
+    a, b = (solved(spec, 1 / 16, m, "finiteDifference", 1e-8) for m in ("RK45", "ETDRK4"))
+    np.testing.assert_allclose(b.fields["u"], a.fields["u"], atol=1e-6)
+    np.testing.assert_array_equal(b.fields["v"][-1][:8], 0)
+
+
+@pytest.mark.parametrize("space", ["finiteDifference", "spectral"])
+@pytest.mark.parametrize(("reaction", "initial", "end"), [("0", "1", 1), ("t", "0", 0.125)])
+def test_etdrk4_can_start_from_a_steady_state(space, reaction, initial, end):
+    spec = model({"u": (reaction, initial, ["neumann"])}, [[0, 1]], [["1"]])
+    final = solved(spec, 0.25, "ETDRK4", space).fields["u"][-1]
+    np.testing.assert_allclose(final, end, rtol=1e-9)
+
+
+def test_etdrk4_couples_only_the_species_that_cross_diffuse():
+    species = {
+        "u": ("0", "cos(pi*x)", ["neumann"]),
+        "v": ("0", "1 + cos(pi*x)", ["neumann"]),
+        "w": ("0", "sin(2*pi*x)", ["periodic"]),
+        "s": ("-s", "1", ["neumann"]),
+    }
+    diffusion = [["1", "0.5", "0", "0"], ["0.2", "1", "0", "0"], ["0", "0", "1", "0"], ["0"] * 4]
+    spec = model(species, [[0, 1]], diffusion, end=0.1)
+    spec["species"][3]["timescale"] = "1 + x"  # which doesn't matter without diffusion
+    a, b = (solved(spec, 1 / 8, m, tol=1e-9) for m in ("RK45", "ETDRK4"))
+    for name in species:
+        np.testing.assert_allclose(b.fields[name], a.fields[name], atol=1e-7)
+
+
+def test_spectral_checks_see_past_grids_that_do_not_nest():
+    spec = model(
+        {"u": ("0", "cos(3*pi*x)*cos(3*pi*y/1.05)", ["neumann", "neumann"])},
+        [[0, 1], [0, 1.05]],
+        [["0.01"]],
+        end=0.1,
+    )
+    test = convergence_test(Problem(spec), [0.1, 0.05, 0.025], space="spectral", method="ETDRK4")
+    assert test.differences["u"].max() < 1e-7
+
+
+def test_a_solve_that_fails_at_once_says_so():
+    # Spectral derivatives overshoot below zero at the jump, where the root is undefined.
+    spec = model({"u": ("u^1.5", "H(x - 0.5)", ["neumann"])}, [[0, 1]], [["0.01"]])
+    with (
+        pytest.raises(RuntimeError, match="RK45 failed after t = 0"),
+        np.errstate(invalid="ignore"),
+    ):
+        solved(spec, 1 / 32, "RK45")

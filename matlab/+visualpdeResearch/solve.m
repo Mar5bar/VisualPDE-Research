@@ -73,7 +73,7 @@ if isempty(times)
     times = linspace(ode.t0, tEnd, 101);
 end
 times = times(:)';
-if any(diff(times) < 0) || times(1) < ode.t0 || times(end) > tEnd
+if any(diff(times) <= 0) || times(1) < ode.t0 || times(end) > tEnd
     error("visualpdeResearch:solve", "Output times must increase within [%g, %g], not %s.", ...
         ode.t0, tEnd, mat2str(times));
 end

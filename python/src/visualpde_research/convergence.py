@@ -7,12 +7,13 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from scipy.interpolate import RegularGridInterpolator
+from scipy.interpolate import make_interp_spline
 
-from .discretisation import discretise
+from . import spectral
+from .discretisation import SIDES, discretise
 from .grid import Grid
 from .integration import Solution, solve
-from .problem import Problem
+from .problem import Problem, Species
 
 
 @dataclass(frozen=True)
@@ -102,7 +103,7 @@ def convergence_test(
         if ode.noise is not None:
             raise ValueError("White noise differs on every grid, so its solutions don't converge")
         solutions.append(solve(ode, method=method, t_end=t_end, rtol=rtol, atol=atol, dt=step))
-    return compare_solutions(solutions)
+    return compare_solutions(problem, solutions)
 
 
 def base_spacing(
@@ -121,16 +122,19 @@ def base_spacing(
     return max(grid.spacing)
 
 
-def compare_solutions(solutions: list[Solution]) -> Convergence:
+def compare_solutions(problem: Problem, solutions: list[Solution]) -> Convergence:
     """Compare solutions of one problem at different spacings, as `convergence_test` does.
 
-    Each solution at the final time is interpolated linearly onto the first solution's grid,
-    so the grids needn't nest.
+    Each solution at the final time is interpolated onto the first solution's grid, so the grids
+    needn't nest: linearly, or by evaluating its Fourier series if it was solved with spectral
+    methods, as interpolating linearly would hide their accuracy.
 
     Parameters
     ----------
+    problem : Problem
+        The problem they solve.
     solutions : list of Solution
-        Solutions of one problem, coarsest first.
+        Its solutions, coarsest first.
 
     Returns
     -------
@@ -148,7 +152,10 @@ def compare_solutions(solutions: list[Solution]) -> Convergence:
     h = np.array([max(s.grid.spacing) for s in solutions])
     coarse = solutions[0].grid
     finals = [
-        {name: _interpolate(s.grid, f[-1], coarse) for name, f in s.fields.items()}
+        {
+            species.name: _interpolate(s, s.fields[species.name][-1], species, coarse)
+            for species in problem.species
+        }
         for s in solutions
     ]
     changes = {
@@ -165,14 +172,18 @@ def compare_solutions(solutions: list[Solution]) -> Convergence:
     return Convergence(h, solutions, differences, orders(differences), rms, orders(rms))
 
 
-def _interpolate(source: Grid, values: np.ndarray, target: Grid) -> np.ndarray:
-    """``values`` on ``source``, linearly interpolated (or extrapolated) onto ``target``."""
-    # Arrays list the axes in reverse (grid.py), so the interpolant does too.
-    interpolant = RegularGridInterpolator(
-        tuple(reversed(source.axes)),
-        values,
-        bounds_error=False,
-        fill_value=None,  # pyright: ignore[reportArgumentType]  (None extrapolates)
-    )
-    points = np.meshgrid(*reversed(target.axes), indexing="ij")
-    return interpolant(np.stack(points, axis=-1))
+def _interpolate(
+    solution: Solution, values: np.ndarray, species: Species, target: Grid
+) -> np.ndarray:
+    """Interpolate a species' field from ``solution`` onto ``target``, an axis at a time."""
+    grid = solution.grid
+    for d, (nodes, wanted) in enumerate(zip(grid.axes, target.axes, strict=True)):
+        axis = grid.array_axis(d)
+        if solution.options.get("space") == "spectral":
+            symmetry = spectral.SYMMETRIES[species.boundary_conditions[SIDES[d][0]]["type"]]
+            values = spectral.interpolate(
+                values, axis, symmetry, grid.spacing[d], wanted - nodes[0]
+            )
+        else:
+            values = make_interp_spline(nodes, values, 1, axis=axis)(wanted)
+    return values

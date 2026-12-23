@@ -80,13 +80,40 @@ classdef SpectralTest < matlab.unittest.TestCase
         function etdrk4MeetsUnevenOutputTimesAndReportsABlowUp(tc)
             spec = model({"u" "u" "1" "periodic"}, [0 1], {'1'}, 3);
             ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.25, space="spectral");
-            times = [0 0 0.1 0.35 2.9 3];
+            times = [0 0.1 0.35 2.9 3];
             sol = visualpdeResearch.solve(ode, method="ETDRK4", outputTimes=times, rtol=1e-9, atol=1e-9);
             tc.verifyEqual(sol.fields.u(1, :), exp(times), "RelTol", 1e-6);
             spec.species.reaction = "u^2";
             ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.25);
             tc.verifyError(@() visualpdeResearch.solve(ode, method="ETDRK4", tEnd=2), ...
                 "visualpdeResearch:solve");
+        end
+
+        function checksSeePastGridsThatDoNotNest(tc)
+            spec = model({"u" "0" "cos(3*pi*x)*cos(3*pi*y/1.05)" ["neumann" "neumann"]}, ...
+                [0 1; 0 1.05], {'0.01'}, 0.1);
+            result = visualpdeResearch.convergenceTest(visualpdeResearch.problem(spec), ...
+                [0.1 0.05 0.025], space="spectral", method="ETDRK4");
+            tc.verifyLessThan(result.differences.u, 1e-7);
+        end
+
+        function varyingDiffusionDampsTheFinestMode(tc)
+            for kind = ["neumann" "periodic"]
+                spec = model({"u" "0" "cos(16*pi*x)" kind}, [0 1], {'0.1*(1 + 0.5*cos(2*pi*x))'}, 0.5);
+                sol = solved(spec, 1 / 16, "RK45", "spectral", 1e-8);
+                tc.verifyLessThan(max(abs(sol.fields.u(:, end))), 1e-3);
+            end
+        end
+
+        function exactZerosAndSteadyStatesAreKept(tc)
+            spec = model({"u" "ind(v > 0) - u" "0" "neumann"; "v" "-v^1.5" "H(x - 0.5)" "neumann"}, ...
+                [0 1], {'0.01' '0'; '0' '0'}, 0.5);
+            sol = solved(spec, 1 / 16, "ETDRK4", "finiteDifference", 1e-8);
+            reference = solved(spec, 1 / 16, "RK45", "finiteDifference", 1e-8);
+            tc.verifyEqual(sol.fields.u, reference.fields.u, "AbsTol", 1e-6);
+            tc.verifyEqual(sol.fields.v(1:8, end), zeros(8, 1));
+            steady = solved(model({"u" "0" "1" "neumann"}, [0 1], {'1'}, 1), 0.25, "ETDRK4", "spectral", 1e-8);
+            tc.verifyEqual(steady.fields.u(:, end), ones(5, 1), "AbsTol", 1e-12);
         end
 
         function problemsThatDoNotSuitAreRefused(tc)

@@ -21,13 +21,13 @@ Write $u_h$ for the solution with spacing $h$ at the end time, and $\mathcal{G}$
 
 $$d_h = \max_{x \in \mathcal{G}} \lvert u_h(x) - u_{h/2}(x) \rvert \quad\text{or}\quad d_h = \Big( \frac{1}{\lvert \mathcal{G} \rvert} \sum_{x \in \mathcal{G}} \lvert u_h(x) - u_{h/2}(x) \rvert^2 \Big)^{1/2},$$
 
-the largest or the root-mean-square difference: the discrete norms $\lVert u_h - u_{h/2} \rVert_\infty$ and $\lVert u_h - u_{h/2} \rVert_2 / \sqrt{N}$ on $\mathcal{G}$, with $N = \lvert \mathcal{G} \rvert$ nodes. The second approximates $\lVert u_h - u_{h/2} \rVert_{L^2} / \lvert \Omega \rvert^{1/2}$ on the domain $\Omega$. On the default grid, when the spacing divides every side, the finer grids contain every node of the coarser ones, so values are compared at the same points. Otherwise, and on the browser's grids, which never nest, the finer solutions are interpolated linearly onto $\mathcal{G}$.
+the largest or the root-mean-square difference: the discrete norms $\lVert u_h - u_{h/2} \rVert_\infty$ and $\lVert u_h - u_{h/2} \rVert_2 / \sqrt{N}$ on $\mathcal{G}$, with $N = \lvert \mathcal{G} \rvert$ nodes. The second approximates $\lVert u_h - u_{h/2} \rVert_{L^2} / \lvert \Omega \rvert^{1/2}$ on the domain $\Omega$. On the default grid, when the spacing divides every side, the finer grids contain every node of the coarser ones, so values are compared at the same points. Otherwise, and on the browser's grids, which never nest, the finer solutions are interpolated onto $\mathcal{G}$: linearly, or from their Fourier series with spectral derivatives.
 
 If the error behaves like $u_h - u \approx C h^p$ as $h \to 0$, with $C$ independent of $h$, then $d_h \approx (1 - 2^{-p}) \lVert C \rVert h^p$, so each halving divides the change by $2^p$. From three successive spacings, the **observed order** is
 
 $$p = \log_2 \frac{d_h}{d_{h/2}}.$$
 
-The finite differences here are second order, so expect $p \approx 2$. On the browser's grid the domain changes slightly with the spacing, so expect an order nearer 1. On the panel's log–log plot, the changes then lie along a line of slope $p$, beside dashed lines of slope 1 and 2.
+The finite differences here are second order, so expect $p \approx 2$. Spectral derivatives have no fixed order: the changes should fall ever faster until they reach the time-stepping tolerance. On the browser's grid the domain changes slightly with the spacing, so expect an order nearer 1. On the panel's log–log plot, the changes then lie along a line of slope $p$, beside dashed lines of slope 1 and 2.
 
 The **error of the run** then follows by Richardson extrapolation: $\lVert u_h - u \rVert \approx d_h / (1 - 2^{-p})$ from the change to the next finer run, or $d_{2h} / (2^p - 1)$ from the next coarser one if there is no finer run.
 
@@ -37,7 +37,7 @@ All of this holds only in the **asymptotic regime**, where the $C h^p$ term domi
 
 - The changes must shrink as $h$ does. If they don't, the grids are too coarse to resolve the solution, and no order or error can be estimated.
 - Successive orders should agree; the panel asks for agreement to within 0.25. With only three spacings there is a single order and nothing to compare it with, so add a level to be sure.
-- The error in time must be negligible. RK45 and BDF control it only to their tolerances, so changes below about $\mathrm{rtol} \max \lvert u \rvert + \mathrm{atol}$ show the time stepping rather than the grid. The panel says when the finest change is within ten times this, and then gives no error. With one of the browser's methods, the time step is divided by four at each halving, which keeps the method stable and its error in time about the size of its error in space.
+- The error in time must be negligible. RK45 and BDF control it only to their tolerances, so changes below about $\mathrm{rtol} \max \lvert u \rvert + \mathrm{atol}$ show the time stepping rather than the grid. The panel says when the finest change is within ten times this, and then gives no error. With one of the browser's methods, the time step is divided by four at each halving, which keeps the method stable and its error in time about the size of its error in space with finite differences. With spectral derivatives the error in time soon dominates, so check those with RK45 or ETDRK4.
 
 The panel gives this run's error only when the changes shrink and the finest is well above the tolerance. When successive orders agree it states the error; with a single order, or orders that disagree, it calls the estimate rough.
 

@@ -23,7 +23,17 @@ BUILT_IN = {
     *NOISE_NAMES,
     *COORDINATES,
     *("t", "dx", "dy", "dz", "dt", "L", "L_x", "L_y", "L_z", "L_min", "interior", "exterior"),
+    *("greater", "greater_equal"),  # what comparisons compile to
 }
+# MATLAB can't use its keywords, or longer names, for the fields of a struct.
+MATLAB_KEYWORDS = frozenset(
+    (
+        *("break", "case", "catch", "classdef", "continue", "else", "elseif", "end", "for"),
+        *("function", "global", "if", "otherwise", "parfor", "persistent", "return", "spmd"),
+        *("switch", "try", "while"),
+    )
+)
+MATLAB_LONGEST = 63
 # The derivative that a species' name may carry: u_x, u_yy, u_xb.
 _DERIVATIVE = re.compile(r"_(?:xx|yy|zz|[xyz](?:[bf]2?)?)")
 _LOOKS_DERIVED = re.compile(rf"{_DERIVATIVE.pattern}$")
@@ -75,6 +85,8 @@ def edit(spec: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError(f"The editor can't {action}")
     except (AttributeError, IndexError, KeyError, TypeError) as exc:
         raise ValueError(f"The change or the model is malformed: {exc!r}") from exc
+    except NotImplementedError as exc:
+        raise ValueError(str(exc)) from exc
     return changed
 
 
@@ -129,6 +141,8 @@ def _rename(spec: dict[str, Any], old: str, new: str) -> None:
         return
     if not _IDENTIFIER.fullmatch(new):
         raise ValueError("A name must be letters, digits and underscores, starting with a letter.")
+    if new in MATLAB_KEYWORDS or len(new) > MATLAB_LONGEST:
+        raise ValueError("MATLAB can't use that name, so choose a shorter or different one.")
     others = _names(spec) - {old}
     if new in others:
         raise ValueError(f"The name {new} is taken.")
@@ -169,7 +183,8 @@ def _remove(spec: dict[str, Any], name: str) -> None:
     for row in spec["diffusion"]:
         del row[i]
     outputs = spec.get("outputs", {})
-    if name in _WORD.findall(outputs.get("plot", "")):
+    plotted = _WORD.findall(outputs.get("plot", ""))
+    if any(word == name or derivative_axis(word, {name}) for word in plotted):
         outputs["plot"] = spec["species"][0]["name"]
         outputs.pop("colourRange", None)
 
@@ -187,6 +202,9 @@ def _set_dimension(spec: dict[str, Any], dimension: int) -> None:
     if dimension not in (1, 2):
         raise ValueError(f"The editor can make models 1D or 2D, not {dimension}D")
     domain = spec["domain"]
+    if clash := _names(spec) & {*COORDINATES[domain["dimension"] : dimension]}:
+        name = clash.pop()
+        raise ValueError(f"In {dimension}D, {name} is a coordinate, so rename your {name} first.")
     if dimension > domain["dimension"]:
         along_y = [
             re.sub(r"\bL_x\b", "L_y", v) if isinstance(v, str) else v for v in domain["bounds"][0]
@@ -214,10 +232,13 @@ def _set_mask(spec: dict[str, Any], masked: bool) -> None:
         domain["shape"] = "box"
         domain.pop("mask", None)
         return
-    offsets = [
-        f"(x - {(lo + hi) / 2:g})^2".replace("x", COORDINATES[d], 1)
-        for d, (lo, hi) in enumerate(domain_bounds(Problem(spec)))
+    centres = [
+        f"({ends[0]} + {ends[1]})/2"
+        if _WORD.search(f"{ends[0]} {ends[1]}")
+        else f"{(lo + hi) / 2:g}"
+        for ends, (lo, hi) in zip(domain["bounds"], domain_bounds(Problem(spec)), strict=True)
     ]
+    offsets = [f"({COORDINATES[d]} - {centre})^2" for d, centre in enumerate(centres)]
     # The largest disc that fits, or in 1D the whole interval.
     indicator = " - ".join(["(L_min/2)^2", *offsets])
     domain |= {"shape": "mask", "mask": {"indicator": indicator}}

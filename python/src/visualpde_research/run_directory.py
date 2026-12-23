@@ -16,7 +16,7 @@ from typing import Any, cast
 import h5py
 import numpy as np
 
-from .discretisation import discretise
+from .discretisation import SemiDiscrete, discretise
 from .grid import AXIS_NAMES, Grid
 from .integration import Solution, solve
 from .problem import Problem
@@ -138,15 +138,8 @@ def read_outline(
 
 def _solve(directory: Path) -> None:
     start = time.monotonic()
-    spec = load_spec(directory / "spec.json")
-    options = _read_options(directory / "run.json")
-    spec = _with_values(spec, options.get("parameters", {}), options.get("seed"))
-    ode = discretise(
-        Problem(spec),
-        spacing=options.get("spacing"),
-        grid_type=options.get("gridType", "vertex"),
-        space=options.get("space", "finiteDifference"),
-    )
+    options, ode = discretise_run(directory)
+    spec = ode.problem.spec
     # The log (log.txt in the hub) says what is being solved, and then how it went.
     nodes = " x ".join(str(len(axis)) for axis in ode.grid.axes)
     title = spec.get("title", "the untitled model")
@@ -178,6 +171,20 @@ def _solve(directory: Path) -> None:
     )
     final_only = options.get("fields") == "final"
     _write_result(directory / "result.h5", sol, spec["specVersion"], wall_time, final_only)
+
+
+def discretise_run(directory: Path) -> tuple[dict[str, Any], SemiDiscrete]:
+    """Read a run directory's options, and discretise its problem as they ask."""
+    options = _read_options(directory / "run.json")
+    spec = load_spec(directory / "spec.json")
+    spec = _with_values(spec, options.get("parameters", {}), options.get("seed"))
+    ode = discretise(
+        Problem(spec),
+        spacing=options.get("spacing"),
+        grid_type=options.get("gridType", "vertex"),
+        space=options.get("space", "finiteDifference"),
+    )
+    return options, ode
 
 
 def _with_values(

@@ -18,16 +18,13 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
-import h5py
 import numpy as np
 
-from .. import spectral
-from ..discretisation import SIDES, constant_value
+from ..discretisation import constant_value
 from ..problem import Problem
-from ..run_directory import read_outline
 from ..spec import SpecError
 from ..sweeps import run_folder
-from . import editing, measures
+from . import editing, measures, results
 from . import settings as hub_settings
 from .backends import executables
 from .editor import check, evaluated_bounds
@@ -176,9 +173,10 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", ["runs", name, "samples", index, ("result" | "frame") as part]:
                 path = run_folder(runs.directory(name), int(index)) / "result.h5"
                 if part == "result":
-                    self._json(_result_outline(path))
+                    self._json(results.outline(path))
                 else:
-                    self._send_frame(path)
+                    index = int(self.query["index"])
+                    self._send_field(results.stored(path, self.query["species"], index))
             case "GET", ["runs", name]:
                 directory = runs.directory(name)
                 spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
@@ -212,13 +210,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._events(name)
             case "GET", ["runs", name, "result"]:
                 directory = runs.directory(name)
-                outline = _result_outline(directory / "result.h5")
+                outline = results.outline(directory / "result.h5")
                 if outline["attributes"].get("space") == "spectral":
-                    spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
-                    outline["tail"] = _tail(spec, directory / "result.h5")
+                    outline["tail"] = results.tail(
+                        results.spec_of(directory), directory / "result.h5"
+                    )
                 self._json(outline)
             case "GET", ["runs", name, "frame"]:
-                self._send_frame(runs.directory(name) / "result.h5")
+                expression, index = self.query["expression"], int(self.query["index"])
+                self._send_field(results.field(runs.directory(name), expression, index))
+            case "GET", ["runs", name, "history"]:
+                expression, reduce = self.query["expression"], self.query["reduce"]
+                self._json(results.history(runs.directory(name), expression, reduce))
+            case "GET", ["runs", name, "table"]:
+                expression, index = self.query["expression"], int(self.query["index"])
+                table = results.table(runs.directory(name), expression, index)
+                self._send(HTTPStatus.OK, "text/csv; charset=utf-8", table.encode())
             case _:
                 self._not_found()
 
@@ -277,11 +284,9 @@ class Handler(BaseHTTPRequestHandler):
             raise KeyError(name)
         return directory
 
-    def _send_frame(self, path: Path) -> None:
-        if not path.exists():
-            raise KeyError(path)
-        frame = _frame(path, self.query["species"], int(self.query["index"]))
-        self._send(HTTPStatus.OK, "application/octet-stream", frame.tobytes())
+    def _send_field(self, field: np.ndarray) -> None:
+        content = np.asarray(field, dtype="<f4").tobytes()
+        self._send(HTTPStatus.OK, "application/octet-stream", content)
 
     def _executable(self, options: dict[str, Any]) -> str:
         backend = str(options.get("backend"))
@@ -348,45 +353,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         self.wfile.write(content)
-
-
-def _result_outline(path: Path) -> dict[str, Any]:
-    """Everything about a result but the fields, which the viewer fetches a frame at a time."""
-    if not path.exists():
-        raise KeyError(path)
-    t, grid, options, attributes = read_outline(path)
-    with h5py.File(path, "r") as f:
-        species = list(cast(h5py.Group, f["species"]))
-    return {
-        "t": t.tolist(),
-        "axes": [axis.tolist() for axis in grid.axes],
-        "species": species,
-        "attributes": attributes | options,
-    }
-
-
-def _tail(spec: dict[str, Any], path: Path) -> float:
-    """Return the size of the finest modes at the end time, for the species with the most."""
-    dimension = spec["domain"]["dimension"]
-    tails = []
-    with h5py.File(path, "r") as f:
-        for species in spec["species"]:
-            conditions = species["boundaryConditions"]
-            symmetries = [
-                spectral.SYMMETRIES[conditions[low]["type"]] for low, _ in SIDES[:dimension]
-            ]
-            field = cast(h5py.Dataset, f[f"species/{species['name']}"])
-            tails.append(spectral.tail(np.asarray(field[-1]), symmetries[::-1]))
-    return max(tails)
-
-
-def _frame(path: Path, species: str, index: int) -> np.ndarray:
-    """One output time of a species as float32, x varying fastest."""
-    with h5py.File(path, "r") as f:
-        field = cast(h5py.Dataset, f[f"species/{species}"])
-        if not 0 <= index < field.shape[0]:
-            raise KeyError(index)
-        return np.asarray(field[index], dtype="<f4")
 
 
 def _range(spec: dict[str, Any]) -> list[float] | str:

@@ -786,6 +786,19 @@ input.invalid {
   font-variant-numeric: tabular-nums;
 }
 
+#expression {
+  flex: 0 1 12rem;
+  width: auto;
+  margin: 0;
+}
+#viewer-error:empty,
+#history-note:empty {
+  display: none;
+}
+#history-plot {
+  max-width: 34rem;
+}
+
 /* As large as fits below the controls, keeping the domain's shape (--aspect, from hub.js). */
 #viewer {
   --plot-width: min(

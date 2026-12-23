@@ -122,7 +122,7 @@ def solve(
     if output_times is None:
         output_times = np.linspace(ode.t0, t_end, 101)
     times = np.asarray(output_times, dtype=float)
-    if times.size == 0 or np.any(np.diff(times) < 0) or times[0] < ode.t0 or times[-1] > t_end:
+    if times.size == 0 or np.any(np.diff(times) <= 0) or times[0] < ode.t0 or times[-1] > t_end:
         raise ValueError(
             f"Output times must increase within [{ode.t0}, {t_end}], not {times.tolist()}"
         )
@@ -177,7 +177,8 @@ def _solve_ivp(
         **extra,
     )
     if not result.success:
-        raise RuntimeError(f"{method} failed at t = {result.t[-1]}: {result.message}")
+        reached = result.t[-1] if len(result.t) else ode.t0
+        raise RuntimeError(f"{method} failed after t = {reached}: {result.message}")
     return result.y.T
 
 
@@ -208,15 +209,17 @@ def _exponential(
         return e * v + h * (f1 * n1 + 2 * f2 * (n2 + n3) + f3 * n4)
 
     def size(y: np.ndarray, scale: np.ndarray) -> float:
-        return float(np.sqrt(np.mean((y / scale) ** 2)))
+        # With atol = 0, a value that stays zero has no scale, and no error either.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return float(np.sqrt(np.mean(np.where(y == 0, 0, y / scale) ** 2)))
 
     t, y = ode.t0, ode.y0
     v = linear.to_modes(y)
     scale = atol + rtol * np.abs(y)
     slope = size(ode.rhs(t, y), scale)
     # The usual first step: one that changes the solution by a hundredth.
-    h = 0.01 * size(y, scale) / slope if slope > 0 else float("inf")
-    h = max(h, 1e-6 * (times[-1] - t))
+    span = times[-1] - t
+    h = max(0.01 * size(y, scale) / slope, 1e-6 * span) if slope > 0 else span
     out = []
     for target in times:
         start, gap = t, target - t

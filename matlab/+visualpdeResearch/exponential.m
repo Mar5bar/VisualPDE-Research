@@ -13,13 +13,12 @@ t = ode.t0;
 y = ode.y0;
 v = linear.toModes(y);
 scale = atol + rtol * abs(y);
-slope = rms(ode.rhs(t, y) ./ scale);
+slope = sizeOf(ode.rhs(t, y), scale);
 % The usual first step: one that changes the solution by a hundredth.
-h = Inf;
+h = times(end) - t;
 if slope > 0
-    h = 0.01 * rms(y ./ scale) / slope;
+    h = max(0.01 * sizeOf(y, scale) / slope, 1e-6 * h);
 end
-h = max(h, 1e-6 * (times(end) - t));
 Y = zeros(numel(y), numel(times));
 for k = 1:numel(times)
     start = t;
@@ -39,7 +38,7 @@ for k = 1:numel(times)
         half = step(t + h / 2, half, h / 2, rest(t + h / 2, half));
         proposed = linear.fromModes(half);
         scale = atol + rtol * max(abs(y), abs(proposed));
-        err = rms((proposed - linear.fromModes(whole)) ./ scale) / 15;
+        err = sizeOf(proposed - linear.fromModes(whole), scale) / 15;
         if ~(err <= 1) % or it isn't finite
             level = level + 1;
             done = 2 * done;
@@ -90,6 +89,13 @@ end
         c = coefficients(h * linear.rates);
         known = [{h, c}; known(1:min(end, 3), :)];
     end
+end
+
+function r = sizeOf(y, scale)
+% With atol = 0, a value that stays zero has no scale, and no error either.
+ratio = y ./ scale;
+ratio(y == 0) = 0;
+r = rms(ratio);
 end
 
 function c = coefficients(z)

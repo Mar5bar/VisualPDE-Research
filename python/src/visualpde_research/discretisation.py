@@ -136,6 +136,11 @@ class SemiDiscrete:
     settle : callable or None
         For a mask that changes in time, ``settle(t, y)`` sets the unknowns outside it to
         their fixed values. Call it after every step.
+    expression : callable
+        ``expression(text)`` returns a function of ``t`` and ``y`` that evaluates an expression
+        in the spec's language at every node.
+    unknowns : callable
+        ``unknowns(fields)``, the vector ``y`` of the unknowns in the species' full fields.
     quantity : callable
         ``quantity(expression, reduce)`` returns a function of ``t`` and ``y`` that reduces an
         expression in the spec's language to a number: its ``"mean"``, ``"integral"``,
@@ -154,6 +159,8 @@ class SemiDiscrete:
     fields: Callable[[float, np.ndarray], dict[str, np.ndarray]]
     jac_sparsity: scipy.sparse.csr_array | None
     linear: Callable[[], LinearPart]
+    expression: Callable[[str], Callable[[float, np.ndarray], np.ndarray]]
+    unknowns: Callable[[dict[str, np.ndarray]], np.ndarray]
     quantity: Callable[[str, str], Callable[[float, np.ndarray], float]]
     noise: Callable[[], Callable[[float], dict[str, np.ndarray]]] | None = None
     settle: Callable[[float, np.ndarray], np.ndarray] | None = None
@@ -621,15 +628,30 @@ def discretise(
 
         return draw
 
+    def unknowns(fields: dict[str, np.ndarray]) -> np.ndarray:
+        return np.concatenate([fields[names[i]][masks[i]] for i in dynamic])
+
+    def evaluator(text: str) -> Callable[[float, np.ndarray], tuple[np.ndarray, dict[str, Any]]]:
+        f = compile_expr(text, everything - NOISE_NAMES.keys())
+
+        def evaluate(t: float, y: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            env = state(t, y)
+            resolve(env, set(f.args))
+            return np.broadcast_to(f(env), grid.shape), env
+
+        return evaluate
+
+    def expression(text: str) -> Callable[[float, np.ndarray], np.ndarray]:
+        evaluate = evaluator(text)
+        return lambda t, y: evaluate(t, y)[0]
+
     def quantity(expression: str, reduce: str) -> Callable[[float, np.ndarray], float]:
         if reduce not in REDUCTIONS:
             raise ValueError(f"A quantity's reduce must be one of {REDUCTIONS}, not {reduce!r}")
-        f = compile_expr(expression, everything - NOISE_NAMES.keys())
+        evaluated = evaluator(expression)
 
         def evaluate(t: float, y: np.ndarray) -> float:
-            env = state(t, y)
-            resolve(env, set(f.args))
-            values = np.broadcast_to(f(env), grid.shape)
+            values, env = evaluated(t, y)
             within = env.get("__inside", np.ones(grid.shape, dtype=bool))
             if not within.any():  # a moving mask can leave nothing inside
                 return float("nan")
@@ -677,7 +699,8 @@ def discretise(
             ]
         )
         for m, i in enumerate(dynamic):
-            matrices[:, m] /= constant(timescales[i], f"the timescale of {names[i]}")
+            if matrices[:, m].any():
+                matrices[:, m] /= constant(timescales[i], f"the timescale of {names[i]}")
         shapes = [
             tuple(int(masks[i].any(axis=tuple(b for b in dims if b != a)).sum()) for a in dims)
             for i in dynamic
@@ -686,20 +709,27 @@ def discretise(
             [spectral.SYMMETRIES[kinds[i][grid.dimension - 1 - a][0]] for a in dims]
             for i in dynamic
         ]
-        mixing = np.eye(len(dynamic))
         diagonal = np.array([np.diag(m) for m in matrices])
-        if any((m != np.diag(np.diag(m))).any() for m in matrices):
-            if (matrices != matrices[0]).any() or any(s != symmetries[0] for s in symmetries):
+        cross = np.array([m != np.diag(np.diag(m)) for m in matrices]).any(axis=0)
+        coupled = np.flatnonzero(cross.any(axis=0) | cross.any(axis=1))
+        mixing = unmixing = np.eye(len(coupled))
+        if coupled.size:
+            blocks = matrices[:, coupled[:, None], coupled]
+            if (blocks != blocks[0]).any() or any(
+                symmetries[m] != symmetries[coupled[0]] for m in coupled
+            ):
                 raise NotImplementedError(
                     "With cross-diffusion, ETDRK4 needs isotropic diffusion, and the same types of "
-                    "boundary condition for every species"
+                    "boundary condition for the species it couples"
                 )
-            values, mixing = np.linalg.eig(matrices[0])
+            values, mixing = np.linalg.eig(blocks[0])
             if np.linalg.cond(mixing) > 1e6:
                 raise NotImplementedError("ETDRK4 needs a diffusion matrix that is diagonalisable")
-            diagonal = np.array([values] * grid.dimension)
-        unmixing = np.linalg.inv(mixing)
-        mixed = len(dynamic) > 1 and bool((mixing != np.eye(len(dynamic))).any())
+            unmixing = np.linalg.inv(mixing)
+            diagonal = diagonal.astype(values.dtype)
+            diagonal[:, coupled] = values
+        # A species that doesn't diffuse isn't transformed, which would round its values.
+        still = [m not in coupled and not diagonal[:, m].any() for m in range(len(dynamic))]
 
         rates = []
         for m, (shape, symmetry) in enumerate(zip(shapes, symmetries, strict=True)):
@@ -713,21 +743,31 @@ def discretise(
             rates.append(rate.ravel())
         ends = np.cumsum([r.size for r in rates])[:-1]
 
+        def mix(parts: list[np.ndarray], matrix: np.ndarray) -> list[np.ndarray]:
+            if coupled.size:
+                mixed = matrix @ np.array([parts[m] for m in coupled])
+                for m, part in zip(coupled, mixed, strict=True):
+                    parts[m] = part
+            return parts
+
         def to_modes(y: np.ndarray) -> np.ndarray:
             parts = [
-                spectral.to_modes(u.reshape(shape), symmetry).ravel()
-                for u, shape, symmetry in zip(np.split(y, ends), shapes, symmetries, strict=True)
+                u if still[m] else spectral.to_modes(u.reshape(shapes[m]), symmetries[m]).ravel()
+                for m, u in enumerate(np.split(y, ends))
             ]
-            return (unmixing @ np.array(parts)).ravel() if mixed else np.concatenate(parts)
+            return np.concatenate(mix(parts, unmixing))
 
         def from_modes(v: np.ndarray) -> np.ndarray:
-            parts = mixing @ v.reshape(len(dynamic), -1) if mixed else np.split(v, ends)
-            return np.concatenate(
-                [
-                    spectral.from_modes(u.reshape(shape), symmetry).ravel()
-                    for u, shape, symmetry in zip(parts, shapes, symmetries, strict=True)
-                ]
-            )
+            parts = mix(np.split(v, ends), mixing)
+            for m, part in enumerate(parts):
+                if still[m]:
+                    parts[m] = np.real(part)
+                    continue
+                u = spectral.from_modes(part.reshape(shapes[m]), symmetries[m]).ravel()
+                # Rounding can turn a zero into a tiny negative number, whose root is undefined.
+                u[np.abs(u) < 1e-14 * np.abs(u).max()] = 0
+                parts[m] = u
+            return np.concatenate(parts)
 
         return LinearPart(np.concatenate(rates), to_modes, from_modes)
 
@@ -765,6 +805,8 @@ def discretise(
                 a in derived and derived[a].gradient_of for d in in_diffusion for a in reached(d)
             ),
         ),
+        expression=expression,
+        unknowns=unknowns,
         quantity=quantity,
         noise=noise if noisy else None,
         settle=settle if moving is not None else None,
@@ -808,8 +850,9 @@ def _check_spectral(
             zero = all(c["type"] == "periodic" or parse(c["value"]).is_zero for c in ends)
             if len(kinds) > 1 or not kinds <= spectral.SYMMETRIES.keys() or not zero:
                 raise NotImplementedError(
-                    f"Spectral methods need {s.name} to be periodic, no-flux at both ends or zero "
-                    f"at both ends along each axis, unlike at its {' and '.join(sides)}"
+                    f"Spectral methods can't use {s.name}'s {' and '.join(sides)} conditions. Both "
+                    "must be periodic, both no-flux (Neumann with value 0), or both zero "
+                    "(Dirichlet with value 0)"
                 )
 
 
@@ -1008,7 +1051,7 @@ def _with_parameters(
 def _evaluate(expr: sp.Basic, values: dict[str, float], what: str) -> float:
     names = sorted(str(s) for s in expr.free_symbols)
     if not set(names) <= values.keys():
-        raise ValueError(f"The {what} is not a constant: {expr}")
+        raise ValueError(f"The {what} uses something that isn't a parameter: {expr}")
     return float(numpy_function(expr, names)(*(np.float64(values[n]) for n in names)))
 
 

@@ -13,8 +13,8 @@ function result = convergenceTest(prob, spacings, options)
 %
 %   result has fields spacings (each grid's spacing, the largest if its sides differ),
 %   solutions (a cell array), and differences and orders (structs with a field per species).
-%   Each solution at the final time is interpolated linearly onto the coarsest grid, so the
-%   grids needn't nest. differences holds the largest difference between successive
+%   Each solution at the final time is interpolated onto the coarsest grid, so the grids
+%   needn't nest: linearly, or by evaluating its Fourier series in spectral space. differences holds the largest difference between successive
 %   solutions there, and orders the observed order of convergence from successive
 %   differences, log(d(k)/d(k+1)) / log(h(k)/h(k+1)), which assumes the spacings shrink by
 %   a constant ratio. rmsDifferences and rmsOrders do the same with the root mean square of
@@ -61,5 +61,5 @@ for k = 1:numel(spacings)
     solutions{k} = visualpdeResearch.solve(ode, method=options.method, tEnd=options.tEnd, ...
         rtol=options.rtol, atol=options.atol, dt=dt);
 end
-result = visualpdeResearch.compareSolutions(solutions);
+result = visualpdeResearch.compareSolutions(prob, solutions);
 end

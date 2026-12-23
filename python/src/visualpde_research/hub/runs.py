@@ -24,6 +24,7 @@ import numpy as np
 from ..convergence import base_spacing, compare_solutions
 from ..grid import Grid
 from ..integration import Solution
+from ..problem import Problem
 from ..run_directory import read_outline
 from ..spec import validate_spec
 from ..sweeps import write_sweep
@@ -230,7 +231,8 @@ class Runs:
         names = [levels[k] for k in range(lo, hi + 1)]
         if check.get("comparison", {}).get("runs") != names:
             finals = [_final(self.directory(n)) for n in names]
-            result = compare_solutions(finals)
+            spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+            result = compare_solutions(Problem(spec), finals)
             comparison = {
                 "runs": names,
                 "spacings": result.spacings.tolist(),

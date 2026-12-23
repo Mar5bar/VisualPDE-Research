@@ -647,8 +647,6 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         count = numel(dynamic);
         matrices = zeros(count, count, grid.dimension);
         for ii = 1:count
-            [~, uses] = compiled(spec.species(dynamic(ii)).timescale, everything, false);
-            tau = constantIn(timescales{dynamic(ii)}, uses, "the timescale of " + names(dynamic(ii)));
             for jj = 1:count
                 [entry, uses] = diffusionEntry(spec.diffusion{dynamic(ii), dynamic(jj)}, ...
                     grid.dimension, @(text) compiled(text, everything, false));
@@ -656,30 +654,42 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
                     coeff = entry{dd};
                     if ~isempty(coeff)
                         matrices(ii, jj, dd) = constantIn(coeff, uses, ...
-                            "that of " + names(dynamic(ii))) / tau;
+                            "that of " + names(dynamic(ii)));
                     end
                 end
             end
+            if any(matrices(ii, :, :), "all")
+                [~, uses] = compiled(spec.species(dynamic(ii)).timescale, everything, false);
+                tau = constantIn(timescales{dynamic(ii)}, uses, ...
+                    "the timescale of " + names(dynamic(ii)));
+                matrices(ii, :, :) = matrices(ii, :, :) / tau;
+            end
         end
         symmetries = reshape(symmetryOf(kinds(dynamic, 1, :)), count, grid.dimension);
-        mixing = eye(count);
         diagonal = zeros(count, grid.dimension);
         for dd = dims
             diagonal(:, dd) = diag(matrices(:, :, dd));
         end
-        mixed = any(matrices ~= matrices .* eye(count), "all");
-        if mixed
-            if any(matrices ~= matrices(:, :, 1), "all") || any(symmetries ~= symmetries(1, :), "all")
+        cross = any(matrices ~= matrices .* eye(count), 3);
+        coupled = find(any(cross, 1) | any(cross, 2)');
+        mixing = eye(numel(coupled));
+        if ~isempty(coupled)
+            blocks = matrices(coupled, coupled, :);
+            if any(blocks ~= blocks(:, :, 1), "all") || ...
+                    any(symmetries(coupled, :) ~= symmetries(coupled(1), :), "all")
                 error("visualpdeResearch:notImplemented", ...
-                    "With cross-diffusion, ETDRK4 needs isotropic diffusion, and the same types of boundary condition for every species.");
+                    "With cross-diffusion, ETDRK4 needs isotropic diffusion, and the same types of boundary condition for the species it couples.");
             end
-            [mixing, values] = eig(matrices(:, :, 1));
+            [mixing, values] = eig(blocks(:, :, 1));
             if cond(mixing) > 1e6
                 error("visualpdeResearch:notImplemented", ...
                     "ETDRK4 needs a diffusion matrix that is diagonalisable.");
             end
-            diagonal = repmat(diag(values), 1, grid.dimension);
+            diagonal(coupled, :) = repmat(diag(values), 1, grid.dimension);
         end
+        % A species that doesn't diffuse isn't transformed, which would round its values.
+        still = all(diagonal == 0, 2);
+        still(coupled) = false;
 
         shapes = cell(1, count);
         rates = cell(count, 1);
@@ -706,27 +716,34 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         sizes = cellfun(@numel, rates);
         part = struct("rates", vertcat(rates{:}), "toModes", @toModes, "fromModes", @fromModes);
 
+        function parts = mix(parts, matrix)
+            if ~isempty(coupled)
+                parts(coupled) = num2cell(horzcat(parts{coupled}) * matrix.', 1);
+            end
+        end
+
         function v = toModes(y)
             parts = mat2cell(y, sizes, 1);
-            for m = 1:count
+            for m = find(~still')
                 modes = visualpdeResearch.spectral.toModes( ...
                     reshape(parts{m}, shapes{m}), symmetries(m, :));
                 parts{m} = modes(:);
             end
+            parts = mix(parts, inv(mixing));
             v = vertcat(parts{:});
-            if mixed
-                v = reshape(reshape(v, [], count) / mixing.', [], 1);
-            end
         end
 
         function y = fromModes(v)
-            if mixed
-                v = reshape(reshape(v, [], count) * mixing.', [], 1);
-            end
-            parts = mat2cell(v, sizes, 1);
+            parts = mix(mat2cell(v, sizes, 1), mixing);
             for m = 1:count
+                if still(m)
+                    parts{m} = real(parts{m});
+                    continue
+                end
                 u = visualpdeResearch.spectral.fromModes( ...
                     reshape(parts{m}, shapes{m}), symmetries(m, :));
+                % Rounding can turn a zero into a tiny negative number, whose root is undefined.
+                u(abs(u) < 1e-14 * max(abs(u), [], "all")) = 0;
                 parts{m} = u(:);
             end
             y = vertcat(parts{:});
@@ -855,10 +872,13 @@ for s = reshape(spec.species, 1, [])
             ends{e} = s.boundaryConditions.(sides(d, e));
         end
         kinds = cellfun(@(c) string(c.type), ends);
-        zero = kinds(1) == "periodic" || all(cellfun(@(c) str2double(c.value) == 0, ends));
-        if kinds(1) ~= kinds(2) || ~any(kinds(1) == ["periodic" "neumann" "dirichlet"]) || ~zero
+        if kinds(1) == "periodic" && kinds(2) == "periodic"
+            continue
+        end
+        if kinds(1) ~= kinds(2) || ~any(kinds(1) == ["neumann" "dirichlet"]) || ...
+                ~all(cellfun(@(c) str2double(c.value) == 0, ends))
             error("visualpdeResearch:notImplemented", ...
-                "Spectral methods need %s to be periodic, no-flux at both ends or zero at both ends along each axis, unlike at its %s.", ...
+                "Spectral methods can't use %s's %s conditions. Both must be periodic, both no-flux (Neumann with value 0), or both zero (Dirichlet with value 0).", ...
                 s.name, strjoin(sides(d, :), " and "));
         end
     end

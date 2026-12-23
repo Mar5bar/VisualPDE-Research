@@ -26,27 +26,65 @@ export function drawField(canvas, [x, y], values, lo, hi, colours) {
   context.putImageData(image, 0, 0);
 }
 
-// A 1D solution as a line, with its range labelled, at the canvas's displayed size.
+// A 1D solution as a line with axes, at the canvas's displayed size. Returns the axes' scales.
 export function drawLine(canvas, [x], values, lo, hi) {
   const ratio = window.devicePixelRatio || 1;
   canvas.width = canvas.clientWidth * ratio;
   canvas.height = (canvas.clientWidth / 2) * ratio;
   const context = canvas.getContext("2d");
   const style = getComputedStyle(document.body);
-  const pad = 10 * ratio;
-  const px = (v) => pad + ((v - x[0]) / (x.at(-1) - x[0])) * (canvas.width - 2 * pad);
-  const span = hi !== lo ? hi - lo : 1;
-  const py = (v) => canvas.height - pad - ((v - lo) / span) * (canvas.height - 2 * pad);
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.lineWidth = 2 * ratio;
-  context.strokeStyle = style.getPropertyValue("--link-color");
+  const box = {
+    left: 52 * ratio,
+    right: canvas.width - 14 * ratio,
+    top: 10 * ratio,
+    bottom: canvas.height - 26 * ratio,
+  };
+  const top = hi !== lo ? hi : lo + 1;
+  const scales = drawAxes(context, box, [x[0], x.at(-1)], [lo, top], {
+    size: 12 * ratio,
+    ink: style.getPropertyValue("--soft-text-color"),
+    font: style.fontFamily,
+  });
+  const ink = style.getPropertyValue("--link-color");
+  drawCurve(context, x, values, scales, { width: 2 * ratio, ink });
+  return scales;
+}
+
+// A frame with ticks and their numbers. Returns functions from values to positions.
+export function drawAxes(context, box, [x0, x1], [y0, y1], { size, ink, font }) {
+  const { left, right, top, bottom } = box;
+  const px = (v) => left + ((v - x0) / (x1 - x0)) * (right - left);
+  const py = (v) => bottom - ((v - y0) / (y1 - y0)) * (bottom - top);
+  Object.assign(context, { strokeStyle: ink, fillStyle: ink, lineWidth: size / 12 });
+  context.font = `${size}px ${font}`;
+  context.strokeRect(left, top, right - left, bottom - top);
+  // Small plots have room for fewer numbers.
+  const ticks = (a, b, length, room) =>
+    linearTicks(Math.min(a, b), Math.max(a, b), Math.min(5, Math.max(1, length / room)));
+  const [xText, yText] = [numberFor(x0, x1), numberFor(Math.min(y0, y1), Math.max(y0, y1))];
+  context.beginPath();
+  context.textAlign = "center";
+  for (const x of ticks(x0, x1, right - left, 5 * size)) {
+    context.moveTo(px(x), bottom);
+    context.lineTo(px(x), bottom + size / 3);
+    context.fillText(xText(x), px(x), bottom + 1.4 * size);
+  }
+  context.textAlign = "right";
+  for (const y of ticks(y0, y1, bottom - top, 2 * size)) {
+    context.moveTo(left, py(y));
+    context.lineTo(left - size / 3, py(y));
+    context.fillText(yText(y), left - size / 2, py(y) + size / 3, left - size / 2);
+  }
+  context.stroke();
+  context.textAlign = "left";
+  return { px, py };
+}
+
+export function drawCurve(context, x, values, { px, py }, { width, ink }) {
+  Object.assign(context, { strokeStyle: ink, lineWidth: width });
   context.beginPath();
   values.forEach((v, i) => (i ? context.lineTo(px(x[i]), py(v)) : context.moveTo(px(x[i]), py(v))));
   context.stroke();
-  context.fillStyle = style.getPropertyValue("--soft-text-color");
-  context.font = `${12 * ratio}px ${style.fontFamily}`;
-  context.fillText(hi.toPrecision(3), pad, pad + 12 * ratio);
-  context.fillText(lo.toPrecision(3), pad, canvas.height - pad - 4 * ratio);
 }
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -269,13 +307,13 @@ export function drawDifference(canvas, [x, y], values, lo, hi, difference, large
 // A 1D solution, with the difference as a red line beneath it, scaled so that `largest` reaches
 // the top, and a dot at its largest value.
 export function drawLineDifference(canvas, axes, values, lo, hi, difference, largest) {
-  drawLine(canvas, axes, values, lo, hi);
+  const scales = drawLine(canvas, axes, values, lo, hi);
   const [x] = axes;
   const ratio = window.devicePixelRatio || 1;
-  const pad = 10 * ratio;
   const context = canvas.getContext("2d");
-  const px = (v) => pad + ((v - x[0]) / (x.at(-1) - x[0])) * (canvas.width - 2 * pad);
-  const py = (e) => canvas.height - pad - (largest > 0 ? e / largest : 0) * (canvas.height - 2 * pad);
+  const { px } = scales;
+  const span = hi !== lo ? hi - lo : 1;
+  const py = (e) => scales.py(lo + (largest > 0 ? e / largest : 0) * span);
   context.strokeStyle = `rgb(${RED})`;
   context.fillStyle = `rgb(${RED})`;
   context.lineWidth = 1.5 * ratio;
@@ -304,9 +342,9 @@ function numberFor(lo, hi) {
   return (v) => String(Number(v.toPrecision(Math.min(15, Math.max(3, digits)))));
 }
 
-// Round numbers within a range, about five of them.
-function linearTicks(lo, hi) {
-  const rough = (hi - lo) / 5;
+// Round numbers within a range, up to about `count` of them.
+function linearTicks(lo, hi, count = 5) {
+  const rough = (hi - lo) / count;
   const power = 10 ** Math.floor(Math.log10(rough));
   const step = power * [1, 2, 5, 10].find((m) => m * power >= rough);
   const ticks = [];
@@ -344,13 +382,15 @@ function selectable(mark, { title, select }) {
   return mark;
 }
 
-// A measure against one parameter, for marks { x, value, title, select }.
-export function drawPoints(target, marks, xLabel, yLabel, joined) {
+// A measure against one parameter, for marks { x, value, title, select }. The measure's axis
+// spans at least `least`, so that rounding errors look as small as they are.
+export function drawPoints(target, marks, xLabel, yLabel, joined, least = 0) {
   const found = marks.filter((m) => m.value != null);
   const { left, right, top, bottom } = startPlot(target, xLabel, yLabel);
   if (!found.length) return;
   const [x0, x1] = padded(marks.map((m) => m.x));
-  const [y0, y1] = padded(found.map((m) => m.value));
+  let [y0, y1] = padded(found.map((m) => m.value));
+  if (y1 - y0 < least) [y0, y1] = [(y0 + y1 - least) / 2, (y0 + y1 + least) / 2];
   const [xText, yText] = [numberFor(x0, x1), numberFor(y0, y1)];
   const px = (x) => left + ((x - x0) / (x1 - x0)) * (right - left);
   const py = (y) => bottom - ((y - y0) / (y1 - y0)) * (bottom - top);
@@ -370,7 +410,7 @@ export function drawPoints(target, marks, xLabel, yLabel, joined) {
     const line = found.map((m) => `${px(m.x)},${py(m.value)}`).join(" ");
     target.append(svg("polyline", { points: line, class: "series" }));
   }
-  const r = found.length > 200 ? 2 : 4;
+  const r = found.length > 60 ? 2 : 4;
   for (const m of found) {
     const at = { cx: px(m.x), cy: py(m.value) };
     const mark = svg("g", { class: "mark" });

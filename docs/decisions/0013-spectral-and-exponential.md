@@ -36,12 +36,12 @@ This isn't operator splitting: nothing is solved in alternate substeps, so there
 | --- | --- | --- |
 | Domain | Boxes | Boxes |
 | Boundaries, for each species and axis | Periodic, no-flux, or zero Dirichlet, the same at both ends | Periodic, Neumann or Dirichlet, the same type at both ends. With finite differences, any values |
-| Diffusion | Any | Constant. Linear cross-diffusion is included, by diagonalising the diffusion matrix, if it is isotropic and the species share boundary conditions |
+| Diffusion | Any | Constant. Linear cross-diffusion is included, by diagonalising the diffusion matrix, if it is isotropic and the species it couples share boundary conditions |
 | Not supported | Masks, the web grid, one-sided derivatives, values elsewhere (`u[x, y]`), implicit methods | Masks, white noise, algebraic species that contain diffusion |
 
 Of the 232 presets, 137 suit spectral space and 119 suit `ETDRK4`. Other models are refused with the reason, and the hub offers only the choices that suit the model.
 
-**The hub teaches when to trust them.** Spectral methods fail quietly when a solution is under-resolved or has sharp edges. After a spectral run, the hub shows how fast the solution's spectrum decays, and warns if the highest modes aren't small. A convergence check no longer expects second order: it reports that the changes fall faster than any fixed order, or that they don't.
+**The hub teaches when to trust them.** Spectral methods fail quietly when a solution is under-resolved or has sharp edges. After a spectral run, the hub shows how fast the solution's spectrum decays, and warns if the highest modes aren't small. A convergence check no longer expects second order: it reports whether halving the spacing shrinks the change by more than 8 times, well beyond second order.
 
 **Finite differences and RK45 stay the defaults.** The hub describes each choice briefly, with a link to read more, and says when `ETDRK4` suits the model.
 

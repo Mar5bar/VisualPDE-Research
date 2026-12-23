@@ -26,6 +26,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 - `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (`NavierStokes`, `differentialStiffness`).
 - Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly, and there are no symplectic integrators. MATLAB's versions, and `SpectralTest.m`, have been linted but never run.
+- In spectral space, integrals and means still use the trapezoidal rule, which is only second order for a species that is zero at the boundary. The hub's snapshots of a convergence check still interpolate linearly, so they overstate the differences between spectral solutions when the spacing doesn't divide every side.
 - The comparison between Python and MATLAB doesn't cover images, which the fixtures leave out. Each backend's own tests do.
 - `Int(...)` and white noise give a node on the edge of a mask its whole cell, whereas the finite differences treat a Neumann or Robin edge as passing through the last node. The mismatch is first order in the spacing, like the staircase itself (ADR 0010).
 - A PNG that stores its transparency as a colour key (tRNS), rather than an alpha channel, may be read as opaque in MATLAB. The hub always writes an alpha channel.
@@ -49,7 +50,8 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - `matlab -batch` cannot record its own cancellation (ADR 0005), and neither can Python on `SIGKILL`.
 - The CI MATLAB job is skipped while the repository is private (setup-matlab is licence-free only in public repositories), so MATLAB is tested only locally until then.
 - Progress is reported from the right-hand side's evaluation times, so implicit methods can report a time slightly ahead of the last accepted step.
-- The hub's viewer shows species only: it can't yet evaluate `outputs.plot` when that is an expression, so it shows the first species instead. Its 1D plot has no axes beyond the value range.
+- The hub evaluates expressions on a stored result (`hub/results.py`) with the Python backend, even for MATLAB's runs. It can't show white noise, or expressions of a sweep's samples.
+- Saving an animation records the page's canvas in real time, so it takes as long as the video lasts, and needs a browser with `MediaRecorder`. It has only been exercised with a stand-in for the recorder.
 - The hub stops its runs when it exits normally. If it is killed, its runs carry on and a new hub shows them as cancelled until they finish.
 - The hub runs MATLAB only from a checkout of this repository (it adds `matlab/` to MATLAB's path); a packaged install has no MATLAB code yet.
 - The launch scripts run the hub from a checkout of this repository, as the package isn't published. They have been tried on macOS only: `launch.ps1` (including how PowerShell passes `--port`) and Linux are untested, as is installing uv on a clean machine. On Windows, closing the hub's window may not stop its runs, as only Ctrl-C is handled there.

@@ -124,7 +124,7 @@
             />
             <button id="undo" disabled>Undo</button>
             <button id="redo" disabled>Redo</button>
-            <button id="save-spec" title="Save the model as a file, to share or open later">
+            <button id="save-spec" title="Save the model as a file, to share or open later. It leaves out the numerical settings.">
               Save as file
             </button>
           </div>
@@ -311,10 +311,17 @@
           <div class="controls">
             <label
               >Show
-              <select id="species"></select
+              <select id="shown"></select
             ></label>
+            <input
+              id="expression"
+              type="text"
+              aria-label="Expression to show"
+              spellcheck="false"
+              hidden
+            />
             <button id="play" class="primary">Play</button>
-            <input id="time" type="range" min="0" value="0" />
+            <input id="time" type="range" aria-label="Output time" min="0" value="0" />
             <span id="time-label"></span>
           </div>
           <canvas id="plot"></canvas>
@@ -322,8 +329,29 @@
             <span id="colour-min"></span><canvas id="colourbar"></canvas
             ><span id="colour-max"></span>
           </div>
+          <p class="error" id="viewer-error"></p>
+          <div class="controls">
+            <button id="save-image">Save image</button>
+            <button id="save-animation">Save animation</button>
+            <button id="save-values">Save values (CSV)</button>
+          </div>
           <p class="soft small" id="numerics"></p>
           <p class="small" id="resolution"></p>
+          <div id="history" class="panel">
+            <h3>Over time</h3>
+            <div class="controls">
+              <select id="history-measure" aria-label="Measure to plot over time">
+                <option value="mean">Mean over the domain</option>
+                <option value="integral">Integral over the domain</option>
+                <option value="max">Maximum</option>
+                <option value="min">Minimum</option>
+                <option value="std">Standard deviation</option>
+              </select>
+              <button id="save-history">Save values (CSV)</button>
+            </div>
+            <svg id="history-plot" class="sweep-plot" role="img" aria-label="The measure against time"></svg>
+            <p class="small" id="history-note"></p>
+          </div>
           <div id="convergence" class="panel" hidden>
             <h3>
               Convergence

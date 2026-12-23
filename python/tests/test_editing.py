@@ -144,3 +144,31 @@ def test_the_blank_model_can_be_solved():
 def test_malformed_changes_are_refused(change):
     with pytest.raises(ValueError):
         edit(gray_scott(), change)
+
+
+def test_a_coordinate_gained_by_the_domain_must_not_be_a_name():
+    line = edit(blank(), {"action": "setDimension", "dimension": 1})
+    named = edit(line, {"action": "rename", "name": "D", "to": "y"})
+    with pytest.raises(ValueError, match="rename your y"):
+        edit(named, {"action": "setDimension", "dimension": 2})
+
+
+@pytest.mark.parametrize("name", ["end", "greater", "a" * 64])
+def test_names_that_a_backend_cannot_use_are_refused(name):
+    with pytest.raises(ValueError, match="choose"):
+        edit(blank(), {"action": "rename", "name": "D", "to": name})
+
+
+def test_a_plot_of_a_removed_species_falls_back():
+    spec = edit(blank(), {"action": "add", "kind": "species"})
+    added = spec["species"][1]["name"]
+    spec["outputs"]["plot"] = f"{added}_x"
+    assert edit(spec, {"action": "remove", "name": added})["outputs"]["plot"] == "u"
+
+
+def test_a_model_the_editor_cannot_evaluate_is_refused():
+    with pytest.raises(ValueError):
+        edit(
+            load(next(p for p in FIXTURES if p.stem == "Banner")),
+            {"action": "setMask", "masked": True},
+        )

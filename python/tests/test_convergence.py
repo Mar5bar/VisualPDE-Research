@@ -76,7 +76,7 @@ def test_solutions_must_end_together():
     ode = discretise(heat(), spacing=0.1)
     early, late = (solve(ode, t_end=end) for end in (0.05, 0.1))
     with pytest.raises(ValueError, match="different times"):
-        compare_solutions([early, late])
+        compare_solutions(ode.problem, [early, late])
 
 
 def test_an_exact_solution_has_no_differences():

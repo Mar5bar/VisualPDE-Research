@@ -1,8 +1,9 @@
-function result = compareSolutions(solutions)
+function result = compareSolutions(prob, solutions)
 %COMPARESOLUTIONS Compare solutions of one problem at different spacings.
-%   result = visualpdeResearch.compareSolutions(solutions) compares a cell array of solutions,
-%   coarsest first, as convergenceTest does, and returns the same fields.
+%   result = visualpdeResearch.compareSolutions(prob, solutions) compares a cell array of
+%   solutions of prob, coarsest first, as convergenceTest does, and returns the same fields.
 arguments
+    prob (1,1) struct
     solutions (1,:) cell
 end
 ends = cellfun(@(s) s.t(end), solutions);
@@ -12,13 +13,14 @@ if any(abs(ends - ends(1)) > 1e-12 * abs(ends(1)))
 end
 h = cellfun(@(s) max(s.grid.spacing), solutions);
 coarse = solutions{1}.grid;
-names = string(fieldnames(solutions{1}.fields))';
+names = string({prob.spec.species.name});
 differences = struct();
 orders = struct();
 rmsDifferences = struct();
 rmsOrders = struct();
-for name = names
-    finals = cellfun(@(s) interpolate(s.grid, final(s, name), coarse), solutions, ...
+for i = 1:numel(names)
+    name = names(i);
+    finals = cellfun(@(s) interpolate(s, final(s, name), prob.spec.species(i), coarse), solutions, ...
         "UniformOutput", false);
     [d, r] = deal(zeros(1, numel(solutions) - 1));
     for k = 1:numel(d)
@@ -49,8 +51,20 @@ else
 end
 end
 
-function values = interpolate(source, values, target)
-% Linearly interpolated (or extrapolated) onto target's nodes.
-interpolant = griddedInterpolant(source.axes, values, "linear", "linear");
-values = interpolant(target.axes);
+function values = interpolate(solution, values, species, target)
+% Interpolated onto target's nodes: linearly, or by evaluating its Fourier series if it was
+% solved with spectral methods, as interpolating linearly would hide their accuracy.
+grid = solution.grid;
+if ~isfield(solution.options, "space") || solution.options.space ~= "spectral"
+    interpolant = griddedInterpolant(grid.axes, values, "linear", "linear");
+    values = interpolant(target.axes);
+    return
+end
+symmetryOf = dictionary(["periodic" "neumann" "dirichlet"], ["periodic" "even" "odd"]);
+starts = ["left" "bottom"];
+for d = 1:grid.dimension
+    kind = string(species.boundaryConditions.(starts(d)).type);
+    values = visualpdeResearch.spectral.interpolate(values, d, symmetryOf(kind), ...
+        grid.spacing(d), target.axes{d} - grid.axes{d}(1));
+end
 end

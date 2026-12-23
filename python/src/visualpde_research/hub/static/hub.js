@@ -6,8 +6,10 @@ import {
   drawField,
   drawLine,
   drawLineDifference,
+  drawPoints,
   interpolate,
 } from "./plots.js";
+import { drawFigure, extension, recordFrames } from "./figures.js";
 import { marked } from "./marked/marked.esm.js";
 import { CHANNEL, WAITING, take } from "./handoff.js";
 import { describeSweep, sweepPanels } from "./sweeps.js";
@@ -245,8 +247,10 @@ function runOptions() {
   const problems = [];
   if (needs?.methods && !needs.methods.includes(solvingMethod())) {
     problems.push(`This model can't be solved with ${solvingMethod()}: choose another method.`);
-  } else if (unavailable(solvingMethod())) {
-    problems.push(unavailable(solvingMethod()));
+  } else {
+    for (const choice of [solvingMethod(), $("space").value]) {
+      if (unavailable(choice)) problems.push(unavailable(choice));
+    }
   }
   for (const [key, id] of Object.entries(fields)) {
     const input = $(id);
@@ -274,7 +278,10 @@ function runOptions() {
 }
 
 async function startRun() {
-  await editing; // a name being changed when the button was pressed
+  if (restructuring) {
+    const problem = await editing; // of a name being changed when the button was pressed
+    if (problem) return ($("start-error").textContent = problem);
+  }
   const { options, problems } = runOptions();
   $("start-error").textContent = problems.join("\n");
   if (problems.length) return;
@@ -307,6 +314,7 @@ let past = []; // and those that Undo does
 let lastEdited = null; // the field last typed in, whose changes Undo takes together
 let edits = 0; // how many changes there have been, to notice one made meanwhile
 let editing = Promise.resolve(); // the changes of structure under way
+let restructuring = 0; // and how many there are
 
 // The images are large but never changed in place, so copies share them.
 const copyOf = ({ images, ...rest }) => ({
@@ -329,7 +337,9 @@ function showHistory() {
   $("redo").disabled = undone.length === 0;
 }
 
-function travel(from, to) {
+async function travel(redoing) {
+  await editing; // so that a change under way is the one undone
+  const [from, to] = redoing ? [undone, past] : [past, undone];
   if (from.length === 0) return;
   edits++;
   to.push(spec);
@@ -368,6 +378,8 @@ function restructure(change) {
     return null;
   });
   editing = result;
+  restructuring++;
+  result.finally(() => restructuring--);
   return result;
 }
 
@@ -389,12 +401,19 @@ async function addPart(kind) {
 }
 
 function saveSpec() {
-  const link = document.createElement("a");
   const file = new Blob([JSON.stringify(spec, null, 2)], { type: "application/json" });
+  download(file, `${fileName(spec.title?.trim() || "model")}.json`);
+}
+
+const fileName = (text) => text.replace(/[^\w-]+/g, "-");
+
+function download(file, name) {
+  const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
-  link.download = `${(spec.title ?? "model").replace(/[^\w-]+/g, "-")}.json`;
+  link.download = name;
   link.click();
-  URL.revokeObjectURL(link.href);
+  // Some browsers start the download only after this function returns.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
 // Clear the editor, and make sure no check still under way can change it.
@@ -468,7 +487,8 @@ function unavailable(choice) {
   return needs?.unsuitable?.[choice] ?? null;
 }
 
-// Offer only the choices that suit the model and each other, and say why not the rest.
+// Offer only the choices that suit the model and each other, and say why not the rest. A choice
+// that stops suiting is kept, as a half-typed expression may be why, but a run can't start with it.
 function showChoices() {
   const reasons = new Set();
   for (const id of ["space", "method"]) {
@@ -478,7 +498,6 @@ function showChoices() {
       option.disabled = Boolean(reason || (excluded && !needs.methods.includes(option.value)));
       if (reason && !needs?.methods) reasons.add(reason);
     }
-    if ($(id).selectedOptions[0]?.disabled) $(id).value = "";
   }
   $("grid-type").querySelector('[value="web"]').disabled = $("space").value === "spectral";
   $("unsuitable").hidden = reasons.size === 0;
@@ -514,8 +533,8 @@ function showStepping() {
   const fixed = FIXED_STEP.includes(solvingMethod());
   $("dt-label").hidden = !fixed;
   for (const label of document.querySelectorAll(".tolerance")) label.hidden = fixed;
-  describeChoice($("space-about"), SPACES[$("space").value || "finiteDifference"]);
-  describeChoice($("method-about"), METHODS[solvingMethod()]);
+  describeChoice($("space-about"), SPACES, $("space").value || "finiteDifference");
+  describeChoice($("method-about"), METHODS, solvingMethod());
   // Worth knowing for a model whose diffusion the exponential method can treat exactly.
   if (solvingMethod() === "RK45" && needs?.unsuitable && !unavailable("ETDRK4")) {
     $("method-about").append(
@@ -524,9 +543,14 @@ function showStepping() {
   }
 }
 
-// Say what a numerical choice does and when it suits, with a link to read more.
-function describeChoice(element, choice) {
+// Say what a numerical choice does and when it suits, with a link to read more, or why it can't
+// be used.
+function describeChoice(element, choices, chosen) {
+  const problem = unavailable(chosen);
+  element.classList.toggle("error", problem !== null);
+  if (problem) return (element.textContent = `${problem} Choose another.`);
   element.replaceChildren();
+  const choice = choices[chosen];
   if (!choice) return;
   const name = document.createElement("strong");
   name.textContent = choice.name;
@@ -659,7 +683,11 @@ function named(row, kind, name) {
   const remove = document.createElement("button");
   Object.assign(remove, { className: "remove", textContent: "×", title: `Remove ${name}` });
   remove.ariaLabel = `Remove ${name}`;
-  remove.addEventListener("click", () => restructureOrSay({ action: "remove", name }));
+  remove.addEventListener("click", async () => {
+    if (await restructureOrSay({ action: "remove", name })) {
+      document.querySelector(`.add[data-add="${kind}"]`)?.focus();
+    }
+  });
   row.querySelector(".field-error").before(remove);
   return row;
 }
@@ -827,6 +855,7 @@ function boundaryField(species, i, side) {
     }
     checkSpec();
   });
+  kind.ariaLabel = `The kind of ${side} condition for ${species.name}`;
   value.before(kind);
   return row;
 }
@@ -841,6 +870,7 @@ function field(label, path, fallback = "") {
   input.type = "text";
   input.spellcheck = false;
   input.dataset.path = path.join(".");
+  input.ariaLabel = path[0] === "species" ? `${label} for ${spec.species[path[1]].name}` : label;
   input.value = valueAt(path) ?? fallback;
   input.addEventListener("input", () => {
     // An empty seed is sent as null, which the check reports.
@@ -1329,9 +1359,14 @@ async function showResult(name, run) {
     shownRange: null,
     colours: colourTable(outputs.colourmap, outputs.flipColourmap),
   });
-  const names = outline.species;
-  $("species").replaceChildren(...names.map((n) => new Option(n, n)));
-  $("species").value = names.includes(outputs.plot) ? outputs.plot : names[0];
+  const choices = [...new Set([...outline.species, outputs.plot].filter(Boolean))];
+  $("shown").replaceChildren(
+    ...choices.map((n) => new Option(n, n)),
+    new Option("an expression…", ""),
+  );
+  $("expression").hidden = true;
+  $("expression").value = "";
+  $("viewer-error").textContent = "";
   $("time").max = outline.t.length - 1;
   $("time").value = outline.t.length - 1;
   setProse($("numerics"), describeNumerics(outline.attributes));
@@ -1339,7 +1374,10 @@ async function showResult(name, run) {
   $("viewer").hidden = false;
   document.querySelector(".colourbar").hidden = outline.axes.length === 1;
   drawColourbar();
-  await draw();
+  // A model may plot an expression that the hub can't evaluate.
+  if (!(outputs.plot && (await showField(outputs.plot))) && current === name) {
+    await showField(outline.species[0]);
+  }
   if (current === name && !run.checkOf) {
     showConvergence(name);
     sweeps.setUp(name, run, outline.attributes.wallTime, state);
@@ -1574,6 +1612,19 @@ function verdict(name, d, p, scale, levels, norm) {
     return "The solutions agree to rounding error, so the discretisation is exact here.";
   }
   const nearFloor = floor > 0 && d.at(-1) < 10 * floor;
+  const spectral = viewer.outline.attributes.space === "spectral";
+  if (spectral && rtol == null) {
+    return (
+      "With fixed time steps, the changes include the error in time, so they can't show how " +
+      "accurate the spectral derivatives are. Use RK45 or ETDRK4 to check the grid."
+    );
+  }
+  if (spectral && nearFloor) {
+    return (
+      `Refining the grid changes the solution by only about ${tolerance}, so the finest grids ` +
+      "resolve it. Lower the tolerances for more accuracy."
+    );
+  }
   if (d.some((v, k) => k > 0 && v >= d[k - 1])) {
     if (nearFloor) {
       return (
@@ -1588,12 +1639,14 @@ function verdict(name, d, p, scale, levels, norm) {
       "models that form patterns."
     );
   }
-  if (viewer.outline.attributes.space === "spectral" && !nearFloor) {
+  if (spectral) {
     const k = levels.indexOf(0);
-    const factor = texNumber(d.at(-2) / d.at(-1), 2);
-    const text = `The last halving of the spacing made the change $${factor}$ times smaller.`;
+    // How fast the changes fall from this run's spacing, or as near to it as they are known.
+    const from = Math.min(k, d.length - 2);
+    const factor = d[from] / d[from + 1];
+    const text = `Halving the spacing made the change $${texNumber(factor, 2)}$ times smaller.`;
     // Twice the grid is so much more accurate that the change is nearly all this run's error.
-    return k < d.length && d.at(-2) > 8 * d.at(-1)
+    return k < d.length && factor > 8
       ? `${text} That is faster than finite differences would manage, as it should be, and this ` +
           `run's error is about $${texNumber(d[k], 2)}$.`
       : k < d.length
@@ -1627,7 +1680,7 @@ function verdict(name, d, p, scale, levels, norm) {
   const k0 = levels.indexOf(0);
   const error = k0 < d.length ? d[k0] / (1 - 2 ** -last) : d[k0 - 1] / (2 ** last - 1);
   const share = scale > 0 ? `, or $${texNumber((100 * error) / scale, 2)}\\%$ of $\\max\\lvert ${name} \\rvert$` : "";
-  const estimate = `$\\lVert ${name}_h - ${name} \\rVert${norm} \\approx ${texNumber(error, 2)}$${share}`;
+  const estimate = `$\\lVert {${name}}_h - ${name} \\rVert${norm} \\approx ${texNumber(error, 2)}$${share}`;
   return agree
     ? `${text} This run's error is about ${estimate}.`
     : `${text} If that order holds, this run's error is about ${estimate}, but treat this as rough.`;
@@ -1638,8 +1691,10 @@ function verdict(name, d, p, scale, levels, norm) {
 async function drawSnapshots() {
   const container = $("convergence-snapshots");
   if (!check?.levels.length || !viewer.shownRange) return container.replaceChildren();
+  // A long expression wouldn't fit in the captions, so it goes by a letter.
+  const symbol = viewer.outline.species.includes(viewer.shown) ? viewer.shown : "f";
   const panel = convergenceRequest; // the panel these snapshots are for
-  const species = $("species").value;
+  const species = viewer.shown;
   const t = viewer.outline.t[Number($("time").value)];
   const figures = check.levels.map((level) => {
     let figure = container.querySelector(`[data-level="${level.level}"]`);
@@ -1691,7 +1746,7 @@ async function drawSnapshots() {
       if (!snapshotFrames.has(key)) {
         const path =
           `runs/${encodeURIComponent(run)}/frame` +
-          `?species=${encodeURIComponent(species)}&index=${index}`;
+          `?expression=${encodeURIComponent(species)}&index=${index}`;
         snapshotFrames.set(key, new Float32Array(await (await api(path)).arrayBuffer()));
         // Fine grids' frames are large, so keep only the most recent.
         if (snapshotFrames.size > 40) snapshotFrames.delete(snapshotFrames.keys().next().value);
@@ -1718,8 +1773,9 @@ async function drawSnapshots() {
   setProse(
     $("differences-key"),
     showing
-      ? `Red shows $\\lvert ${species}_{\\text{grid}} - ${species}_{${finestName}} \\rvert$ at each grid's ` +
-          "nodes, with the finest solution interpolated linearly onto them, on one scale for " +
+      ? `Red shows $\\lvert {${symbol}}_{\\text{grid}} - {${symbol}}_{${finestName}} \\rvert$ at each grid's ` +
+          `nodes${symbol === species ? "" : `, where $f$ is ${species}`}, with the finest solution ` +
+          "interpolated linearly onto them, on one scale for " +
           `every grid, up to the largest difference, $${texNumber(largest, 2)}$. A ring marks ` +
           "each grid's largest."
       : "",
@@ -1734,7 +1790,7 @@ async function drawSnapshots() {
     if (difference) {
       const most = largestValue(difference);
       caption +=
-        `: $\\max\\lvert ${species}_{${levelName(level.level)}} - ${species}_{${finestName}} ` +
+        `: $\\max\\lvert {${symbol}}_{${levelName(level.level)}} - {${symbol}}_{${finestName}} ` +
         `\\rvert = ${Number.isFinite(most) ? texNumber(most, 2) : "\\infty"}$`;
     }
     setCaption(figures[i].querySelector("figcaption"), caption);
@@ -1850,15 +1906,184 @@ async function frame(species, index) {
   if (!frames.has(key)) {
     const path =
       `runs/${encodeURIComponent(name)}/frame` +
-      `?species=${encodeURIComponent(species)}&index=${index}`;
+      `?expression=${encodeURIComponent(species)}&index=${index}`;
     frames.set(key, new Float32Array(await (await api(path)).arrayBuffer()));
   }
   return frames.get(key);
 }
 
+// Show a species, or any expression of the model's. If it can't be evaluated, say why and leave
+// the plot as it was. Returns whether it is shown.
+async function showField(expression) {
+  const { name } = viewer;
+  $("viewer-error").textContent = "";
+  try {
+    await frame(expression, Number($("time").value));
+  } catch (error) {
+    if (viewer.name === name) $("viewer-error").textContent = error.message;
+    return false;
+  }
+  if (viewer.name !== name) return false;
+  viewer.shown = expression;
+  if ([...$("shown").options].some((option) => option.value === expression)) {
+    $("shown").value = expression;
+  }
+  drawColourbar();
+  await draw();
+  drawSnapshots();
+  showOverTime();
+  return true;
+}
+
+function chooseField() {
+  const own = $("shown").value === "";
+  $("expression").hidden = !own;
+  if (!own) return showField($("shown").value);
+  if (!$("expression").value) {
+    const [first] = viewer.outline.species;
+    $("expression").placeholder = `e.g. ${first}^2 or ${first}_x`;
+  }
+  $("expression").focus();
+}
+
+// The figure for the shown field at one output time.
+function figure(index, values, [lo, hi]) {
+  const { shown: label, colours, outline } = viewer;
+  return { axes: outline.axes, values, t: outline.t[index], label, lo, hi, colours };
+}
+
+const resultName = (what) => `${fileName(viewer.name)}-${fileName(what)}`;
+
+async function saveImage() {
+  const index = Number($("time").value);
+  const values = await frame(viewer.shown, index);
+  const canvas = document.createElement("canvas");
+  drawFigure(canvas, figure(index, values, colourRange(viewer.shown, values)));
+  const name = resultName(viewer.shown);
+  canvas.toBlob((image) => download(image, `${name}-t${index}.png`));
+}
+
+// Every output time on one colour scale, so that the scale doesn't flicker.
+async function saveAnimation() {
+  const { name, shown, outline } = viewer;
+  const saveAs = resultName(shown);
+  const every = [];
+  for (let k = 0; k < outline.t.length; k++) {
+    if (viewer.name !== name || viewer.shown !== shown) return;
+    $("save-animation").textContent = `Loading ${k + 1} of ${outline.t.length}`;
+    every.push(await frame(shown, k));
+  }
+  if (viewer.name !== name || viewer.shown !== shown) return;
+  const ranges = every.map((values) => colourRange(shown, values));
+  const range = Array.isArray(viewer.range) && shown === viewer.plot
+    ? viewer.range
+    : [Math.min(...ranges.map(([lo]) => lo)), Math.max(...ranges.map(([, hi]) => hi))];
+  const figures = every.map((values, k) => figure(k, values, range));
+  $("save-animation").textContent = "Recording: keep this page in view";
+  const video = await recordFrames(figures, FRAME_TIME);
+  download(video, `${saveAs}.${extension(video)}`);
+}
+
+async function saveValues() {
+  const index = Number($("time").value);
+  const name = `${resultName(viewer.shown)}-t${index}.csv`;
+  const query = `expression=${encodeURIComponent(viewer.shown)}&index=${index}`;
+  const response = await api(`runs/${encodeURIComponent(viewer.name)}/table?${query}`);
+  download(await response.blob(), name);
+}
+
+// Run one of the buttons that save results, which waits until it has finished.
+function saves(id, save) {
+  const button = $(id);
+  const label = button.textContent;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    $("viewer-error").textContent = "";
+    try {
+      await save();
+    } catch (error) {
+      $("viewer-error").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  });
+}
+
+// A measure of the shown field at every output time
+
+let historyRequest = 0; // only the latest request may update the plot
+let historyShown = null;
+
+async function showOverTime() {
+  const request = ++historyRequest;
+  const { name, shown } = viewer;
+  const reduce = $("history-measure").value;
+  const query = `expression=${encodeURIComponent(shown)}&reduce=${reduce}`;
+  let found;
+  try {
+    found = await getJson(`runs/${encodeURIComponent(name)}/history?${query}`);
+  } catch (error) {
+    if (request !== historyRequest) return;
+    historyShown = null;
+    $("history-plot").replaceChildren();
+    $("save-history").disabled = true;
+    $("history-note").textContent = error.message;
+    return;
+  }
+  if (request !== historyRequest) return;
+  const { values, scale } = found;
+  historyShown = { name: resultName(`${reduce}-${shown}`), t: found.t, values };
+  $("save-history").disabled = false;
+  const marks = found.t.map((t, k) => ({
+    x: t,
+    value: values[k],
+    title: `t = ${Number(t.toPrecision(4))}: ${values[k]?.toPrecision(6) ?? "undefined"}`,
+    select: async () => {
+      stopPlaying();
+      $("time").value = k;
+      await draw();
+      drawSnapshots();
+    },
+  }));
+  const of = shown.length > 20 ? "" : ` of ${shown}`;
+  drawPoints($("history-plot"), marks, "t", `${HISTORY_NAMES[reduce]}${of}`, true, 1e-9 * scale);
+  setProse($("history-note"), describeHistory(values, scale));
+}
+
+const HISTORY_NAMES = {
+  mean: "mean",
+  integral: "integral",
+  max: "maximum",
+  min: "minimum",
+  std: "standard deviation",
+};
+
+// How much a measure changes, as one that should be conserved shouldn't. `scale` is the size of
+// what it measures, since a mean of zero is only zero to within rounding of that.
+function describeHistory(values, scale) {
+  const found = values.filter((v) => v != null);
+  if (found.length < values.length) return "It is undefined or infinite at some times.";
+  const [lo, hi] = [Math.min(...found), Math.max(...found)];
+  if (lo === hi) return "It stays exactly the same.";
+  const change = (hi - lo) / scale;
+  if (change < 1e-3) {
+    const rounding = change < 1e-12 ? ", which is no more than rounding error" : "";
+    return `It varies by only $${texNumber(change, 2)}$ times the size of what is shown${rounding}.`;
+  }
+  return `It goes from $${texNumber(values[0])}$ to $${texNumber(values.at(-1))}$. Choose a point to see the solution then.`;
+}
+
+function saveHistory() {
+  const { name, t, values } = historyShown;
+  const rows = t.map((time, k) => `${time},${values[k] ?? "nan"}`);
+  const heading = `t,${$("history-measure").value}`;
+  download(new Blob([[heading, ...rows, ""].join("\n")], { type: "text/csv" }), `${name}.csv`);
+}
+
 async function draw() {
   const { name } = viewer;
-  const species = $("species").value;
+  const species = viewer.shown;
   const index = Number($("time").value);
   const values = await frame(species, index);
   if (viewer.name !== name) return;
@@ -1888,6 +2113,7 @@ function drawColourbar() {
   context.putImageData(image, 0, 0);
 }
 
+const FRAME_TIME = 100; // milliseconds
 let playing = false;
 
 function stopPlaying() {
@@ -1906,7 +2132,7 @@ async function play() {
     const next = Number($("time").value) + 1;
     if (next >= viewer.outline.t.length) return stopPlaying();
     $("time").value = next;
-    await Promise.all([draw(), new Promise((done) => setTimeout(done, 100))]);
+    await Promise.all([draw(), new Promise((done) => setTimeout(done, FRAME_TIME))]);
   }
 }
 
@@ -1983,8 +2209,8 @@ $("spec-file").addEventListener("change", (event) => {
 });
 for (const id of ["space", "method", "grid-type"]) $(id).addEventListener("change", showChoices);
 $("start").addEventListener("click", startRun);
-$("undo").addEventListener("click", () => travel(past, undone));
-$("redo").addEventListener("click", () => travel(undone, past));
+$("undo").addEventListener("click", () => travel(false));
+$("redo").addEventListener("click", () => travel(true));
 $("save-spec").addEventListener("click", saveSpec);
 $("spec-title").addEventListener("input", () => {
   record("title");
@@ -2055,11 +2281,16 @@ $("check-convergence").addEventListener("click", () => {
 for (const id of ["coarser", "finer"]) $(id).addEventListener("change", estimateCost);
 $("convergence-norm").addEventListener("change", () => check?.comparison && renderComparison());
 $("show-differences").addEventListener("change", drawSnapshots);
-$("species").addEventListener("change", async () => {
-  drawColourbar();
-  await draw();
-  drawSnapshots();
+$("shown").addEventListener("change", chooseField);
+$("expression").addEventListener("change", () => {
+  const expression = $("expression").value.trim();
+  if (expression) showField(expression);
 });
+$("history-measure").addEventListener("change", showOverTime);
+$("save-history").addEventListener("click", saveHistory);
+saves("save-image", saveImage);
+saves("save-animation", saveAnimation);
+saves("save-values", saveValues);
 $("time").addEventListener("input", draw);
 $("time").addEventListener("change", async () => {
   await draw();
