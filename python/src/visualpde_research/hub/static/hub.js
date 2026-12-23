@@ -36,6 +36,8 @@ const BACKEND_NAMES = { python: "Python", matlab: "MATLAB", julia: "Julia" };
 // The browser's schemes, which take a time step (docs/decisions/0007).
 const FIXED_STEP = ["forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4"];
 
+const takesSteps = (method) => FIXED_STEP.includes(method) || method === "symplectic";
+
 // What each method does and when it suits, in brief, with a page to read more.
 const WIKIPEDIA = "https://en.wikipedia.org/wiki/";
 const SPACES = {
@@ -70,6 +72,12 @@ const METHODS = {
     about:
       "solves the diffusion exactly and steps forward only the rest, so fast diffusion doesn't force it to take tiny steps. It picks each step's size to meet the tolerances. Often much the fastest choice when diffusion is fast or the grid is fine.",
     more: "Exponential_integrator",
+  },
+  symplectic: {
+    name: "The symplectic method",
+    about:
+      "keeps a wave's energy, or a quantum particle's total probability, within a fixed small range however long the run, where other methods let it drift. It takes fixed steps, which it can choose itself. Use it for long runs of models that conserve such a quantity, and check it with Over time below the result.",
+    more: "Symplectic_integrator",
   },
   forwardEuler: {
     name: "Forward Euler",
@@ -254,7 +262,7 @@ function runOptions() {
   if ($("grid-type").value) options.gridType = $("grid-type").value;
   if ($("space").value) options.space = $("space").value;
   const fields = { tEnd: "t-end", spacing: "spacing" };
-  if (FIXED_STEP.includes(solvingMethod())) fields.dt = "dt";
+  if (takesSteps(solvingMethod())) fields.dt = "dt";
   else Object.assign(fields, { rtol: "rtol", atol: "atol" });
   const start = Number(spec.time?.start ?? 0);
   const problems = [];
@@ -273,7 +281,7 @@ function runOptions() {
     if (input.validity.badInput) problem = `${name} must be a number.`;
     else if (value === null && key === "tEnd" && spec.time?.end == null) {
       problem = "This model runs until stopped in the browser, so give it an end time.";
-    } else if (value === null && key === "dt" && !defaultStep()) {
+    } else if (value === null && key === "dt" && !choosesStep() && !defaultStep()) {
       problem = `${name} is needed for this method.`;
     } else if (value !== null && key === "tEnd" && !(value > start)) {
       problem = `End time must be after the start time, ${start}.`;
@@ -472,7 +480,7 @@ async function openEditor(source, options) {
   choose($("method"), options.method === defaultMethod() ? "" : options.method);
   choose($("grid-type"), options.gridType === "vertex" ? "" : options.gridType);
   choose($("space"), options.space === "finiteDifference" ? "" : options.space);
-  $("dt").value = options.dt ?? defaultStep() ?? "";
+  $("dt").value = options.dt ?? (choosesStep() ? "" : defaultStep()) ?? "";
   for (const id of ["rtol", "atol"]) $(id).value = options[id] ?? spec.solver?.[id] ?? "";
   showNeeds();
   for (const id of NUMBERS) $(id).classList.remove("invalid");
@@ -488,6 +496,8 @@ const defaultMethod = () =>
   spec.solver?.method ?? (needs?.methods ? needs.methods[0] : "RK45");
 const solvingMethod = () => $("method").value || defaultMethod();
 const defaultStep = () => spec.solver?.dt ?? spec.provenance?.web?.dt;
+// The symplectic method picks its time step to suit the model, so the website's isn't used.
+const choosesStep = () => solvingMethod() === "symplectic";
 
 // Why a method or a space can't solve the model with the other choices made, if it can't.
 function unavailable(choice) {
@@ -543,8 +553,9 @@ function showNeeds() {
 
 // Fixed-step methods take a time step, and adaptive ones tolerances.
 function showStepping() {
-  const fixed = FIXED_STEP.includes(solvingMethod());
+  const fixed = takesSteps(solvingMethod());
   $("dt-label").hidden = !fixed;
+  $("dt").placeholder = choosesStep() ? "chosen to suit" : "";
   for (const label of document.querySelectorAll(".tolerance")) label.hidden = fixed;
   describeChoice($("space-about"), SPACES, $("space").value || "finiteDifference");
   describeChoice($("method-about"), METHODS, solvingMethod());
@@ -552,6 +563,11 @@ function showStepping() {
   if (solvingMethod() === "RK45" && needs?.unsuitable && !unavailable("ETDRK4")) {
     $("method-about").append(
       " This model also suits ETDRK4: try it if the diffusion is fast or the grid is fine.",
+    );
+  }
+  if (solvingMethod() === "RK45" && needs?.unsuitable && !unavailable("symplectic")) {
+    $("method-about").append(
+      " This model also suits the symplectic method: try it if the model conserves an energy and the run is long.",
     );
   }
 }
@@ -1886,6 +1902,7 @@ const METHOD_NAMES = {
   adamsBashforth2: "Adams–Bashforth 2",
   midpoint: "the midpoint method",
   rungeKutta4: "Runge–Kutta 4",
+  symplectic: "the symplectic method",
 };
 
 function colourTable(name, flip) {
@@ -2265,6 +2282,11 @@ $("spec-file").addEventListener("change", (event) => {
   if (file) chooseSpec(file);
 });
 for (const id of ["space", "method", "grid-type"]) $(id).addEventListener("change", showChoices);
+$("method").addEventListener("change", () => {
+  const usual = String(defaultStep() ?? "");
+  if (choosesStep() && $("dt").value === usual) $("dt").value = "";
+  else if (!choosesStep() && $("dt").value === "") $("dt").value = usual;
+});
 $("start").addEventListener("click", startRun);
 $("undo").addEventListener("click", () => travel(false));
 $("redo").addEventListener("click", () => travel(true));

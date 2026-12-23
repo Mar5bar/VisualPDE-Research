@@ -40,7 +40,13 @@ MAX_FINER = 3
 # above rounding error, or halves the time step of a method of known order.
 TIGHTER = 100
 SMALLEST_RTOL = 1e-13
-ORDERS = {"forwardEuler": 1, "adamsBashforth2": 2, "midpoint": 2, "rungeKutta4": 4}
+ORDERS = {
+    "forwardEuler": 1,
+    "adamsBashforth2": 2,
+    "midpoint": 2,
+    "rungeKutta4": 4,
+    "symplectic": 4,
+}
 
 
 class Runs:
@@ -315,8 +321,9 @@ class Runs:
         found = compare_solutions(Problem(spec), [ours, theirs])
         remaining = 1.0
         if "dt" in used:
-            order = ORDERS[used["method"]]
-            fine, coarse = (_step_errors(gaps, dt, order) for dt in (finer["dt"], used["dt"]))
+            fine, coarse = (
+                _step_errors(gaps, dt, used["method"]) for dt in (finer["dt"], used["dt"])
+            )
             remaining = 1 / (1 - fine / coarse)
         described["comparison"] = {
             "errors": {k: _finite(remaining * d[0]) for k, d in found.differences.items()},
@@ -443,8 +450,12 @@ def _levels(check: dict[str, Any]) -> dict[int, str]:
     return dict(enumerate(check["runs"]))  # the run, then half and a quarter of its spacing
 
 
-def _step_errors(gaps: np.ndarray, dt: float, order: int) -> float:
+def _step_errors(gaps: np.ndarray, dt: float, method: str) -> float:
     """Return the size of a fixed-step method's error, from the steps it takes over each gap."""
+    order = ORDERS[method]
+    if method == "symplectic":  # which divides each gap equally
+        steps = np.maximum(np.ceil(gaps / dt - 1e-9), 1)
+        return float(np.sum(steps * (gaps / steps) ** (order + 1)))
     whole = np.floor(gaps / dt + 1e-9)
     last = np.maximum(gaps - whole * dt, 0)
     return float(np.sum(whole * dt ** (order + 1) + last ** (order + 1)))

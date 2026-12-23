@@ -170,6 +170,10 @@ def test_python_and_matlab_agree(tmp_path):
         for space in ("finiteDifference", "spectral"):
             exponential = options | {"method": "ETDRK4", "space": space}
             cases[f"{path.stem}-{space}"] = (load(path), exponential, 1e-5)
+    for path in FIXTURES:
+        if path.stem in ("waveEquation1D", "quantumTunneling"):
+            options = {"method": "symplectic", "tEnd": 1, "outputTimes": [0.3, 1], "dt": 0.01}
+            cases[f"{path.stem}-symplectic"] = (load(path), options, 1e-9)
     cases["lopsided"] = (lopsided(), {"spacing": 1, "tEnd": 1, "outputTimes": [1]}, 1e-5)
     assert len(cases) > 70
 

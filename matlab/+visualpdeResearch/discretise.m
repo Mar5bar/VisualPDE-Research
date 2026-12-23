@@ -27,6 +27,10 @@ function ode = discretise(prob, spacing, options)
 %   empty for a spectral discretisation, whose Jacobian is full. ode.linear() returns the
 %   diffusion in its modes, as exponential integrators need: the rates of the modes and the
 %   functions toModes and fromModes. It is an error if the diffusion doesn't suit them.
+%   ode.separate() returns the two groups of species that a symplectic method needs, each with
+%   rates that depend only on the other, or is an error if there are none (docs/decisions/0016).
+%   Each has fields species, their indices, and nodes, where their unknowns are in y.
+%   ode.rhs(t, y, [], species) gives only the rates of the listed species.
 %   ode.quantity(expression, reduce) returns a function of t and y that reduces an expression in
 %   the spec's language to a number: its "mean", "integral", "max", "min" or "std" (standard
 %   deviation) over the domain.
@@ -555,16 +559,19 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
     end
 
-    function dydt = rhs(t, y, drawn)
+    function dydt = rhs(t, y, drawn, species)
         [env, cache] = state(t, y);
         for name = noisy
             env.("v_" + name) = 0;
-            if nargin > 2
+            if nargin > 2 && ~isempty(drawn)
                 env.("v_" + name) = drawn.(name);
             end
         end
+        if nargin < 4
+            species = dynamic;
+        end
         parts = cell(n, 1);
-        for ii = dynamic
+        for ii = species
             [rate, env, cache] = equation(env, cache, ii);
             for dd = dims
                 if boundaries{ii}(dd).periodic && split(dd)
@@ -577,7 +584,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             end
             parts{ii} = rate(masks{ii});
         end
-        dydt = vertcat(parts{dynamic});
+        dydt = vertcat(parts{species});
     end
 
     function measure = quantity(expression, reduce)
@@ -750,6 +757,76 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
     end
 
+    function groups = separate()
+        % Split the species into two groups, by what changes each one's rate. The rates are
+        % compared at a few states and times, as a dependence in the equations may vanish: a
+        % coefficient may be zero, or two terms cancel.
+        nodes = arrayfun(@(ii) offsets(ii) + 1:offsets(ii + 1), 1:n, UniformOutput=false);
+        drives = false(n);
+        wave = sin((1:numel(y0))'.^2);
+        reversed = flip(wave);
+        span = 1;
+        if ~isempty(tEnd)
+            span = tEnd - t0;
+        end
+        scales = max([1; abs(y0)]) * [0.1 1 10];
+        for step = 1:3
+            at = t0 + (step - 1) * span / 2;
+            before = y0 + scales(step) * wave;
+            rates = rhs(at, before);
+            for jj = dynamic
+                changed = before;
+                changed(nodes{jj}) = changed(nodes{jj}) + scales(step) * reversed(nodes{jj});
+                after = rhs(at, changed);
+                for ii = dynamic
+                    drives(ii, jj) = drives(ii, jj) || ...
+                        ~isequaln(rates(nodes{ii}), after(nodes{ii}));
+                end
+            end
+        end
+        own = find(diag(drives)', 1);
+        if ~isempty(own)
+            [entry, uses] = diffusionEntry(spec.diffusion{own, own}, grid.dimension, ...
+                @(text) compiled(text, everything, false));
+            coefficients = entry(~cellfun(@isempty, entry));
+            constant = isempty(uses) || all(isfield(base, "v_" + uses));
+            diffuses = ~isempty(coefficients) && ...
+                ~(constant && all(cellfun(@(c) all(c(base) == 0, "all"), coefficients)));
+            reason = "";
+            if diffuses
+                reason = ", which diffuses with coefficient " + ...
+                    strjoin(unique(string(spec.diffusion{own, own}), "stable"), " and ");
+            end
+            error("visualpdeResearch:notImplemented", ...
+                "A symplectic method needs each species' rate of change to depend only on other species, unlike that of %s%s.", ...
+                names(own), reason);
+        end
+        % Species that drive each other, in either direction, must be in different groups.
+        linked = drives | drives';
+        side = zeros(1, n);
+        for ii = dynamic
+            if side(ii) == 0
+                side(ii) = 1;
+            end
+            waiting = ii;
+            while ~isempty(waiting)
+                from = waiting(1);
+                near = find(linked(from, :));
+                waiting = [waiting(2:end) near(side(near) == 0)];
+                side(near(side(near) == 0)) = 3 - side(from);
+            end
+        end
+        [from, to] = find(linked);
+        if any(side(from) == side(to)) || ~any(side == 2)
+            error("visualpdeResearch:notImplemented", ...
+                "A symplectic method needs two groups of species, each driven only by the other.");
+        end
+        first = find(side == 1);
+        second = find(side == 2);
+        groups = struct("species", {first, second}, ...
+            "nodes", {[nodes{first}], [nodes{second}]});
+    end
+
     function value = constantIn(fn, uses, what)
         % Evaluate a coefficient that uses only constants.
         for name = uses
@@ -822,6 +899,7 @@ ode = struct( ...
     "fields", @fields, ...
     "jacSparsity", sparsity, ...
     "linear", @linear, ...
+    "separate", @separate, ...
     "quantity", @quantity, ...
     "noise", noise, ...
     "settle", settleHandle);

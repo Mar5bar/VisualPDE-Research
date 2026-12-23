@@ -25,7 +25,8 @@ These were found in the December 2026 setup audits and deliberately left for lat
 ## Solvers (both backends)
 
 - `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (`NavierStokes`, `differentialStiffness`).
-- Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly, and there are no symplectic integrators. The comparison between Python and MATLAB covers them on the two examples only, not the presets.
+- Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly. The comparison between Python and MATLAB covers them on the two examples only, not the presets.
+- `symplectic` (ADR 0016) suits only models whose species split into two groups that drive each other, 6 of the presets as they stand. Hamiltonian models that don't split, such as the nonlinear Schrödinger equation, would need an implicit method. Unlike the other methods, its default time step can differ between the backends by rounding.
 - In spectral space, integrals and means still use the trapezoidal rule, which is only second order for a species that is zero at the boundary. The hub's snapshots of a convergence check still interpolate linearly, so they overstate the differences between spectral solutions when the spacing doesn't divide every side.
 - The comparison between Python and MATLAB doesn't cover images, which the fixtures leave out. Each backend's own tests do.
 - `Int(...)` and white noise give a node on the edge of a mask its whole cell, whereas the finite differences treat a Neumann or Robin edge as passing through the last node. The mismatch is first order in the spacing, like the staircase itself (ADR 0010).
@@ -37,7 +38,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - Boundary values can't use derivatives (`u_x`), integrals or values elsewhere, and a Dirichlet value that depends on another species' Dirichlet value sees it before it is set.
 - Convergence checks (ADR 0007, ADR 0009) refine only in space, comparing the final times; the hub's check of the error in time (ADR 0015) is separate, and compares the final times too. The hub's checks halve the spacing at each level; other ratios lose the nesting of the grids (ADR 0009). Finer levels nest only when the spacing divides every side, and the comparison interpolates otherwise.
 - Each finer level of a convergence check has 4 times the nodes of the one before in 2D. With RK45, whose stable step shrinks like $h^2$, it does about 16 times the work: the hub's Gray–Scott example takes about 3 s, and its runs at half and a quarter of the spacing about 40 s and 10 minutes. BDF's cost per step grows faster than the number of nodes, as Python factorises with SciPy's serial SuperLU (ADR 0008). A check's runs also start at once, competing for the CPU; running them one after the other would help.
-- `atol = 0` works in Python but `ode15s` refuses it in MATLAB.
+- `atol = 0` works only with `ETDRK4`. SciPy's methods would never finish where the solution is zero, and MATLAB's refuse it.
 
 ## MATLAB
 

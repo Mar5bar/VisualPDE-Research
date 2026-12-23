@@ -57,4 +57,4 @@ Of the 232 presets, 137 suit spectral space and 119 suit `ETDRK4`. Other models 
 - Even and odd continuations are smooth only if the equation respects them. If its coefficients vary near a no-flux end, or a reaction isn't zero where the solution is, the accuracy near that end is limited to a fixed order. The spectrum check shows it as slow decay.
 - With $D$ varying in space, or depending on a species, spectral space still works with RK45 but is stiffer than finite differences.
 - Implicit BDF has a dense Jacobian in spectral space, so that pair is refused.
-- Symplectic integrators, also in WP3, need a design of their own.
+- Symplectic integrators, also in WP3, have a design of their own (ADR 0016).

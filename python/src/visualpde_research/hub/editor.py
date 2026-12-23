@@ -109,10 +109,11 @@ def _check_model(spec: dict[str, Any], needs: dict[str, Any]) -> dict[str, Any]:
 
 
 def _unsuitable(problem: Problem, ode: SemiDiscrete) -> dict[str, str]:
-    """Say why the choices that suit only some models don't suit this one (ADR 0013)."""
+    """Say why the choices that suit only some models don't suit this one (ADRs 0013 and 0016)."""
     choices: dict[str, Callable[[], Any]] = {
         "spectral": lambda: discretise(problem, spacing=COARSE, space="spectral"),
         "ETDRK4": ode.linear,
+        "symplectic": ode.separate,
     }
     reasons = {}
     for name, attempt in choices.items():

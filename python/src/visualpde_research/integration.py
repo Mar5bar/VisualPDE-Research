@@ -9,13 +9,19 @@ from typing import Any
 import numpy as np
 from scipy.integrate import solve_ivp
 
-from .discretisation import SemiDiscrete
+from .discretisation import Group, SemiDiscrete
 from .grid import Grid
 
 # solve_ivp's implicit methods, which take a Jacobian sparsity pattern.
 _IMPLICIT = {"BDF", "Radau"}
 # The browser's schemes, which take a fixed step dt (docs/decisions/0007).
 FIXED_STEP = ("forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4")
+# The method S6 of Blanes and Moan (2002, J. Comput. Appl. Math. 142, 313-330), as steps of
+# the first group of species (_DRIFT) between those of the second (_KICK).
+_DRIFT = (0.0792036964311957, 0.353172906049774, -0.0420650803577195)
+_DRIFT = (*_DRIFT, 1 - 2 * sum(_DRIFT), *_DRIFT[::-1])
+_KICK = (0.209515106613362, -0.143851773179818)
+_KICK = (*_KICK, 0.5 - sum(_KICK), 0.5 - sum(_KICK), *_KICK[::-1])
 
 
 @dataclass(frozen=True)
@@ -66,7 +72,8 @@ def solve(
         ``"RK45"`` (the default; docs/decisions/0008), ``"BDF"``, or one of the browser's
         fixed-step schemes ``"forwardEuler"``, ``"adamsBashforth2"``, ``"midpoint"`` and
         ``"rungeKutta4"``, or the exponential integrator ``"ETDRK4"``, for constant diffusion
-        on boxes (docs/decisions/0013). These mean the same in every backend
+        on boxes (docs/decisions/0013), or ``"symplectic"``, which takes fixed steps, for models
+        that conserve an energy (docs/decisions/0016). These mean the same in every backend
         (docs/decisions/0005-run-directory.md and 0007), or any other method of
         `scipy.integrate.solve_ivp`. A problem with a mask that changes in time needs a
         fixed-step scheme, and one with white noise needs ``"forwardEuler"``; they default
@@ -82,7 +89,8 @@ def solve(
     dt : float, optional
         The time step for the fixed-step schemes. Defaults to the spec's ``solver.dt``, then
         the step the web used (``provenance.web.dt``). A step is shortened to land on each
-        output time.
+        output time. The symplectic method instead divides the time between outputs into equal
+        steps of at most ``dt``, and by default chooses it from the model's fastest oscillation.
     quantities : dict, optional
         Numbers to compute at every output time: ``{name: {"expression": ..., "reduce": ...}}``,
         where ``reduce`` is ``"mean"``, ``"integral"``, ``"max"``, ``"min"`` or ``"std"`` (the
@@ -143,6 +151,13 @@ def solve(
             raise ValueError(f"{chosen} needs a time step: pass dt")
         options["dt"] = dt
         ys = _fixed_step(ode, times, dt, chosen)
+    elif chosen == "symplectic":
+        groups = ode.separate()
+        dt = _first(dt, hints.get("dt"))
+        if dt is None:
+            dt = _resolving_step(ode, groups, times[-1] - ode.t0)
+        options["dt"] = dt
+        ys = _symplectic(ode, groups, times, dt)
     else:
         tolerances: tuple[float, float] = (
             _first(rtol, hints.get("rtol"), 1e-6),
@@ -316,6 +331,72 @@ def _fixed_step(ode: SemiDiscrete, times: np.ndarray, dt: float, scheme: str) ->
                     f"{scheme} blew up at t = {t:g}: dt = {dt:g} may be too large to be stable"
                 )
         t = target  # so that rounding doesn't build up over many steps
+        out.append(y.copy())
+    return out
+
+
+def _resolving_step(ode: SemiDiscrete, groups: tuple[Group, Group], span: float) -> float:
+    """Return the time in which the model's fastest oscillation turns by one radian.
+
+    Near the initial state, u' = Av and v' = Bu for the two groups, so the fastest frequency is
+    the root of the largest eigenvalue of BA, found by the power method.
+    """
+    first, second = groups
+    t, y = ode.t0, ode.y0
+
+    def change(to: Group, of: Group, direction: np.ndarray) -> np.ndarray:
+        """Differentiate the rates of one group along a change in the other."""
+        size = np.abs(direction).max()
+        if size == 0:
+            return np.zeros(to.nodes.size)
+        step = 1e-6 * max(1.0, float(np.abs(y).max())) / size
+        moved = y.copy()
+        moved[of.nodes] += step * direction
+        rates = [ode.rhs(t, at, None, to.species) for at in (moved, y)]
+        return (rates[0] - rates[1]) / step
+
+    v = np.sin(np.arange(1.0, second.nodes.size + 1) ** 2)
+    growth = 0.0
+    for _ in range(50):
+        v = change(second, first, change(first, second, v / np.abs(v).max()))
+        growth = float(np.abs(v).max())
+        if not np.isfinite(growth):
+            raise ValueError("The symplectic method can't choose a time step here: pass dt")
+        if growth == 0:
+            break
+    return min(span, 1 / np.sqrt(growth)) if growth > 0 else span
+
+
+def _symplectic(
+    ode: SemiDiscrete, groups: tuple[Group, Group], times: np.ndarray, dt: float
+) -> list[np.ndarray]:
+    """Integrate with a fourth-order symplectic method (docs/decisions/0016)."""
+    first, second = groups
+    t, y = ode.t0, ode.y0.copy()
+    # Each group's rates depend on time as if it moved with the other group.
+    rate = ode.rhs(t, y, None, first.species)
+    out = []
+    for target in times:
+        gap = target - t
+        steps = int(np.ceil(gap / dt - 1e-9)) if gap > 1e-12 * max(1.0, abs(target)) else 0
+        for k in range(steps):
+            h = gap / steps
+            start = t + k * h
+            drifted = kicked = 0.0
+            for drift, kick in zip(_DRIFT, _KICK, strict=False):
+                y[first.nodes] += drift * h * rate
+                drifted += drift
+                y[second.nodes] += kick * h * ode.rhs(start + drifted * h, y, None, second.species)
+                kicked += kick
+                rate = ode.rhs(start + kicked * h, y, None, first.species)
+            # The next step starts with these rates, as the second group has stopped changing.
+            y[first.nodes] += _DRIFT[-1] * h * rate
+            if not np.isfinite(y).all():
+                raise RuntimeError(
+                    f"symplectic blew up at t = {start + h:g}: dt = {dt:g} may be too large to be "
+                    "stable"
+                )
+        t = target
         out.append(y.copy())
     return out
 

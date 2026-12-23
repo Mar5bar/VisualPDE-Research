@@ -7,8 +7,9 @@ function sol = solve(ode, options)
 %                  BDF mode), or one of
 %                  the browser's fixed-step schemes "forwardEuler", "adamsBashforth2",
 %                  "midpoint" and "rungeKutta4", or the exponential integrator "ETDRK4", for
-%                  constant diffusion on boxes. These mean the same in every backend
-%                  (docs/decisions/0005-run-directory.md, 0007 and 0013), or the name of another
+%                  constant diffusion on boxes, or "symplectic", which takes fixed steps, for
+%                  models that conserve an energy. These mean the same in every backend
+%                  (docs/decisions/0005-run-directory.md, 0007, 0013 and 0016), or the name of another
 %                  MATLAB ODE solver such as "ode23t". A problem with a mask that changes in
 %                  time needs a fixed-step scheme, and one with white noise needs
 %                  "forwardEuler"; they default to it (docs/decisions/0011).
@@ -19,7 +20,9 @@ function sol = solve(ode, options)
 %     rtol, atol   Tolerances for adaptive methods (1e-6 and 1e-9).
 %     dt           The time step for the fixed-step schemes: the spec's solver.dt, then the
 %                  step the web used (provenance.web.dt). A step is shortened to land on
-%                  each output time.
+%                  each output time. The symplectic method instead divides the time between
+%                  outputs into equal steps of at most dt, and by default chooses it from the
+%                  model's fastest oscillation.
 %
 %     quantities   Numbers to compute at every output time: a struct with a field per quantity,
 %                  each a struct with an expression and how to reduce it over the domain
@@ -97,6 +100,8 @@ if any(method == fixedSteps)
     end
     used.dt = dt;
     Y = fixedStep(ode, times, dt, method);
+elseif method == "symplectic"
+    [Y, used.dt] = visualpdeResearch.symplectic(ode, times, firstOf(options.dt, hint(hints, "dt")));
 else
     used.rtol = firstOf(options.rtol, hint(hints, "rtol"), 1e-6);
     used.atol = firstOf(options.atol, hint(hints, "atol"), 1e-9);

@@ -97,6 +97,14 @@ class LinearPart:
 
 
 @dataclass(frozen=True)
+class Group:
+    """Some of the dynamic species, by index, and where their unknowns are in ``y``."""
+
+    species: list[int]
+    nodes: np.ndarray
+
+
+@dataclass(frozen=True)
 class SemiDiscrete:
     """A problem semi-discretised in space: the ODE system ``dy/dt = rhs(t, y)``.
 
@@ -120,7 +128,8 @@ class SemiDiscrete:
         The initial values of the unknowns.
     rhs : callable
         ``rhs(t, y)``, the time derivatives of the unknowns. ``rhs(t, y, noise)`` adds the
-        white noise that ``noise`` drew.
+        white noise that ``noise`` drew. ``rhs(t, y, None, species)`` gives only the rates of
+        the listed species.
     fields : callable
         ``fields(t, y)``, the full field of every species (including boundary nodes), by name.
     jac_sparsity : scipy.sparse.csr_array or None
@@ -130,6 +139,9 @@ class SemiDiscrete:
     linear : callable
         ``linear()`` returns the `LinearPart` that exponential integrators need, or raises
         NotImplementedError if the problem's diffusion doesn't suit them.
+    separate : callable
+        ``separate()`` returns the two `Group` s of species that a symplectic method needs, each
+        with rates that depend only on the other, or raises NotImplementedError if there are none.
     noise : callable or None
         For a problem with white noise, ``noise()`` starts its random stream and returns
         ``draw(dt)``, which gives the noise for a step of length ``dt``.
@@ -159,6 +171,7 @@ class SemiDiscrete:
     fields: Callable[[float, np.ndarray], dict[str, np.ndarray]]
     jac_sparsity: scipy.sparse.csr_array | None
     linear: Callable[[], LinearPart]
+    separate: Callable[[], tuple[Group, Group]]
     expression: Callable[[str], Callable[[float, np.ndarray], np.ndarray]]
     unknowns: Callable[[dict[str, np.ndarray]], np.ndarray]
     quantity: Callable[[str, str], Callable[[float, np.ndarray], float]]
@@ -597,11 +610,16 @@ def discretise(
         env = state(t, y)
         return {s: env[s] for s in names}
 
-    def rhs(t: float, y: np.ndarray, noise: dict[str, np.ndarray] | None = None) -> np.ndarray:
+    def rhs(
+        t: float,
+        y: np.ndarray,
+        noise: dict[str, np.ndarray] | None = None,
+        species: list[int] | None = None,
+    ) -> np.ndarray:
         env = state(t, y)
         env |= noise or dict.fromkeys(noisy, 0.0)
         out = []
-        for i in dynamic:
+        for i in dynamic if species is None else species:
             rate = equation(env, i)
             for d in dims:
                 if boundaries[i][d].periodic and split[d]:
@@ -776,10 +794,72 @@ def discretise(
 
         return LinearPart(np.concatenate(rates), to_modes, from_modes)
 
+    def separate() -> tuple[Group, Group]:
+        """Split the species into two groups, by what changes each one's rate.
+
+        The rates are compared at a few states and times, as a dependence in the equations may
+        vanish: a coefficient may be zero, or two terms cancel.
+        """
+        blocks = {i: np.arange(offsets[i], offsets[i + 1]) for i in dynamic}
+        drives: dict[int, set[int]] = {i: set() for i in dynamic}
+        wave = np.sin(np.arange(1.0, y0.size + 1) ** 2)
+        size = max(1.0, float(np.abs(y0).max(initial=0)))
+        for k, scale in enumerate((0.1, 1, 10)):
+            t = t0 + k * ((t_end or t0 + 1) - t0) / 2
+            y = y0 + scale * size * wave
+            with np.errstate(all="ignore"):
+                before = rhs(t, y)
+                for j in dynamic:
+                    changed = y.copy()
+                    changed[blocks[j]] += scale * size * wave[::-1][blocks[j]]
+                    after = rhs(t, changed)
+                    for i in dynamic:
+                        same = np.array_equal(before[blocks[i]], after[blocks[i]], equal_nan=True)
+                        if not same:
+                            drives[i].add(j)
+        for i in dynamic:
+            if i in drives[i]:
+                own = diffusion[i][i]
+                entry = spec["diffusion"][i][i]
+                own_text = " and ".join(dict.fromkeys(entry)) if isinstance(entry, list) else entry
+                diffuses = any(
+                    c and not (base.keys() >= set(c.args) and np.all(c(base) == 0)) for c in own
+                )
+                raise NotImplementedError(
+                    "A symplectic method needs each species' rate of change to depend only on "
+                    f"other species, unlike that of {names[i]}"
+                    + (f", which diffuses with coefficient {own_text}" if diffuses else "")
+                )
+        # Species that drive each other, in either direction, must be in different groups.
+        side: dict[int, int] = {}
+        clash = False
+        for start in dynamic:
+            side.setdefault(start, 0)
+            stack = [start]
+            while stack:
+                i = stack.pop()
+                for j in dynamic:
+                    if j in drives[i] or i in drives[j]:
+                        if j not in side:
+                            side[j] = 1 - side[i]
+                            stack.append(j)
+                        clash |= side[j] == side[i]
+        if clash or len(set(side.values())) < 2:
+            raise NotImplementedError(
+                "A symplectic method needs two groups of species, each driven only by the other"
+            )
+
+        def group(which: int) -> Group:
+            species = [i for i in dynamic if side[i] == which]
+            return Group(species, np.concatenate([blocks[i] for i in species]))
+
+        return group(0), group(1)
+
     y0 = np.concatenate([initial[i][masks[i]] for i in dynamic])
     if moving is not None:
         y0 = settle(t0, y0)
     end = spec.get("time", {}).get("end")
+    t_end: float | None
     if end is None or isinstance(end, int | float):
         t_end = end
     else:
@@ -796,6 +876,7 @@ def discretise(
         rhs=rhs,
         fields=fields,
         linear=linear,
+        separate=separate,
         jac_sparsity=None
         if is_spectral
         else _jacobian_sparsity(

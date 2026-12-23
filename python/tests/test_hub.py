@@ -361,10 +361,15 @@ def test_checks_report_a_domain_without_a_size(ends):
 
 def test_checks_say_which_methods_do_not_suit_a_model():
     spec = example("heat-1d")
-    assert editor.check(spec)["needs"]["unsuitable"] == {}
+    unsuitable = editor.check(spec)["needs"]["unsuitable"]
+    assert list(unsuitable) == ["symplectic"]
+    assert "unlike that of T, which diffuses with coefficient k" in unsuitable["symplectic"]
     spec["diffusion"] = [["1 + T"]]
     unsuitable = editor.check(spec)["needs"]["unsuitable"]
-    assert list(unsuitable) == ["ETDRK4"] and "constant diffusion" in unsuitable["ETDRK4"]
+    assert list(unsuitable) == ["ETDRK4", "symplectic"]
+    assert "constant diffusion" in unsuitable["ETDRK4"]
+    wave = load(REPO / "fixtures" / "presets" / "waveEquation1D.json")
+    assert "symplectic" not in editor.check(wave)["needs"]["unsuitable"]
 
 
 def test_a_spectral_run_says_whether_the_grid_resolves_it(client):
@@ -621,9 +626,30 @@ def test_the_error_of_uneven_steps_is_estimated(dt):
         return y
 
     gaps, finer = np.full(10, 0.1), min(dt, 0.1) / 2
-    share = _step_errors(gaps, finer, 1) / _step_errors(gaps, dt, 1)
+    share = _step_errors(gaps, finer, "forwardEuler") / _step_errors(gaps, dt, "forwardEuler")
     estimate = (solved(finer) - solved(dt)) / (1 - share)
     assert estimate == pytest.approx(np.exp(-1) - solved(dt), rel=0.1)
+
+
+def test_a_time_check_measures_the_error_of_the_symplectic_method(client):
+    spec = load(REPO / "fixtures" / "presets" / "waveEquation1D.json")
+    spec["species"][0]["initialCondition"] = "cos(2*pi*x/L_x)"
+    spec["species"][1]["initialCondition"] = "0"
+    options = {"backend": "python", "spacing": 5, "tEnd": 100, "outputTimes": [0, 30, 100]}
+
+    def run(**more):
+        body = {"spec": spec, "options": options | more}
+        name = client.json("POST", "/api/runs", body)["name"]
+        assert client.wait(name, lambda r: r["state"] != "running" and r["state"] != "starting")
+        return name
+
+    name, exact = run(method="symplectic", dt=8), run(rtol=1e-12, atol=1e-14)
+    path = f"/api/runs/{name}/time-check"
+    check = client.json("POST", path)["run"]["name"]
+    client.wait(check, lambda r: r["state"] == "done")
+    ours, best = (results.field(client.workspace / n, "u", -1) for n in (name, exact))
+    error = client.json("GET", path)["comparison"]["errors"]["u"]
+    assert error == pytest.approx(np.abs(ours - best).max(), rel=0.1)
 
 
 def test_restarting_a_time_check_replaces_the_run_that_did_not_finish(client):
@@ -732,7 +758,7 @@ def test_checks_follow_the_extensions_as_they_are_typed():
         "images": [],
         "random": False,
         "methods": None,
-        "unsuitable": {},
+        "unsuitable": {"symplectic": needs["unsuitable"]["symplectic"]},
     }
     spec["species"][0]["initialCondition"] = "RANDN"
     needs = editor.check(spec)["needs"]
