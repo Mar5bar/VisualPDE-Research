@@ -13,6 +13,7 @@ import { drawFigure, extension, recordFrames } from "./figures.js";
 import { marked } from "./marked/marked.esm.js";
 import { CHANNEL, WAITING, take } from "./handoff.js";
 import { describeSweep, sweepPanels } from "./sweeps.js";
+import { timePanel } from "./timecheck.js";
 
 // The import page always opens at 127.0.0.1, and storage and channels are per origin.
 if (location.hostname === "localhost") {
@@ -132,6 +133,17 @@ const sweeps = sweepPanels({
   },
 });
 
+const timeCheck = timePanel({
+  api,
+  getJson,
+  setProse: (element, text) => setProse(element, text), // defined further down
+  texNumber,
+  duration,
+  describeProgress,
+  stopped: (run) => stoppedRun(run),
+  refreshRuns,
+});
+
 // Each view, and the header link that opens it, if any.
 const VIEWS = {
   settings: "settings-button",
@@ -152,6 +164,7 @@ function show(id, address = id, replace = false) {
     stopPlaying();
     resetConvergence();
     sweeps.reset();
+  timeCheck.reset();
     for (const link of $("runs").querySelectorAll(".selected")) {
       link.classList.remove("selected");
     }
@@ -1121,7 +1134,7 @@ async function refreshRuns() {
   listed = runs;
   // The list is rebuilt during runs, several times a second, so keep the keyboard's place in it.
   const focused = document.activeElement?.closest("#runs a")?.dataset.name;
-  // A convergence check's runs are listed under the run they check, coarsest first.
+  // The runs that check another are listed under it: its grids, coarsest first, then its time.
   const names = new Set(runs.map((run) => run.name));
   const checked = new Map();
   for (const run of runs.filter((run) => names.has(run.checkOf))) {
@@ -1137,11 +1150,14 @@ async function refreshRuns() {
         if (check) {
           const list = document.createElement("ul");
           list.className = "check-runs";
-          list.setAttribute("aria-label", "Its convergence check");
-          check.sort((a, b) => a.level - b.level);
+          list.setAttribute("aria-label", "Its checks");
+          check.sort((a, b) => (a.level ?? Infinity) - (b.level ?? Infinity));
           for (const refined of check) {
             const child = document.createElement("li");
-            child.append(runLink(refined, prose(`Spacing $${levelName(refined.level)}$`)));
+            child.append(runLink(
+              refined,
+              prose(refined.level === null ? "Error in time" : `Spacing $${levelName(refined.level)}$`),
+            ));
             list.append(child);
           }
           item.append(list);
@@ -1254,6 +1270,7 @@ async function openRun(name, replace = false) {
   stopPlaying();
   resetConvergence();
   sweeps.reset();
+  timeCheck.reset();
   show("run", `run/${name}`, replace);
   $("viewer").hidden = true;
   $("log-details").open = false;
@@ -1290,7 +1307,12 @@ async function openRun(name, replace = false) {
   if (run.bounds) setProse($("run-domain"), `Domain: ${lowerFirst(describeDomain(run.bounds, masked))}`);
   $("run-check").hidden = !run.checkOf;
   if (run.checkOf) {
-    setProse($("run-check-level"), `$${levelName(run.level)}$`);
+    setProse(
+      $("run-check-level"),
+      run.level === null
+        ? "This run checks the error in time of"
+        : `A run at spacing $${levelName(run.level)}$ for the convergence check of`,
+    );
     $("run-check-of").href = `#run/${run.checkOf}`;
     $("run-check-of").textContent = `the run started ${started(run.checkOf)}`;
     $("run-check-of").onclick = (event) => {
@@ -1380,6 +1402,7 @@ async function showResult(name, run) {
   }
   if (current === name && !run.checkOf) {
     showConvergence(name);
+    timeCheck.setUp(name, outline.attributes.wallTime);
     sweeps.setUp(name, run, outline.attributes.wallTime, state);
   }
 }
@@ -1992,10 +2015,19 @@ async function saveValues() {
   download(await response.blob(), name);
 }
 
+// Every output time, as a folder of CSV files in a ZIP archive.
+async function saveEveryTime() {
+  const name = resultName(viewer.shown);
+  $("save-all").textContent = "Preparing the files…";
+  const query = `expression=${encodeURIComponent(viewer.shown)}`;
+  const response = await api(`runs/${encodeURIComponent(viewer.name)}/tables?${query}`);
+  download(await response.blob(), `${name}.zip`);
+}
+
 // Run one of the buttons that save results, which waits until it has finished.
 function saves(id, save) {
   const button = $(id);
-  const label = button.textContent;
+  const label = button.textContent.trim();
   button.addEventListener("click", async () => {
     button.disabled = true;
     $("viewer-error").textContent = "";
@@ -2291,6 +2323,7 @@ $("save-history").addEventListener("click", saveHistory);
 saves("save-image", saveImage);
 saves("save-animation", saveAnimation);
 saves("save-values", saveValues);
+saves("save-all", saveEveryTime);
 $("time").addEventListener("input", draw);
 $("time").addEventListener("change", async () => {
   await draw();

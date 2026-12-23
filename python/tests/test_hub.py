@@ -1,9 +1,11 @@
 import http.client
+import io
 import json
 import re
 import shutil
 import threading
 import time
+import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -520,6 +522,64 @@ def test_the_runs_folder_opens_in_the_file_manager(client, monkeypatch):
     monkeypatch.setattr(server.subprocess, "Popen", lambda args, **_: opened.append(args))
     client.json("POST", "/api/workspace/show")
     assert opened == [[opened[0][0], str(client.workspace)]]
+
+
+def finished(client, options) -> str:
+    body = {"spec": example("heat-1d"), "options": {"backend": "python", "spacing": 0.1} | options}
+    name = client.json("POST", "/api/runs", body)["name"]
+    client.wait(name, lambda r: r["state"] == "done")
+    return name
+
+
+@pytest.mark.parametrize(
+    ("options", "finer"),
+    [
+        ({"rtol": 1e-4, "atol": 1e-6}, {"rtol": 1e-6, "atol": 1e-8}),
+        ({"method": "forwardEuler", "dt": 1e-3}, {"dt": 5e-4}),
+    ],
+)
+def test_a_time_check_measures_the_error_in_time(client, options, finer):
+    name = finished(client, options)
+    path = f"/api/runs/{name}/time-check"
+    assert client.json("GET", path)["run"] is None
+    run = client.json("POST", path)["run"]["name"]
+    assert client.wait(run, lambda r: r["state"] == "done")["options"].items() >= finer.items()
+    assert client.json("POST", path)["run"]["name"] == run  # it has one, so none is made
+
+    exact = finished(client, {"rtol": 1e-11, "atol": 1e-13})
+    ours, best = (
+        np.frombuffer(client.request("GET", f"/api/runs/{n}/frame?expression=T&index=-1")[1], "<f4")
+        for n in (name, exact)
+    )
+    comparison = client.json("GET", path)["comparison"]
+    assert comparison["errors"]["T"] == pytest.approx(np.abs(ours - best).max(), rel=0.05, abs=1e-7)
+    assert 0 < comparison["rmsErrors"]["T"] < comparison["errors"]["T"] < comparison["scales"]["T"]
+
+    listed = {r["name"]: r for r in client.json("GET", "/api/runs")}
+    assert listed[run]["checkOf"] == name and listed[run]["level"] is None
+    assert sorted(client.json("POST", f"/api/runs/{name}/delete")["deleted"]) == [name, run]
+
+
+def test_a_time_check_needs_tolerances_it_can_tighten(client):
+    name = finished(client, {"rtol": 1e-12, "atol": 1e-13})
+    path = f"/api/runs/{name}/time-check"
+    assert "rounding" in client.json("GET", path)["refused"]
+    assert client.request("POST", path)[0] == 400
+
+
+def test_every_output_time_can_be_saved_at_once(client):
+    name = finished(client, {"outputTimes": [0, 0.05, 0.1]})
+    path = f"/api/runs/{name}"
+    status, content = client.request("GET", f"{path}/tables?expression=T_x")
+    assert status == 200
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        files = {n: archive.read(n) for n in archive.namelist()}
+    assert files.pop(f"{name}/times.csv") == b"file,t\n0.csv,0\n1.csv,0.05\n2.csv,0.1\n"
+    assert files == {
+        f"{name}/{k}.csv": client.request("GET", f"{path}/table?expression=T_x&index={k}")[1]
+        for k in range(3)
+    }
+    assert client.request("GET", f"{path}/tables?expression=mystery")[0] == 400
 
 
 def test_deleting_a_run_deletes_its_convergence_check(client):

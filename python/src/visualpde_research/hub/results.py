@@ -6,9 +6,10 @@ import csv
 import functools
 import io
 import json
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import IO, Any, TypeVar, cast
 
 import h5py
 import numpy as np
@@ -99,7 +100,27 @@ def history(directory: Path, expression: str, reduce: str) -> dict[str, Any]:
 def table(directory: Path, expression: str, index: int) -> str:
     """Write an expression at one output time as CSV, with a row for each node."""
     axes = [np.asarray(a) for a in outline(directory / "result.h5")["axes"]]
-    values = field(directory, expression, index)
+    return _csv(axes, expression, field(directory, expression, index))
+
+
+def write_tables(directory: Path, expression: str, file: IO[bytes]) -> None:
+    """Write a ZIP archive of an expression as CSV, with a file for each output time.
+
+    ``times.csv`` gives the time of each file. All are in one folder, named after the run.
+    """
+    found = outline(directory / "result.h5")
+    axes = [np.asarray(a) for a in found["axes"]]
+    digits = len(str(len(found["t"]) - 1))
+    names = [f"{k:0{digits}}.csv" for k in range(len(found["t"]))]
+    with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        times = "".join(f"{n},{t:.12g}\n" for n, t in zip(names, found["t"], strict=True))
+        archive.writestr(f"{directory.name}/times.csv", "file,t\n" + times)
+        for k, name in enumerate(names):
+            text = _csv(axes, expression, field(directory, expression, k))
+            archive.writestr(f"{directory.name}/{name}", text)
+
+
+def _csv(axes: list[np.ndarray], expression: str, values: np.ndarray) -> str:
     # The last axis varies fastest in the fields, and the first in the columns.
     coordinates = np.meshgrid(*axes[::-1], indexing="ij")[::-1]
     text = io.StringIO()

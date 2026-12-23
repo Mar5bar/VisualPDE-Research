@@ -7,9 +7,11 @@ import json
 import mimetypes
 import os
 import secrets
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import webbrowser
 from http import HTTPStatus
@@ -197,6 +199,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(runs.convergence(name))
             case "GET", ["runs", name, "convergence"]:
                 self._json(runs.convergence(name))
+            case "POST", ["runs", name, "time-check"]:
+                runs.check_time(name, lambda: self._executable(runs.options(name)))
+                self._json(runs.time_check(name))
+            case "GET", ["runs", name, "time-check"]:
+                self._json(runs.time_check(name))
             case "POST", ["runs", name, "delete"]:
                 self._json({"deleted": runs.delete(name)})
             case "POST", ["runs", name, "cancel"]:
@@ -226,6 +233,14 @@ class Handler(BaseHTTPRequestHandler):
                 expression, index = self.query["expression"], int(self.query["index"])
                 table = results.table(runs.directory(name), expression, index)
                 self._send(HTTPStatus.OK, "text/csv; charset=utf-8", table.encode())
+            case "GET", ["runs", name, "tables"]:
+                # On disk rather than in memory, as fine grids make large files.
+                with tempfile.TemporaryFile() as file:
+                    results.write_tables(runs.directory(name), self.query["expression"], file)
+                    size = file.tell()
+                    file.seek(0)
+                    self._start(HTTPStatus.OK, "application/zip", size)
+                    shutil.copyfileobj(file, self.wfile)
             case _:
                 self._not_found()
 
@@ -346,13 +361,16 @@ class Handler(BaseHTTPRequestHandler):
         self._error(HTTPStatus.NOT_FOUND, f"Nothing at {self.path}")
 
     def _send(self, status: HTTPStatus, kind: str, content: bytes) -> None:
+        self._start(status, kind, len(content))
+        self.wfile.write(content)
+
+    def _start(self, status: HTTPStatus, kind: str, length: int) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
-        self.wfile.write(content)
 
 
 def _range(spec: dict[str, Any]) -> list[float] | str:

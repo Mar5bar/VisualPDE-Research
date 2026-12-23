@@ -36,6 +36,11 @@ CANCEL_GRACE = 10  # seconds a backend has to stop before it is killed
 # MAX_FINER, the run itself being level 0 (ADR 0009).
 MAX_COARSER = 2
 MAX_FINER = 3
+# A check of the error in time (ADR 0015) divides the tolerances by this, while they stay well
+# above rounding error, or halves the time step of a method of known order.
+TIGHTER = 100
+SMALLEST_RTOL = 1e-13
+ORDERS = {"forwardEuler": 1, "adamsBashforth2": 2, "midpoint": 2, "rungeKutta4": 4}
 
 
 class Runs:
@@ -114,11 +119,7 @@ class Runs:
         the grids nest, and at least four. On the web grid it must have at least four cells.
         """
         if name not in self.refinable:
-            summary = self.summary(name)
-            if summary["sweep"]:
-                raise ValueError("Check the convergence of a single run, rather than a sweep")
-            if summary["state"] != "done":
-                raise ValueError("Only a finished run's convergence can be checked")
+            self._finished(name)
             directory = self.directory(name)
             spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
             options = self.options(name)
@@ -143,6 +144,13 @@ class Runs:
                 coarsest = level
             self.refinable[name] = (spacing, coarsest)
         return self.refinable[name]
+
+    def _finished(self, name: str) -> None:
+        summary = self.summary(name)
+        if summary["sweep"]:
+            raise ValueError("Check a single run, rather than a sweep")
+        if summary["state"] != "done":
+            raise ValueError("Only a finished run can be checked")
 
     def check_convergence(
         self, name: str, coarser: int, finer: int, executable: Callable[[], str]
@@ -197,8 +205,8 @@ class Runs:
         spec = json.loads((self.directory(name) / "spec.json").read_text(encoding="utf-8"))
         if "whiteNoise" in used_features(spec):
             return (
-                "This model has white noise, which is drawn afresh on every grid, so solutions "
-                "on different grids can't be compared."
+                "This model has white noise, which is drawn afresh on every grid and at every "
+                "step, so solutions with different ones can't be compared."
             )
         return None
 
@@ -256,8 +264,62 @@ class Runs:
             return described | {"comparison": comparison}
         return described | {"comparison": check["comparison"]}
 
+    def check_time(self, name: str, executable: Callable[[], str]) -> None:
+        """Start the run that checks a finished run's error in time, unless it has one."""
+        with self.lock:
+            described = self.time_check(name)
+            if reason := described.get("refused"):
+                raise ValueError(reason)
+            run = described["run"]
+            if run is not None and run["state"] not in ("new", "failed", "cancelled"):
+                return
+            directory = self.directory(name)
+            spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+            finer = self.create(spec, self.options(name) | described["finer"])
+            _write_json(directory / "time-check.json", {"run": finer})
+            self.start(finer, executable())
+
+    def time_check(self, name: str) -> dict[str, Any]:
+        """Describe the check of a run's error in time: its run, then the errors when done.
+
+        The errors are at the end time. For a fixed-step method they allow for the error that
+        remains with half the step, which is known from the method's order.
+        """
+        self._finished(name)
+        if reason := self.uncheckable(name):
+            return {"refused": reason}
+        directory = self.directory(name)
+        _, _, used, _ = read_outline(directory / "result.h5")
+        if "dt" in used:
+            finer = {"dt": used["dt"] / 2}
+        elif used["rtol"] < TIGHTER * SMALLEST_RTOL:
+            return {"refused": "This run's tolerances are too close to rounding error to tighten."}
+        else:
+            finer = {key: used[key] / TIGHTER for key in ("rtol", "atol")}
+        run = (_read_json(directory / "time-check.json") or {}).get("run")
+        described: dict[str, Any] = {"finer": finer, "run": None, "comparison": None}
+        if run is None or not self.exists(run):
+            return described
+        described["run"] = self.summary(run)
+        if described["run"]["state"] != "done":
+            return described
+        ours, theirs = _final(directory), _final(self.directory(run))
+        spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+        found = compare_solutions(Problem(spec), [ours, theirs])
+        gain = 2 ** ORDERS[used["method"]] if "dt" in used else np.inf
+        remaining = 1 / (1 - 1 / gain)
+        described["comparison"] = {
+            "errors": {k: _finite(remaining * d[0]) for k, d in found.differences.items()},
+            "rmsErrors": {k: _finite(remaining * d[0]) for k, d in found.rms_differences.items()},
+            "scales": {k: _finite(np.nanmax(np.abs(v[-1]))) for k, v in theirs.fields.items()},
+        }
+        return described
+
     def checks(self) -> dict[str, dict[str, Any]]:
-        """Map each run made for another's convergence check to that run, and its level."""
+        """Map each run made to check another to that run, and its level in a grid check.
+
+        The run of a check in time has no level.
+        """
         found = {}
         for name in self.names():
             path = self.workspace / name / "convergence.json"
@@ -265,6 +327,8 @@ class Runs:
                 for level, run in _levels(json.loads(path.read_text(encoding="utf-8"))).items():
                     if run != name:
                         found[run] = {"checkOf": name, "level": level}
+            if finer := _read_json(self.workspace / name / "time-check.json"):
+                found[finer["run"]] = {"checkOf": name, "level": None}
         return found
 
     def cancel(self, name: str) -> None:
@@ -287,13 +351,15 @@ class Runs:
             process.wait()
 
     def delete(self, name: str) -> list[str]:
-        """Delete a run's folder, and those of its convergence check's runs; list them."""
+        """Delete a run's folder, and those of its checks' runs; list them."""
         with self.lock:
             path = self.directory(name) / "convergence.json"
             check = _levels(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else {}
-            names = [name, *(n for n in check.values() if n != name and self.exists(n))]
+            finer = _read_json(self.directory(name) / "time-check.json") or {}
+            made = [*check.values(), finer.get("run")]
+            names = [name, *(n for n in made if n != name and self.exists(n))]
             if any(self.summary(n)["state"] in ("starting", "running") for n in names):
-                raise ValueError("Stop the run, and its convergence check, before deleting it")
+                raise ValueError("Stop the run, and its checks, before deleting it")
             for n in names:
                 shutil.rmtree(self.directory(n))
                 self.processes.pop(n, None)

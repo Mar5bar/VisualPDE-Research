@@ -282,8 +282,8 @@
         <p class="soft small" id="run-details"></p>
         <p class="small" id="run-domain"></p>
         <p class="soft small" id="run-check" hidden>
-          A run at spacing <span id="run-check-level"></span> for the
-          convergence check of <a href="#" id="run-check-of"></a>.
+          <span id="run-check-level"></span>
+          <a href="#" id="run-check-of"></a>.
         </p>
         <div class="run-status">
           <span id="run-state"></span>
@@ -333,7 +333,10 @@
           <div class="controls">
             <button id="save-image">Save image</button>
             <button id="save-animation">Save animation</button>
-            <button id="save-values">Save values (CSV)</button>
+            <button id="save-values" title="The values at the shown time">Save values (CSV)</button>
+            <button id="save-all" title="The values at every time: a folder of CSV files, zipped">
+              Save every time (ZIP)
+            </button>
           </div>
           <p class="soft small" id="numerics"></p>
           <p class="small" id="resolution"></p>
@@ -469,6 +472,24 @@
               <p class="soft small" id="differences-key"></p>
             </div>
             <div id="convergence-snapshots" class="snapshots"></div>
+          </div>
+          <div id="time-check" class="panel" hidden>
+            <h3>
+              Error in time
+              <a class="help-link" href="#" data-help="numerics"
+                >More about the error in time</a
+              >
+            </h3>
+            <p class="soft small">
+              Solves the model once more on the same grid, taking more care over
+              the time stepping, to measure this run's error in time. The
+              convergence check above measures its error in space.
+            </p>
+            <div id="time-check-setup">
+              <button id="check-time">Check the error in time</button>
+            </div>
+            <p class="small" id="time-check-state" role="status"></p>
+            <ul class="small" id="time-check-results"></ul>
           </div>
           <div id="sweep-setup" class="panel" hidden>
             <h3>

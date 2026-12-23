@@ -74,7 +74,13 @@ The editor describes the method you choose. In more detail:
 
 RK45, BDF and ETDRK4 choose each step to keep the error it makes below about $\mathrm{rtol} \, \lvert u \rvert + \mathrm{atol}$ at each point. The **relative tolerance** (rtol) limits the error as a fraction of the solution, so $10^{-6}$ asks for about six correct digits. The **absolute tolerance** (atol) takes over where the solution is close to zero, so set it well below the smallest value that matters to you.
 
-These limits apply to a single step, and errors build up over many, so the error at the end can be larger. To see whether it matters, make both ten times smaller, run again and compare. Smaller tolerances take more steps, but on most grids the error in space is much the larger, so they rarely improve the solution. The browser's methods use the time step instead.
+These limits apply to a single step, and errors build up over many, so the error at the end can be larger. To see whether it matters, use **Check the error in time** below the result. Smaller tolerances take more steps, but on most grids the error in space is much the larger, so they rarely improve the solution. The browser's methods use the time step instead.
+
+### Checking the error in time
+
+**Check the error in time**, below a result, solves the model once more on the same grid and compares the two solutions at the end time. With RK45, BDF or ETDRK4 the second solve uses tolerances 100 times smaller, so nearly all of the difference is the first run's error. With one of the browser's methods it uses half the time step $\Delta t$: the error of a method of order $p$ shrinks by $2^p$, so the run's error is $2^p / (2^p - 1)$ times the difference.
+
+This is the error in time alone. **Check convergence** measures the error from the grid. There is little to gain from making one much smaller than the other, so spend your computing time on the larger.
 
 ### Choosing a method
 
