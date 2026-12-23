@@ -38,7 +38,7 @@ To see what the hub does before setting up a model of your own, press **Open an 
 The run's page shows its progress, and then the solution, which you can play or scrub through in time.
 
 - **Show** chooses a species, or any expression in the model's own language, such as `u^2 + v^2` or `u_x`.
-- **Save image** gives the solution at the shown time with axes and a colour scale, **Save animation** gives every time as a video, and **Save values** gives the numbers. **Save every time** gives the numbers at all the output times: a ZIP archive with a CSV file for each, and `times.csv`, which says when each file is. The video uses one colour scale throughout, and is recorded as it plays, so keep the page in view.
+- **Save image** gives the solution at the shown time with axes and a colour scale, **Save animation** gives every time as a video, and **Export current time** gives the values of every variable then, as a CSV file. **Export all values** does so for all the output times: a ZIP archive with a CSV file for each, and `times.csv`, which says when each file is. The video uses one colour scale throughout, and is recorded as it plays, so keep the page in view.
 - **Over time** plots the mean, integral or extremes of what is shown. If your model should conserve something, such as its total mass, show it here to see how well the solution does.
 
 **Edit and rerun** opens a copy of a run's model and settings; starting it makes a new run, so earlier results are never changed. To solve the model for many parameter values, see [Sweeps and sensitivity](sweeps.md).

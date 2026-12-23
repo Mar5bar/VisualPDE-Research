@@ -1440,7 +1440,7 @@ async function showResult(name, run) {
   }
   if (current === name && !run.checkOf) {
     showConvergence(name);
-    timeCheck.setUp(name, outline.attributes.wallTime);
+    timeCheck.setUp(name, outline.attributes);
     sweeps.setUp(name, run, outline.attributes.wallTime, state);
   }
 }
@@ -2066,7 +2066,7 @@ async function saveAnimation() {
 
 async function saveValues() {
   const index = Number($("time").value);
-  const name = `${resultName(viewer.shown)}-t${index}.csv`;
+  const name = `${fileName(viewer.name)}-t${index}.csv`;
   const query = `expression=${encodeURIComponent(viewer.shown)}&index=${index}`;
   const response = await api(`runs/${encodeURIComponent(viewer.name)}/table?${query}`);
   download(await response.blob(), name);
@@ -2074,7 +2074,7 @@ async function saveValues() {
 
 // Every output time, as a folder of CSV files in a ZIP archive.
 async function saveEveryTime() {
-  const name = resultName(viewer.shown);
+  const name = fileName(viewer.name);
   $("save-all").textContent = "Preparing the files…";
   const query = `expression=${encodeURIComponent(viewer.shown)}`;
   const response = await api(`runs/${encodeURIComponent(viewer.name)}/tables?${query}`);
@@ -2122,7 +2122,7 @@ async function showOverTime() {
   }
   if (request !== historyRequest) return;
   const { values, scale } = found;
-  historyShown = { name: resultName(`${reduce}-${shown}`), reduce, t: found.t, values };
+  historyShown = { name, shown, reduce, found };
   $("save-history").disabled = false;
   const marks = found.t.map((t, k) => ({
     x: t,
@@ -2167,11 +2167,23 @@ function describeHistory(values, scale) {
   );
 }
 
-function saveHistory() {
-  const { name, reduce, t, values } = historyShown;
-  const rows = t.map((time, k) => `${time},${values[k] ?? "nan"}`);
-  const heading = `t,${reduce}`;
-  download(new Blob([[heading, ...rows, ""].join("\n")], { type: "text/csv" }), `${name}.csv`);
+// The measure of every species, and of the shown expression if it isn't one.
+async function saveHistory() {
+  if (!historyShown) return;
+  const { name, shown, reduce, found } = historyShown;
+  const columns = [...new Set([...viewer.outline.species, shown])];
+  $("save-history").textContent = "Preparing the file…";
+  const measured = await Promise.all(
+    columns.map(async (column) => {
+      if (column === shown) return found.values;
+      const query = `expression=${encodeURIComponent(column)}&reduce=${reduce}`;
+      return (await getJson(`runs/${encodeURIComponent(name)}/history?${query}`)).values;
+    }),
+  );
+  const heading = ["t", ...columns.map((c) => `"${reduce}(${c.replaceAll('"', '""')})"`)];
+  const rows = found.t.map((t, k) => [t, ...measured.map((values) => values[k] ?? "nan")]);
+  const text = [heading, ...rows, ""].map(String).join("\n");
+  download(new Blob([text], { type: "text/csv" }), `${fileName(name)}-${reduce}.csv`);
 }
 
 let drawRequest = 0; // only the latest frame asked for may be drawn
@@ -2386,11 +2398,11 @@ $("show-differences").addEventListener("change", drawSnapshots);
 $("shown").addEventListener("change", chooseField);
 $("expression").addEventListener("change", showTyped);
 $("history-measure").addEventListener("change", showOverTime);
-$("save-history").addEventListener("click", saveHistory);
 saves("save-image", saveImage);
 saves("save-animation", saveAnimation);
 saves("save-values", saveValues);
 saves("save-all", saveEveryTime);
+saves("save-history", saveHistory);
 $("time").addEventListener("input", draw);
 $("time").addEventListener("change", async () => {
   await draw();

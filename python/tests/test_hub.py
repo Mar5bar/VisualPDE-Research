@@ -422,9 +422,9 @@ def test_a_result_can_show_any_expression_and_its_history(client):
     assert np.frombuffer(shown("u_x"), "<f4").any()
 
     lines = shown("u - 2*v", "table").decode().splitlines()
-    assert lines[0] == "x,y,u - 2*v" and len(lines) == u.size + 1
+    assert lines[0] == "x,y,u,v,u - 2*v" and len(lines) == u.size + 1
     rows = np.array([[float(c) for c in line.split(",")] for line in lines[1:]])
-    np.testing.assert_allclose(rows[:, 2], both, atol=1e-6)
+    np.testing.assert_allclose(rows[:, 2:], np.transpose([u, v, both]), atol=1e-6)
     assert rows[1, 0] > rows[0, 0] and rows[1, 1] == rows[0, 1]
 
     path = f"/api/runs/{name}/history?expression=u&reduce="
@@ -708,6 +708,23 @@ def test_every_output_time_can_be_saved_at_once(client):
         for k in range(3)
     }
     assert client.request("GET", f"{path}/tables?expression=mystery")[0] == 400
+
+
+def test_exports_include_every_species(client):
+    options = {"backend": "python", "spacing": 25, "tEnd": 1}
+    body = {"spec": example("gray-scott-2d"), "options": options}
+    name = client.json("POST", "/api/runs", body)["name"]
+    client.wait(name, lambda r: r["state"] == "done")
+
+    def exported(shown):
+        path = f"/api/runs/{name}/table?expression={shown}&index=-1"
+        return client.request("GET", path)[1].decode().splitlines()
+
+    assert exported("u") == exported("v")
+    heading, *rows = exported("u*v")
+    assert heading == "x,y,u,v,u*v"
+    values = np.array([[float(v) for v in row.split(",")] for row in rows])
+    np.testing.assert_allclose(values[:, 4], values[:, 2] * values[:, 3], atol=1e-11)
 
 
 def test_deleting_a_run_deletes_its_convergence_check(client):

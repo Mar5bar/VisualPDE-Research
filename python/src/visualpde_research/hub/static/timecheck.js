@@ -3,6 +3,25 @@
 
 const $ = (id) => document.getElementById(id);
 
+// A smaller relative difference than this is only rounding error.
+const SAME = 1e-12;
+// The answer to whether the run was accurate enough, from the best to the worst.
+const [GOOD, FAIR, UNKNOWN, POOR] = [0, 1, 2, 3];
+const VERDICTS = {
+  [GOOD]:
+    "✓ Yes, this run's time stepping was accurate enough for most purposes: solving more " +
+    "carefully barely changed the answer.",
+  [FAIR]:
+    "This run's time stepping was fairly accurate, but solving more carefully did change the " +
+    "answer a little. If you need better, make the tolerances or the time step smaller.",
+  [UNKNOWN]: "This check can't say whether this run's time stepping was accurate enough.",
+  [POOR]:
+    "⚠ No, this run's time stepping wasn't accurate enough: solving more carefully changed the " +
+    "answer a lot, so don't rely on this solution's details. Make the tolerances or the time step " +
+    "smaller, and check again. If that doesn't help, the model may amplify tiny differences over " +
+    "time, as those that form patterns can.",
+};
+
 // The page's own functions, passed in: api, getJson, setProse, texNumber, duration,
 // describeProgress, stopped and refreshRuns.
 export function timePanel({
@@ -10,7 +29,7 @@ export function timePanel({
 }) {
   let timer = null;
   let request = 0; // only the latest request may update the panel
-  let shown = null; // the run it is for: { name, wallTime }
+  let shown = null; // the run it is for: { name, attributes }
 
   function reset() {
     clearTimeout(timer);
@@ -19,8 +38,8 @@ export function timePanel({
     $("time-check").hidden = true;
   }
 
-  function setUp(name, wallTime) {
-    shown = { name, wallTime };
+  function setUp(name, attributes) {
+    shown = { name, attributes };
     return show();
   }
 
@@ -52,13 +71,17 @@ export function timePanel({
     $("check-time").hidden = !waiting;
     $("check-time").disabled = !waiting;
     $("check-time").textContent = run ? "Restart the check" : "Check the error in time";
-    const change = finer.dt
-      ? `steps at most half as long, of up to $${texNumber(finer.dt)}$`
-      : `relative tolerance $${texNumber(finer.rtol)}$ and absolute tolerance $${texNumber(finer.atol)}$`;
+    const change = settings(finer);
     if (comparison) {
-      setProse($("time-check-state"), `Compared with ${change}, at the end time:`);
+      const names = Object.keys(comparison.errors);
+      const worst = Math.max(...names.map((name) => grade(name, comparison)));
+      setProse(
+        $("time-check-state"),
+        `${VERDICTS[worst]} This run used ${settings(shown.attributes)}. The check used ${change}. ` +
+          "At the end time, this run's error from its time stepping is:",
+      );
       $("time-check-results").replaceChildren(
-        ...Object.keys(comparison.errors).map((name) => {
+        ...names.map((name) => {
           const item = document.createElement("li");
           setProse(item, describe(name, comparison));
           return item;
@@ -72,40 +95,46 @@ export function timePanel({
         : "at least as long as, and maybe several times longer than,";
       const failed = run ? "The check's run didn't finish. Open it from the list to see why. " : "";
       setProse($("time-check-state"), `${failed}Solves again with ${change}. ` +
-          `That takes ${cost} this run, which took ${duration(shown.wallTime)}.`);
+          `That takes ${cost} this run, which took ${duration(shown.attributes.wallTime)}.`);
     }
+  }
+
+  function settings({ dt, rtol, atol }) {
+    return dt
+      ? `time steps of up to $${texNumber(dt)}$`
+      : `relative tolerance $${texNumber(rtol)}$ and absolute tolerance $${texNumber(atol)}$`;
+  }
+
+  // How far this run can be trusted for one species, as an index into VERDICTS.
+  function grade(name, { errors, scales, peaks }) {
+    const [error, scale, peak] = [errors, scales, peaks].map((found) => found[name]);
+    if (error === 0 && !scale) return GOOD;
+    if (error == null || !scale || error / scale < SAME) return UNKNOWN;
+    if (error < 1e-8 * peak || error / scale < 1e-3) return GOOD;
+    return error / scale < 0.05 ? FAIR : POOR;
   }
 
   function describe(name, { errors, rmsErrors, scales, peaks }) {
     const [error, rms, scale, peak] = [errors, rmsErrors, scales, peaks].map((found) => found[name]);
     if (error == null || !scale) {
-      return error === 0 ? `$${name}$: no error, as it stays at zero.` : `$${name}$: the difference could not be measured.`;
+      return error === 0 ? `$${name}$: none, as it stays at zero.` : `$${name}$: it could not be measured.`;
     }
     const share = error / scale;
-    if (share < 1e-12) {
+    if (share < SAME) {
       return (
-        `$${name}$: the two solutions agree to rounding error. Either the error is that small, or ` +
+        `$${name}$: no difference beyond rounding error. Either the error is that small, or ` +
         "both took the same steps, which this check can't tell apart."
       );
     }
     if (error < 1e-8 * peak) {
       return (
-        `$${name}$: the largest error in time is about $${texNumber(error, 2)}$. That is negligible ` +
+        `$${name}$: at most about $${texNumber(error, 2)}$. That is negligible ` +
         `beside the largest $\\lvert ${name} \\rvert$ during the run, $${texNumber(peak, 2)}$.`
       );
     }
-    const size =
-      `$${name}$: the largest error in time is about $${texNumber(error, 2)}$, which is ` +
-      `$${texNumber(100 * share, 2)}\\%$ of $\\max\\lvert ${name} \\rvert$. Its root mean square is ` +
-      `about $${texNumber(rms, 2)}$. `;
-    if (share < 1e-3) return `${size}That is small enough for most purposes.`;
-    if (share < 0.05) {
-      return `${size}If you need better, make the tolerances or the time step smaller.`;
-    }
     return (
-      `⚠ ${size}That is large: don't rely on this solution's details. Make the tolerances or the ` +
-      "time step smaller, and check again. If that doesn't help, the model may amplify tiny " +
-      "differences over time, as those that form patterns can."
+      `$${name}$: at most about $${texNumber(error, 2)}$, which is $${texNumber(100 * share, 2)}\\%$ ` +
+      `of $\\max\\lvert ${name} \\rvert$ (root mean square: about $${texNumber(rms, 2)}$).`
     );
   }
 

@@ -105,34 +105,37 @@ def history(directory: Path, expression: str, reduce: str) -> dict[str, Any]:
 
 
 def table(directory: Path, expression: str, index: int) -> str:
-    """Write an expression at one output time as CSV, with a row for each node."""
-    axes = [np.asarray(a) for a in outline(directory / "result.h5")["axes"]]
-    return _csv(axes, expression, field(directory, expression, index))
+    """Write every species at one output time as CSV, with a row for each node.
+
+    The expression has a column too, if it isn't a species.
+    """
+    found = outline(directory / "result.h5")
+    axes = [np.asarray(a) for a in found["axes"]]
+    columns = dict.fromkeys([*found["species"], expression])
+    return _csv(axes, {name: field(directory, name, index) for name in columns})
 
 
 def write_tables(directory: Path, expression: str, file: IO[bytes]) -> None:
-    """Write a ZIP archive of an expression as CSV, with a file for each output time.
+    """Write a ZIP archive of the `table` at each output time.
 
     ``times.csv`` gives the time of each file. All are in one folder, named after the run.
     """
     found = outline(directory / "result.h5")
-    axes = [np.asarray(a) for a in found["axes"]]
     digits = len(str(len(found["t"]) - 1))
     names = [f"{k:0{digits}}.csv" for k in range(len(found["t"]))]
     with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
         times = "".join(f"{n},{t:.12g}\n" for n, t in zip(names, found["t"], strict=True))
         archive.writestr(f"{directory.name}/times.csv", "file,t\n" + times)
         for k, name in enumerate(names):
-            text = _csv(axes, expression, field(directory, expression, k))
-            archive.writestr(f"{directory.name}/{name}", text)
+            archive.writestr(f"{directory.name}/{name}", table(directory, expression, k))
 
 
-def _csv(axes: list[np.ndarray], expression: str, values: np.ndarray) -> str:
+def _csv(axes: list[np.ndarray], fields: dict[str, np.ndarray]) -> str:
     # The last axis varies fastest in the fields, and the first in the columns.
     coordinates = np.meshgrid(*axes[::-1], indexing="ij")[::-1]
     text = io.StringIO()
-    csv.writer(text, lineterminator="\n").writerow([*AXIS_NAMES[: len(axes)], expression])
-    columns = [c.ravel() for c in (*coordinates, values)]
+    csv.writer(text, lineterminator="\n").writerow([*AXIS_NAMES[: len(axes)], *fields])
+    columns = [c.ravel() for c in (*coordinates, *fields.values())]
     np.savetxt(text, np.column_stack(columns), fmt="%.12g", delimiter=",")
     return text.getvalue()
 

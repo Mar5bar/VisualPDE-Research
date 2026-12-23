@@ -339,9 +339,11 @@
           <div class="controls">
             <button id="save-image">Save image</button>
             <button id="save-animation">Save animation</button>
-            <button id="save-values" title="The values at the shown time">Save values (CSV)</button>
-            <button id="save-all" title="The values at every time: a folder of CSV files, zipped">
-              Save every time (ZIP)
+            <button id="save-values" title="Every variable at the shown time">
+              Export current time (CSV)
+            </button>
+            <button id="save-all" title="Every variable at every time: a folder of CSV files, zipped">
+              Export all values (ZIP)
             </button>
           </div>
           <p class="soft small" id="numerics"></p>
@@ -356,7 +358,9 @@
                 <option value="min">Minimum</option>
                 <option value="std">Standard deviation</option>
               </select>
-              <button id="save-history">Save values (CSV)</button>
+              <button id="save-history" title="This measure of every variable, at every time">
+                Export over time (CSV)
+              </button>
             </div>
             <svg id="history-plot" class="sweep-plot" role="group" aria-label="The measure against time"></svg>
             <p class="small" id="history-note"></p>
@@ -488,9 +492,10 @@
               >
             </h3>
             <p class="soft small">
-              Solves the model once more on the same grid, taking more care over
-              the time stepping, to measure this run's error in time. The
-              convergence check above measures its error in space.
+              Was this run's time stepping accurate enough? To find out, this
+              solves the model again on the same grid with more careful time
+              stepping, and compares the two answers. If they agree, this run was
+              good enough. The convergence check above asks the same of the grid.
             </p>
             <div id="time-check-setup">
               <button id="check-time">Check the error in time</button>

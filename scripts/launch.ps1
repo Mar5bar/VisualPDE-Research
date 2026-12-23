@@ -39,5 +39,6 @@ if (-not $uv) {
     }
 }
 
-& $uv run --frozen --no-dev --extra sensitivity --project (Join-Path $repo "python") visualpde-research hub @args
+# uv's own Python, as one already on the computer may be incomplete.
+& $uv run --managed-python --python 3.13 --frozen --no-dev --extra sensitivity --project (Join-Path $repo "python") visualpde-research hub @args
 if ($LASTEXITCODE -ne 0) { Exit-WithMessage "The hub stopped with an error." }
