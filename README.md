@@ -4,6 +4,8 @@ Research-ready numerical solution of PDEs, starting from [VisualPDE](https://vis
 
 You build and explore a model in the browser, then export it to run with robust solvers in MATLAB or Python (and later Julia). The exported code supports convergence tests, parameter sweeps, sensitivity analysis and richer geometries. It also helps you learn the numerical analysis needed to trust the results. See [`docs/proposal.md`](docs/proposal.md) for the project's aims and work packages.
 
+**New here?** [Getting started](docs/getting-started.md) explains what this is for, how to install it, and how to make a first run.
+
 **Status:** early development. The problem spec is a v0 draft. Both backends solve reaction–cross-diffusion systems, with algebraic species, on 1D and 2D boxes and masked domains by finite differences; see [`docs/known-gaps.md`](docs/known-gaps.md) for what isn't supported yet.
 
 ## How the pieces fit
@@ -24,11 +26,12 @@ VisualPDE (website repo)                    this repo
 | [`python/`](python/) | The Python package. |
 | [`matlab/`](matlab/) | The MATLAB package. |
 | [`julia/`](julia/) | The Julia port (planned). |
+| [`docs/getting-started.md`](docs/getting-started.md) | How to install it and make a first run. |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records. |
 | [`docs/style.md`](docs/style.md) | Code style for all backends. |
 | [`scripts/`](scripts/) | Maintenance scripts. |
 
-## Quick start
+## Commands for developers
 
 ```bash
 # Python
