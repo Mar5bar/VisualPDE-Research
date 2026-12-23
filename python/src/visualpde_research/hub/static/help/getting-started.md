@@ -19,8 +19,8 @@ The first time, the hub asks where to keep your runs. The default is a folder ca
 
 To see what the hub does before setting up a model of your own, press **Open an example** under **New run**. It opens VisualPDE's default model, the Gray–Scott equations, seeded with five spots that open into rings. Press **Start run**; it takes a few seconds with the Python backend. Then try **Check convergence** on the result. Its default runs, at double and half the spacing, take under a minute, and show that the rings' squarish shapes come largely from the grid: they become rounder as it is refined.
 
-1. Press **Simulator** at the top right of the hub. It opens VisualPDE ready to talk to this hub.
-2. Set up a model there, then use **Open in hub** in the Simulator's developer tools. The model appears under **New run** in the hub. Alternatively, **Research spec** saves the model as a `.json` file, which you can drop onto **New run** later. (Every preset is also in the repository's `fixtures/presets` folder.)
+1. Choose a model. VisualPDE's own examples are in the `fixtures/presets` folder of your copy of VisualPDE Research, named as in their web addresses: `visualpde.com/sim/?preset=GrayScott` is `GrayScott.json`. Drop one onto **New run**, or press **Start from a blank model** and type in your own. Sending a model here straight from VisualPDE is on its way.
+2. Give it an **end time** and something to start from. Simulations on VisualPDE run until you stop them, and many wait for you to click before anything happens. The hub can't click for you, so it tells you if a model starts the same everywhere, and offers to add a smooth bump.
 3. Change anything you like: parameters, reactions, initial and boundary conditions, diffusion, and the numerical settings. If the model reads images (`I_S` or `I_T`), choose any it lacks under **Images**. The equations update as you type, and mistakes are pointed out as you go, mostly beside the field they are in.
 4. Choose a backend and press **Start run**.
 

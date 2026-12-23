@@ -77,7 +77,7 @@ Exporting your own model straight from VisualPDE.com is **on its way**, but isn'
 **Start from a VisualPDE example.** The `fixtures/presets` folder holds the website's built-in examples. The names match: the simulation at `visualpde.com/sim/?preset=GrayScott` is the file `GrayScott.json`. Drop the file onto **New run**, and check two things before you start:
 
 - **The end time.** Simulations on the website run until you stop them, so you need to choose when to finish.
-- **The initial condition.** Many website examples start out blank, and wait for you to click. The hub can't click for you, so without a starting disturbance nothing will happen. For `GrayScott.json`, set the initial condition of $u$ to `Bump(L_x/2, L_y/2, 50)`, which puts a smooth bump of radius 50 in the middle. With an end time of 3000, it takes about half a minute.
+- **The initial condition.** Many website examples start out blank, and wait for you to click. The hub can't click for you, so it warns you when nothing would happen, and offers to add a smooth bump in the middle. Try it with `GrayScott.json` and an end time of 3000: press **Add a bump to u**, then **Start run**.
 
 Some examples use features that aren't supported yet, or need an image that you must supply. The hub tells you if so.
 

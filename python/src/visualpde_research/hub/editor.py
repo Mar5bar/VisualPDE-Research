@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable, Iterator
 from typing import Any
 
+import numpy as np
 import sympy as sp
 from sympy.printing.latex import LatexPrinter
 
@@ -31,6 +32,10 @@ _FEATURES = {
     "nonLocal": re.compile(r"\w\s*\["),
     "gridSpacing": re.compile(r"\bd[xyt]\b"),
 }
+# What can make an expression of uniform species vary in space, or change in time.
+_VARYING = re.compile(
+    r"\b([xyzt]|RANDN?(_[1-4])?|WhiteNoise(_[1-4])?|I_[ST][RGBA]?|interior|exterior|Bump|Gauss)\b|\["
+)
 
 
 def check(spec: dict[str, Any]) -> dict[str, Any]:
@@ -39,10 +44,10 @@ def check(spec: dict[str, Any]) -> dict[str, Any]:
     Returns ``{"errors": [{"path", "message"}], "tex": str | None, "needs": dict | None}``,
     where ``path`` names the field at fault (``species.0.reaction``) or is empty for the spec as
     a whole. ``needs`` says what the editor should ask for: the ``features`` in use, the
-    ``images``, whether there is a ``random`` seed, and the only ``methods`` that can solve it
-    (None for any), and why the choices in ``unsuitable`` can't. The last two are absent until
-    the spec has no errors. A valid spec also has ``bounds``, the evaluated ends of each side, or
-    None if they can't be evaluated.
+    ``images``, whether there is a ``random`` seed, the only ``methods`` that can solve it (None
+    for any), why the choices in ``unsuitable`` can't, and whether the solution will stay
+    ``uniform`` (`_uniform`). The last three are absent until the spec has no errors. A valid spec
+    also has ``bounds``, the evaluated ends of each side, or None if they can't be evaluated.
     """
     try:
         validate_spec(spec)
@@ -105,6 +110,7 @@ def _check_model(spec: dict[str, Any], needs: dict[str, Any]) -> dict[str, Any]:
     else:
         needs["methods"] = None if ode.settle is None else list(FIXED_STEP)
     needs["unsuitable"] = _unsuitable(problem, ode)
+    needs["uniform"] = _uniform(spec, ode)
     return {"errors": [], "tex": tex, "needs": needs}
 
 
@@ -122,6 +128,48 @@ def _unsuitable(problem: Problem, ode: SemiDiscrete) -> dict[str, str]:
         except NotImplementedError as exc:
             reasons[name] = f"{exc}."
     return reasons
+
+
+def _uniform(spec: dict[str, Any], ode: SemiDiscrete) -> dict[str, Any] | None:
+    """Say how a solution that will be the same everywhere can be disturbed, or give None.
+
+    Many of the website's models start uniform, and wait for the user to click. ``changes`` is
+    whether the solution changes in time, and ``value`` a different initial condition for the
+    ``species``, by index.
+    """
+    if any(_VARYING.search(str(e)) for p, e in _expressions(spec) if not p.startswith("domain")):
+        return None
+    size = max(1.0, float(np.abs(ode.y0).max(initial=0)))
+    changes = bool(np.abs(ode.rhs(ode.t0, ode.y0)).max(initial=0) > 1e-12 * size)
+    sealed = all(
+        c["type"] == "periodic" or (c["type"] == "neumann" and str(c["value"]).strip() == "0")
+        for s in spec["species"]
+        for c in s["boundaryConditions"].values()
+    )
+    if changes and not sealed:
+        return None  # the boundaries can make it uneven
+    moving = [
+        i
+        for i, s in enumerate(spec["species"])
+        if s["kind"] == "dynamic"
+        and (
+            s["reaction"].strip() != "0"
+            or any(np.ravel(e).tolist() != ["0"] for e in spec["diffusion"][i])
+        )
+    ]
+    if not moving:
+        return None
+    starts = {i: spec["species"][i]["initialCondition"].strip() for i in moving}
+    # A species that starts at zero is usually the one to add.
+    chosen = next((i for i in moving if re.fullmatch(r"0(\.0*)?", starts[i])), moving[0])
+    middle = [
+        f"L_{a}/2" if axis[0] == 0 else f"{(axis[0] + axis[-1]) / 2:g}"
+        for a, axis in zip(COORDINATES, ode.grid.axes, strict=False)
+    ]
+    bump = f"Bump({', '.join(middle)}, L_min/10)"
+    start = starts[chosen]
+    value = bump if re.fullmatch(r"0(\.0*)?", start) else f"{start} + {bump}"
+    return {"changes": changes, "species": chosen, "value": value}
 
 
 def _undefined(parsed: sp.Basic, spec: dict[str, Any], names: list[str]) -> str | None:

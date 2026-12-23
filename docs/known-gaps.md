@@ -9,7 +9,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - **Invalid species names.** Unnamed slots are filled with `u`, `v`, `w`, …, whereas the web uses placeholders, and the web resets invalid names (e.g. `2u`) to the defaults while the converter passes them through.
 - **Periodic at one end.** `NavierStokes` and `differentialStiffness` export a species as periodic at only one end of an axis. The browser appears to clamp an unlisted side when the opposite one is given (`clampSpeciesToEdgeShader`), which is closer to a zero Neumann condition, so check what the converter should write.
 - **`outputs.plot`** is not scanned for web-only features.
-- **The export buttons are hidden.** "Research spec" and "Open in hub" sit in the developer tools and appear only after `?research` (ADR 0006). A visible "Export to VisualPDE Research" button, and a download of generated code, wait until the backends are ready for general users.
+- **The export buttons are hidden.** "Research spec" and "Open in hub" sit in the developer tools and appear only after `?research` (ADR 0006). A visible "Export to VisualPDE Research" button, and a download of generated code, wait until the backends are ready for general users. They aren't on the live website at all yet, so the hub's **New run** page, its help and `docs/getting-started.md` say that sending a model is on its way: update all three when it is.
 
 ## Spec
 

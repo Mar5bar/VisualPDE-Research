@@ -544,11 +544,33 @@ function showNeeds() {
     : methods.length === 1
       ? "White noise is drawn afresh at every step, so this model needs forward Euler."
       : "This model's domain changes in time, so it needs a fixed-step method.";
+  showUniform();
   $("random-part").hidden = !needs?.random;
   const images = needs?.images ?? [];
   $("images-part").hidden = images.length === 0;
   const shown = [...$("images").children].map((row) => row.dataset.image);
   if (images.join() !== shown.join()) $("images").replaceChildren(...images.map(imageField));
+}
+
+// Many of the website's models wait for a click before anything happens.
+function showUniform() {
+  const uniform = needs?.uniform;
+  $("uniform").hidden = !uniform;
+  if (!uniform) return;
+  $("uniform-note").textContent =
+    "⚠ This model starts the same everywhere, so " +
+    (uniform.changes ? "it will stay the same everywhere. " : "nothing will happen. ") +
+    "On VisualPDE you would click to disturb it. Here, change an initial condition.";
+  $("add-bump").textContent = `Add a bump to ${spec.species[uniform.species].name}`;
+}
+
+function addBump() {
+  const { species, value } = needs.uniform;
+  const path = ["species", species, "initialCondition"];
+  record();
+  setAt(path, value);
+  document.querySelector(`[data-path="${path.join(".")}"]`).value = value;
+  checkSpec();
 }
 
 // Fixed-step methods take a time step, and adaptive ones tolerances.
@@ -2288,6 +2310,7 @@ $("method").addEventListener("change", () => {
   else if (!choosesStep() && $("dt").value === "") $("dt").value = usual;
 });
 $("start").addEventListener("click", startRun);
+$("add-bump").addEventListener("click", addBump);
 $("undo").addEventListener("click", () => travel(false));
 $("redo").addEventListener("click", () => travel(true));
 $("save-spec").addEventListener("click", saveSpec);

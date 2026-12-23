@@ -372,6 +372,30 @@ def test_checks_say_which_methods_do_not_suit_a_model():
     assert "symplectic" not in editor.check(wave)["needs"]["unsuitable"]
 
 
+def test_checks_say_when_a_solution_will_stay_uniform():
+    def uniform(spec):
+        return editor.check(spec)["needs"]["uniform"]
+
+    # The website's Gray-Scott model waits for a click.
+    spec = load(REPO / "fixtures" / "presets" / "GrayScott.json")
+    found = uniform(spec)
+    assert found == {"changes": False, "species": 0, "value": "Bump(L_x/2, L_y/2, L_min/10)"}
+    spec["species"][0]["initialCondition"] = found["value"]
+    assert uniform(spec) is None
+
+    spec = example("heat-1d")
+    for side in ("left", "right"):
+        spec["species"][0]["boundaryConditions"][side] = {"type": "neumann", "value": "0"}
+    spec["species"][0] |= {"reaction": "1", "initialCondition": "2"}
+    assert uniform(spec) == {"changes": True, "species": 0, "value": "2 + Bump(L_x/2, L_min/10)"}
+    # A source that varies, or a boundary that doesn't match, makes it uneven.
+    spec["species"][0]["reaction"] = "x"
+    assert uniform(spec) is None
+    spec["species"][0]["reaction"] = "1"
+    spec["species"][0]["boundaryConditions"]["left"] = {"type": "dirichlet", "value": "2"}
+    assert uniform(spec) is None
+
+
 def test_a_spectral_run_says_whether_the_grid_resolves_it(client):
     spec = example("heat-1d")
     options = {"backend": "python", "space": "spectral", "method": "ETDRK4", "spacing": 0.05}
@@ -759,6 +783,7 @@ def test_checks_follow_the_extensions_as_they_are_typed():
         "random": False,
         "methods": None,
         "unsuitable": {"symplectic": needs["unsuitable"]["symplectic"]},
+        "uniform": None,
     }
     spec["species"][0]["initialCondition"] = "RANDN"
     needs = editor.check(spec)["needs"]

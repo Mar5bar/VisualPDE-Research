@@ -488,6 +488,12 @@ input.invalid {
   background: var(--background-color);
   border-top: 1px solid var(--tile-border-color);
 }
+#uniform {
+  flex: 1 1 18rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
 
 /* Settings */
 

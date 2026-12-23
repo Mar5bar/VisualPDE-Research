@@ -106,11 +106,12 @@
             <a href="#" id="blank-link">start from a blank model</a>.</span
           >
           <span class="dropzone-hint soft"
-            >Models come from the
-            <a id="visualpde-link" target="_blank" rel="noopener">Simulator</a>:
-            use <i>Open in hub</i> to send one straight here, or
-            <i>Research spec</i> to save it as a file. To change a run you've
-            made, open it and press <i>Edit and rerun</i>.</span
+            >Models come as <i>.json</i> files. VisualPDE's own examples are in
+            the <i>fixtures/presets</i> folder of your copy of VisualPDE
+            Research. Sending a model here straight from the
+            <a id="visualpde-link" target="_blank" rel="noopener">Simulator</a>
+            is on its way. To change a run you've made, open it and press
+            <i>Edit and rerun</i>.</span
           >
         </label>
         <p class="error" id="new-run-error"></p>
@@ -269,6 +270,10 @@
           <div class="actions sticky-actions">
             <button id="start" class="primary" disabled>Start run</button>
             <p class="error" id="start-error"></p>
+            <div class="small" id="uniform" role="status" hidden>
+              <span id="uniform-note"></span>
+              <button id="add-bump"></button>
+            </div>
           </div>
         </div>
       </section>
