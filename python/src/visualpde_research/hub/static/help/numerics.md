@@ -52,23 +52,33 @@ If a run in the check fails or is cancelled (for example by closing the hub), th
 
 To reproduce what you saw on VisualPDE, choose this grid and the website's time-stepping method and time step. A step is shortened where needed to land on each saved snapshot, so the match is exact only when the snapshots fall on whole numbers of steps.
 
+## Derivatives in space
+
+- **[Finite differences](https://en.wikipedia.org/wiki/Finite_difference_method)** (the default) find derivatives from neighbouring points. They suit every model, and halving the spacing makes the error about four times smaller.
+- **[Spectral methods](https://en.wikipedia.org/wiki/Spectral_method)** write the solution as a sum of waves, whose derivatives are known exactly. While the solution is smooth, the error falls faster than any power of the spacing, so a coarse grid can be enough. They need a box, with each species periodic, no-flux at both ends or zero at both ends along each axis.
+
+Spectral methods are worth trying for smooth patterns and waves. Avoid them when the solution has sharp edges or fronts that the grid can't resolve, as they then add false ripples. They lose some of their advantage when a coefficient varies near a no-flux boundary, or a reaction isn't zero at a boundary where the solution is.
+
+After a spectral run, the hub compares the finest waves that the grid can hold with the largest. If they aren't small, the grid is too coarse. A convergence check shows the same thing: the changes should shrink much faster than the four times of finite differences.
+
 ## Time-stepping methods
 
 The editor describes the method you choose. In more detail:
 
 - **[RK45](https://en.wikipedia.org/wiki/Dormand–Prince_method)** (the default) is explicit and chooses its own time steps to keep the error below a tolerance (a relative tolerance of $10^{-6}$ and an absolute tolerance of $10^{-9}$). Each step is cheap, so it is the quickest choice for most models from VisualPDE.
 - **[BDF](https://en.wikipedia.org/wiki/Backward_differentiation_formula)** is implicit and also chooses its own steps, with the same tolerances. Each step solves a large linear system, which is slow on big grids, but its steps aren't limited by stability. That makes it the better choice for *[stiff](https://en.wikipedia.org/wiki/Stiff_equation)* problems, where fast diffusion on a fine grid, or very fast reactions, would force RK45 to take tiny steps.
+- **[ETDRK4](https://en.wikipedia.org/wiki/Exponential_integrator)** is an exponential method. It solves the diffusion exactly and steps forward only the rest, choosing its own steps with the same tolerances. Fast diffusion and fine grids no longer force tiny steps, so it is often much the fastest choice for reaction–diffusion models. It needs constant diffusion, a box, and the same type of boundary condition at both ends of each axis. Fast reactions still limit its steps.
 - **The browser's methods** take fixed steps of the size you give, as the website does: **forward Euler** (first order), **Adams–Bashforth 2** and the **midpoint** method (second order), and **Runge–Kutta 4** (fourth order). The time step defaults to the one the website used. Each is only stable for small enough steps. With diffusion coefficient $D$, grid spacing $h$ and $d$ dimensions, forward Euler and the midpoint method need $\Delta t \le h^2 / (2 d D)$, Adams–Bashforth 2 half that, and Runge–Kutta 4 about 1.4 times it. Beyond that, the solution blows up.
 
 ### Tolerances
 
-RK45 and BDF choose each step to keep the error it makes below about $\mathrm{rtol} \, \lvert u \rvert + \mathrm{atol}$ at each point. The **relative tolerance** (rtol) limits the error as a fraction of the solution, so $10^{-6}$ asks for about six correct digits. The **absolute tolerance** (atol) takes over where the solution is close to zero, so set it well below the smallest value that matters to you.
+RK45, BDF and ETDRK4 choose each step to keep the error it makes below about $\mathrm{rtol} \, \lvert u \rvert + \mathrm{atol}$ at each point. The **relative tolerance** (rtol) limits the error as a fraction of the solution, so $10^{-6}$ asks for about six correct digits. The **absolute tolerance** (atol) takes over where the solution is close to zero, so set it well below the smallest value that matters to you.
 
 These limits apply to a single step, and errors build up over many, so the error at the end can be larger. To see whether it matters, make both ten times smaller, run again and compare. Smaller tolerances take more steps, but on most grids the error in space is much the larger, so they rarely improve the solution. The browser's methods use the time step instead.
 
 ### Choosing a method
 
-Start with RK45. To stay stable, it has to keep its steps below about $h^2 / (2 d D)$, so it needs at least about $2 d D T / h^2$ steps to reach end time $T$, where $D$ is the largest diffusion coefficient. If that runs into the millions, or the run's progress crawls, cancel it and try BDF. For example, the Gray–Scott example ($D = 0.04$, $h = 0.5$, $d = 2$, $T = 1000$) needs only about 640 steps, and RK45 solves it in a few seconds, where BDF takes minutes.
+There is no best method for every model. Start with RK45, or with ETDRK4 if it is offered and the diffusion is fast. To stay stable, RK45 has to keep its steps below about $h^2 / (2 d D)$, so it needs at least about $2 d D T / h^2$ steps to reach end time $T$, where $D$ is the largest diffusion coefficient. If that runs into the millions, or the run's progress crawls, cancel it and try ETDRK4, or BDF if that isn't offered. For example, the Gray–Scott example ($D = 0.04$, $h = 0.5$, $d = 2$, $T = 1000$) needs only about 640 steps, and RK45 solves it in a few seconds, where BDF takes minutes.
 
 Choose the browser's grid and method only to reproduce what you saw on VisualPDE. They don't control their error, so check convergence before trusting the result.
 

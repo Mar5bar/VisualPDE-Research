@@ -1,5 +1,5 @@
 function ode = discretise(prob, spacing, options)
-%DISCRETISE Semi-discretise a problem in space by second-order finite differences.
+%DISCRETISE Semi-discretise a problem in space by finite differences or spectrally.
 %   ode = visualpdeResearch.discretise(prob) builds the method-of-lines system
 %   dy/dt = ode.rhs(t, y) on a vertex-centred grid. A dynamic species' unknowns are the nodes
 %   it doesn't determine from boundary data: Dirichlet nodes take their boundary values, on a
@@ -16,9 +16,17 @@ function ode = discretise(prob, spacing, options)
 %   side lengths L_x etc. (docs/decisions/0007). The default, "vertex", divides each side
 %   into a whole number of steps, so the actual spacing may differ slightly.
 %
-%   ode has fields grid, gridType, constants, t0, tEnd ([] if open-ended), y0, rhs, fields and
+%   ode = visualpdeResearch.discretise(prob, spacing, space="spectral") differentiates each
+%   species' Fourier series instead of using second-order differences, which is far more
+%   accurate for smooth solutions. It needs a box, the vertex grid, and species that are
+%   periodic, no-flux at both ends or zero at both ends along each axis (docs/decisions/0013).
+%
+%   ode has fields grid, gridType, space, constants, t0, tEnd ([] if open-ended), y0, rhs, fields and
 %   jacSparsity. ode.fields(t, y) returns each species' full field as a struct. jacSparsity
-%   leaves out integrals and values elsewhere (Int(u) and u[x, y]), which would fill it.
+%   leaves out integrals and values elsewhere (Int(u) and u[x, y]), which would fill it, and is
+%   empty for a spectral discretisation, whose Jacobian is full. ode.linear() returns the
+%   diffusion in its modes, as exponential integrators need: the rates of the modes and the
+%   functions toModes and fromModes. It is an error if the diffusion doesn't suit them.
 %   ode.quantity(expression, reduce) returns a function of t and y that reduces an expression in
 %   the spec's language to a number: its "mean", "integral", "max", "min" or "std" (standard
 %   deviation) over the domain.
@@ -32,10 +40,13 @@ arguments
     prob (1,1) struct
     spacing double {mustBeScalarOrEmpty} = []
     options.gridType (1,1) string {mustBeMember(options.gridType, ["vertex" "web"])} = "vertex"
+    options.space (1,1) string ...
+        {mustBeMember(options.space, ["finiteDifference" "spectral"])} = "finiteDifference"
 end
 
 spec = prob.spec;
 checkSupported(spec);
+isSpectral = options.space == "spectral";
 names = prob.speciesNames;
 subs = substitutions(spec);
 [constants, bounds] = domainConstants(spec, subs);
@@ -93,6 +104,10 @@ for i = 1:n
             kinds(i, k, d) = string(spec.species(i).boundaryConditions.(sideNames(d, k)).type);
         end
     end
+end
+symmetryOf = dictionary(["periodic" "neumann" "dirichlet"], ["periodic" "even" "odd"]);
+if isSpectral
+    checkSpectral(spec, options.gridType);
 end
 periodicSpecies = reshape(all(kinds == "periodic", 2), n, grid.dimension);
 % Where every species is periodic, the last node is the first. Otherwise a periodic species
@@ -220,6 +235,13 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         % Compile an expression, naming any fields it needs that aren't in allowed.
         [fn, names_] = visualpdeResearch.compileExpression( ...
             text, allowed, subs, @(name, args) special(name, args, allowed, random));
+        if isSpectral
+            oneSided = names_(isfield(derived, names_) & endsWith(names_, ["b" "f"]));
+            if ~isempty(oneSided)
+                error("visualpdeResearch:notImplemented", ...
+                    "Spectral methods have no one-sided derivatives (%s).", strjoin(oneSided, ", "));
+            end
+        end
     end
 
     function field = special(name, args, allowed, random)
@@ -279,6 +301,11 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         % Name a species' values at other points.
         if ~any(name == allowed)
             error("visualpdeResearch:expression", "%s[...] can't be used here.", name);
+        end
+        if isSpectral
+            error("visualpdeResearch:notImplemented", ...
+                "Spectral methods can't use values elsewhere, %s[...], which are interpolated linearly.", ...
+                name);
         end
         [points, reads] = pointsAt(args, allowed);
         periods = grid.shape(dims) - repeated;
@@ -388,6 +415,12 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
     end
 
     function [value, cache] = derivative(env, cache, ii, dd, which)
+        if isSpectral
+            order = 1 + (which == axisNames(dd));
+            value = visualpdeResearch.spectral.derivative( ...
+                env.("v_" + names(ii)), dd, symmetryOf(kinds(ii, 1, dd)), grid.spacing(dd), order);
+            return
+        end
         [lo, hi, cache] = neighbourFields(env, cache, ii, dd);
         u = env.("v_" + names(ii));
         h = grid.spacing(dd);
@@ -421,6 +454,12 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             for dd = dims
                 coeff = diffusion{ii, jj}{dd};
                 if isempty(coeff)
+                    continue
+                end
+                if isSpectral
+                    total = total + visualpdeResearch.spectral.fluxDivergence( ...
+                        env.("v_" + names(jj)), coeff(env), dd, ...
+                        symmetryOf(kinds(jj, 1, dd)), grid.spacing(dd));
                     continue
                 end
                 [lo, hi, cache] = neighbourFields(env, cache, jj, dd);
@@ -588,6 +627,123 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         y = vertcat(parts{dynamic});
     end
 
+    function part = linear()
+        % The diffusion, diagonalised in the modes of the Laplacian and then of the species.
+        if ~isempty(indicator)
+            error("visualpdeResearch:notImplemented", "ETDRK4 can't solve on a masked domain.");
+        end
+        for ii = 1:n
+            ends = reshape(kinds(ii, :, :), 2, []);
+            if any(ends(1, :) ~= ends(2, :)) || ~all(isKey(symmetryOf, ends(:)))
+                error("visualpdeResearch:notImplemented", ...
+                    "ETDRK4 needs the same type of condition at both ends of each axis: periodic, neumann or dirichlet, unlike those of %s.", ...
+                    names(ii));
+            end
+            if ~isDynamic(ii) && ~all(cellfun(@(e) all(cellfun(@isempty, e)), diffusion(ii, :)))
+                error("visualpdeResearch:notImplemented", ...
+                    "ETDRK4 can't treat the diffusion in the algebraic species %s exactly.", names(ii));
+            end
+        end
+        count = numel(dynamic);
+        matrices = zeros(count, count, grid.dimension);
+        for ii = 1:count
+            [~, uses] = compiled(spec.species(dynamic(ii)).timescale, everything, false);
+            tau = constantIn(timescales{dynamic(ii)}, uses, "the timescale of " + names(dynamic(ii)));
+            for jj = 1:count
+                [entry, uses] = diffusionEntry(spec.diffusion{dynamic(ii), dynamic(jj)}, ...
+                    grid.dimension, @(text) compiled(text, everything, false));
+                for dd = dims
+                    coeff = entry{dd};
+                    if ~isempty(coeff)
+                        matrices(ii, jj, dd) = constantIn(coeff, uses, ...
+                            "that of " + names(dynamic(ii))) / tau;
+                    end
+                end
+            end
+        end
+        symmetries = reshape(symmetryOf(kinds(dynamic, 1, :)), count, grid.dimension);
+        mixing = eye(count);
+        diagonal = zeros(count, grid.dimension);
+        for dd = dims
+            diagonal(:, dd) = diag(matrices(:, :, dd));
+        end
+        mixed = any(matrices ~= matrices .* eye(count), "all");
+        if mixed
+            if any(matrices ~= matrices(:, :, 1), "all") || any(symmetries ~= symmetries(1, :), "all")
+                error("visualpdeResearch:notImplemented", ...
+                    "With cross-diffusion, ETDRK4 needs isotropic diffusion, and the same types of boundary condition for every species.");
+            end
+            [mixing, values] = eig(matrices(:, :, 1));
+            if cond(mixing) > 1e6
+                error("visualpdeResearch:notImplemented", ...
+                    "ETDRK4 needs a diffusion matrix that is diagonalisable.");
+            end
+            diagonal = repmat(diag(values), 1, grid.dimension);
+        end
+
+        shapes = cell(1, count);
+        rates = cell(count, 1);
+        for ii = 1:count
+            shape = ones(1, 2);
+            for dd = dims
+                shape(dd) = nnz(any(masks{dynamic(ii)}, 3 - dd));
+            end
+            rate = zeros(shape);
+            for dd = dims
+                waves = visualpdeResearch.spectral.wavenumbers( ...
+                    shape(dd), symmetries(ii, dd), grid.spacing(dd));
+                if ~isSpectral
+                    % The modes are those of the differences too.
+                    waves = 2 / grid.spacing(dd) * sin(waves * grid.spacing(dd) / 2);
+                end
+                along = ones(1, 2);
+                along(dd) = shape(dd);
+                rate = rate - diagonal(ii, dd) * reshape(waves.^2, along);
+            end
+            shapes{ii} = shape;
+            rates{ii} = rate(:);
+        end
+        sizes = cellfun(@numel, rates);
+        part = struct("rates", vertcat(rates{:}), "toModes", @toModes, "fromModes", @fromModes);
+
+        function v = toModes(y)
+            parts = mat2cell(y, sizes, 1);
+            for m = 1:count
+                modes = visualpdeResearch.spectral.toModes( ...
+                    reshape(parts{m}, shapes{m}), symmetries(m, :));
+                parts{m} = modes(:);
+            end
+            v = vertcat(parts{:});
+            if mixed
+                v = reshape(reshape(v, [], count) / mixing.', [], 1);
+            end
+        end
+
+        function y = fromModes(v)
+            if mixed
+                v = reshape(reshape(v, [], count) * mixing.', [], 1);
+            end
+            parts = mat2cell(v, sizes, 1);
+            for m = 1:count
+                u = visualpdeResearch.spectral.fromModes( ...
+                    reshape(parts{m}, shapes{m}), symmetries(m, :));
+                parts{m} = u(:);
+            end
+            y = vertcat(parts{:});
+        end
+    end
+
+    function value = constantIn(fn, uses, what)
+        % Evaluate a coefficient that uses only constants.
+        for name = uses
+            if ~isfield(base, "v_" + name) || ~isscalar(base.("v_" + name))
+                error("visualpdeResearch:notImplemented", ...
+                    "ETDRK4 needs constant diffusion, unlike %s.", what);
+            end
+        end
+        value = fn(base);
+    end
+
     function draw = startNoise()
         % One seed on from the initial conditions', so that the two are independent.
         stream = RandStream("mt19937ar", "Seed", seedOf(spec) + 1);
@@ -631,18 +787,24 @@ settleHandle = [];
 if moving
     settleHandle = @settle;
 end
+sparsity = [];
+if ~isSpectral
+    sparsity = jacobianSparsity(grid, masks, boundaries, offsets, repeated, ...
+        split, numel(algebraic), ~isempty(differentiated(reached([inDiffusion{:}]))));
+end
 ode = struct( ...
     "problem", prob, ...
     "grid", grid, ...
     "gridType", options.gridType, ...
+    "space", options.space, ...
     "constants", constants, ...
     "t0", t0, ...
     "tEnd", tEnd, ...
     "y0", y0, ...
     "rhs", @rhs, ...
     "fields", @fields, ...
-    "jacSparsity", jacobianSparsity(grid, masks, boundaries, offsets, repeated, ...
-        split, numel(algebraic), ~isempty(differentiated(reached([inDiffusion{:}])))), ...
+    "jacSparsity", sparsity, ...
+    "linear", @linear, ...
     "quantity", @quantity, ...
     "noise", noise, ...
     "settle", settleHandle);
@@ -674,6 +836,31 @@ for s = reshape(spec.species, 1, [])
         error("visualpdeResearch:notImplemented", ...
             "On a masked domain, a Dirichlet condition must be the same on every side, unlike that of %s.", ...
             s.name);
+    end
+end
+end
+
+function checkSpectral(spec, gridType)
+if gridType ~= "vertex"
+    error("visualpdeResearch:notImplemented", "Spectral methods need the vertex-centred grid.");
+end
+if isfield(spec.domain, "shape") && spec.domain.shape == "mask"
+    error("visualpdeResearch:notImplemented", "Spectral methods can't solve on a masked domain.");
+end
+sides = ["left" "right"; "bottom" "top"];
+for s = reshape(spec.species, 1, [])
+    for d = 1:spec.domain.dimension
+        ends = cell(1, 2);
+        for e = 1:2
+            ends{e} = s.boundaryConditions.(sides(d, e));
+        end
+        kinds = cellfun(@(c) string(c.type), ends);
+        zero = kinds(1) == "periodic" || all(cellfun(@(c) str2double(c.value) == 0, ends));
+        if kinds(1) ~= kinds(2) || ~any(kinds(1) == ["periodic" "neumann" "dirichlet"]) || ~zero
+            error("visualpdeResearch:notImplemented", ...
+                "Spectral methods need %s to be periodic, no-flux at both ends or zero at both ends along each axis, unlike at its %s.", ...
+                s.name, strjoin(sides(d, :), " and "));
+        end
     end
 end
 end

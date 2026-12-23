@@ -28,7 +28,7 @@ for attribute = info.Attributes'
     if ischar(value) || iscell(value)
         value = string(value);
     end
-    if ismember(attribute.Name, ["method" "gridType" "spacing" "rtol" "atol" "dt"])
+    if ismember(attribute.Name, ["method" "gridType" "space" "spacing" "rtol" "atol" "dt"])
         sol.options.(attribute.Name) = value;
     else
         meta.(attribute.Name) = value;

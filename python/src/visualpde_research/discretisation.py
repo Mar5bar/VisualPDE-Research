@@ -1,4 +1,4 @@
-"""Method-of-lines semi-discretisation of a problem by finite differences.
+"""Method-of-lines semi-discretisation of a problem by finite differences or spectrally.
 
 Each species is a field on a grid of nodes (see `grid`). A dynamic species' unknowns are the
 nodes it doesn't determine from boundary data: Dirichlet nodes take their boundary values, on a
@@ -22,6 +22,7 @@ import scipy.sparse
 import scipy.special
 import sympy as sp
 
+from . import spectral
 from .expressions import At, Int, expand_spatial_functions, numpy_function, parse_expression
 from .grid import AXIS_NAMES, Grid
 from .images import decode_image, sample
@@ -79,6 +80,23 @@ class _Derived:
 
 
 @dataclass(frozen=True)
+class LinearPart:
+    """The constant-coefficient diffusion of a semi-discretised problem, diagonalised.
+
+    Attributes
+    ----------
+    rates : numpy.ndarray
+        The growth rate of each mode, which is negative for one that decays.
+    to_modes, from_modes : callable
+        Turn the unknowns ``y`` into the modes' amplitudes, and back.
+    """
+
+    rates: np.ndarray
+    to_modes: Callable[[np.ndarray], np.ndarray]
+    from_modes: Callable[[np.ndarray], np.ndarray]
+
+
+@dataclass(frozen=True)
 class SemiDiscrete:
     """A problem semi-discretised in space: the ODE system ``dy/dt = rhs(t, y)``.
 
@@ -90,6 +108,8 @@ class SemiDiscrete:
         The grid.
     grid_type : str
         ``"vertex"`` or ``"web"`` (see `discretise`).
+    space : str
+        ``"finiteDifference"`` or ``"spectral"`` (see `discretise`).
     constants : dict
         The values of the parameters and the domain lengths (``L_x``, ``L``, ...).
     t0 : float
@@ -103,9 +123,13 @@ class SemiDiscrete:
         white noise that ``noise`` drew.
     fields : callable
         ``fields(t, y)``, the full field of every species (including boundary nodes), by name.
-    jac_sparsity : scipy.sparse.csr_array
+    jac_sparsity : scipy.sparse.csr_array or None
         Where the Jacobian of ``rhs`` may be non-zero, leaving out integrals and values
-        elsewhere (``Int(u)`` and ``u[x, y]``), which would fill it.
+        elsewhere (``Int(u)`` and ``u[x, y]``), which would fill it. None for a spectral
+        discretisation, whose Jacobian is full.
+    linear : callable
+        ``linear()`` returns the `LinearPart` that exponential integrators need, or raises
+        NotImplementedError if the problem's diffusion doesn't suit them.
     noise : callable or None
         For a problem with white noise, ``noise()`` starts its random stream and returns
         ``draw(dt)``, which gives the noise for a step of length ``dt``.
@@ -121,22 +145,27 @@ class SemiDiscrete:
     problem: Problem
     grid: Grid
     grid_type: str
+    space: str
     constants: dict[str, float]
     t0: float
     t_end: float | None
     y0: np.ndarray
     rhs: Callable[..., np.ndarray]
     fields: Callable[[float, np.ndarray], dict[str, np.ndarray]]
-    jac_sparsity: scipy.sparse.csr_array
+    jac_sparsity: scipy.sparse.csr_array | None
+    linear: Callable[[], LinearPart]
     quantity: Callable[[str, str], Callable[[float, np.ndarray], float]]
     noise: Callable[[], Callable[[float], dict[str, np.ndarray]]] | None = None
     settle: Callable[[float, np.ndarray], np.ndarray] | None = None
 
 
 def discretise(
-    problem: Problem, spacing: float | None = None, grid_type: str = "vertex"
+    problem: Problem,
+    spacing: float | None = None,
+    grid_type: str = "vertex",
+    space: str = "finiteDifference",
 ) -> SemiDiscrete:
-    """Semi-discretise a problem in space by second-order finite differences.
+    """Semi-discretise a problem in space.
 
     Parameters
     ----------
@@ -150,6 +179,11 @@ def discretise(
         (``grid.spacing``) may differ slightly. ``"web"`` copies the browser's grid, which
         keeps the spacing and shortens the sides instead, and so the side lengths ``L_x``
         etc. (docs/decisions/0007).
+    space : {"finiteDifference", "spectral"}, default "finiteDifference"
+        ``"finiteDifference"`` uses second-order differences. ``"spectral"`` differentiates
+        each species' Fourier series, which is far more accurate for smooth solutions. It
+        needs a box, the vertex grid, and species that are periodic, no-flux at both ends or
+        zero at both ends along each axis (docs/decisions/0013).
 
     Returns
     -------
@@ -162,10 +196,11 @@ def discretise(
         For 3D domains; on a masked domain, periodic species, ghost conditions or Dirichlet
         conditions that differ between sides; a species that is periodic at only one end of
         an axis; a dynamic species' Dirichlet value that uses an algebraic species; an image
-        the spec doesn't include; and random fields outside the initial conditions.
+        the spec doesn't include; random fields outside the initial conditions; and
+        anything that ``space="spectral"`` doesn't suit.
     ValueError
         If an expression uses a name that isn't defined, algebraic species depend on each
-        other in a cycle, the domain is invalid, or ``grid_type`` is unknown.
+        other in a cycle, the domain is invalid, or ``grid_type`` or ``space`` is unknown.
     """
     spec = problem.spec
     _check_supported(problem)
@@ -193,6 +228,11 @@ def discretise(
         grid = Grid.from_web(bounds, spacing, periodic)
     else:
         raise ValueError(f'The grid type must be "vertex" or "web", not {grid_type!r}')
+    if space not in ("finiteDifference", "spectral"):
+        raise ValueError(f'The space must be "finiteDifference" or "spectral", not {space!r}')
+    is_spectral = space == "spectral"
+    if is_spectral:
+        _check_spectral(problem, parse, grid_type)
     dims = range(grid.dimension)
     coords = grid.coordinates()
     names = problem.species_names
@@ -276,6 +316,8 @@ def discretise(
             )
         if unknown:
             raise ValueError(f"Undefined name(s) {sorted(unknown)} in {expr}")
+        if is_spectral and (one_sided := [a for a in args if a in derived and a[-1] in "bf"]):
+            raise NotImplementedError(f"Spectral methods have no one-sided derivatives {one_sided}")
         return _Compiled(numpy_function(parsed, list(args)), args)
 
     def add_derived(
@@ -297,6 +339,11 @@ def discretise(
         name = f"__at{len(base) + len(derived)}"
         image = IMAGE_NAME.fullmatch(field)
         if field in allowed and field in names:
+            if is_spectral:
+                raise NotImplementedError(
+                    f"Spectral methods can't use values elsewhere, {field}[...], which are "
+                    "interpolated linearly"
+                )
             i = names.index(field)
             periods = [
                 len(grid.axes[d]) - repeated[d] if periodic_species[d][i] else None for d in dims
@@ -444,6 +491,12 @@ def discretise(
         return env[key]
 
     def derivative(env: dict[str, Any], i: int, d: int, suffix: str) -> np.ndarray:
+        if is_spectral:
+            symmetry = spectral.SYMMETRIES[kinds[i][d][0]]
+            order = 2 if suffix == "2" else 1
+            return spectral.derivative(
+                env[names[i]], grid.array_axis(d), symmetry, grid.spacing[d], order
+            )
         lo, hi = neighbour_fields(env, i, d)
         u, h = env[names[i]], grid.spacing[d]
         if suffix == "b":
@@ -466,6 +519,12 @@ def discretise(
             for d in dims:
                 coeff = diffusion[i][j][d]
                 if coeff is None:
+                    continue
+                if is_spectral:
+                    symmetry = spectral.SYMMETRIES[kinds[j][d][0]]
+                    total += spectral.flux_divergence(
+                        env[s], coeff(env), grid.array_axis(d), symmetry, grid.spacing[d]
+                    )
                     continue
                 lo, hi = neighbour_fields(env, j, d)
                 axis, b, h = grid.array_axis(d), boundaries[j][d], grid.spacing[d]
@@ -586,6 +645,92 @@ def discretise(
 
         return evaluate
 
+    def linear() -> LinearPart:
+        """Diagonalise the diffusion, in the modes of the Laplacian and then of the species."""
+
+        def constant(c: _Compiled | None, what: str) -> float:
+            if c is None:
+                return 0.0
+            if any(a not in base or np.ndim(base[a]) for a in c.args):
+                raise NotImplementedError(f"ETDRK4 needs constant diffusion, unlike {what}")
+            return float(c(base))
+
+        if spec["domain"].get("shape", "box") == "mask":
+            raise NotImplementedError("ETDRK4 can't solve on a masked domain")
+        for i, s in enumerate(names):
+            if any(a != b or a not in spectral.SYMMETRIES for a, b in kinds[i]):
+                raise NotImplementedError(
+                    "ETDRK4 needs the same type of condition at both ends of each axis: periodic, "
+                    f"neumann or dirichlet, unlike those of {s}"
+                )
+            if i in algebraic and any(c for entry in diffusion[i] for c in entry):
+                raise NotImplementedError(
+                    f"ETDRK4 can't treat the diffusion in the algebraic species {s} exactly"
+                )
+        matrices = np.array(
+            [
+                [
+                    [constant(diffusion[i][j][d], f"that of {names[i]}") for j in dynamic]
+                    for i in dynamic
+                ]
+                for d in dims
+            ]
+        )
+        for m, i in enumerate(dynamic):
+            matrices[:, m] /= constant(timescales[i], f"the timescale of {names[i]}")
+        shapes = [
+            tuple(int(masks[i].any(axis=tuple(b for b in dims if b != a)).sum()) for a in dims)
+            for i in dynamic
+        ]
+        symmetries = [
+            [spectral.SYMMETRIES[kinds[i][grid.dimension - 1 - a][0]] for a in dims]
+            for i in dynamic
+        ]
+        mixing = np.eye(len(dynamic))
+        diagonal = np.array([np.diag(m) for m in matrices])
+        if any((m != np.diag(np.diag(m))).any() for m in matrices):
+            if (matrices != matrices[0]).any() or any(s != symmetries[0] for s in symmetries):
+                raise NotImplementedError(
+                    "With cross-diffusion, ETDRK4 needs isotropic diffusion, and the same types of "
+                    "boundary condition for every species"
+                )
+            values, mixing = np.linalg.eig(matrices[0])
+            if np.linalg.cond(mixing) > 1e6:
+                raise NotImplementedError("ETDRK4 needs a diffusion matrix that is diagonalisable")
+            diagonal = np.array([values] * grid.dimension)
+        unmixing = np.linalg.inv(mixing)
+        mixed = len(dynamic) > 1 and bool((mixing != np.eye(len(dynamic))).any())
+
+        rates = []
+        for m, (shape, symmetry) in enumerate(zip(shapes, symmetries, strict=True)):
+            rate = np.zeros(shape, dtype=diagonal.dtype)
+            for d in dims:
+                a, h = grid.array_axis(d), grid.spacing[d]
+                k = spectral.wavenumbers(shape[a], symmetry[a], h)
+                if not is_spectral:
+                    k = 2 / h * np.sin(k * h / 2)  # the modes are those of the differences too
+                rate = rate - diagonal[d][m] * (k**2).reshape([-1 if b == a else 1 for b in dims])
+            rates.append(rate.ravel())
+        ends = np.cumsum([r.size for r in rates])[:-1]
+
+        def to_modes(y: np.ndarray) -> np.ndarray:
+            parts = [
+                spectral.to_modes(u.reshape(shape), symmetry).ravel()
+                for u, shape, symmetry in zip(np.split(y, ends), shapes, symmetries, strict=True)
+            ]
+            return (unmixing @ np.array(parts)).ravel() if mixed else np.concatenate(parts)
+
+        def from_modes(v: np.ndarray) -> np.ndarray:
+            parts = mixing @ v.reshape(len(dynamic), -1) if mixed else np.split(v, ends)
+            return np.concatenate(
+                [
+                    spectral.from_modes(u.reshape(shape), symmetry).ravel()
+                    for u, shape, symmetry in zip(parts, shapes, symmetries, strict=True)
+                ]
+            )
+
+        return LinearPart(np.concatenate(rates), to_modes, from_modes)
+
     y0 = np.concatenate([initial[i][masks[i]] for i in dynamic])
     if moving is not None:
         y0 = settle(t0, y0)
@@ -598,13 +743,17 @@ def discretise(
         problem=problem,
         grid=grid,
         grid_type=grid_type,
+        space=space,
         constants=constants,
         t0=t0,
         t_end=t_end,
         y0=y0,
         rhs=rhs,
         fields=fields,
-        jac_sparsity=_jacobian_sparsity(
+        linear=linear,
+        jac_sparsity=None
+        if is_spectral
+        else _jacobian_sparsity(
             grid,
             masks,
             boundaries,
@@ -643,6 +792,25 @@ def _check_supported(problem: Problem) -> None:
                 f"On a masked domain, a Dirichlet condition must be the same on every side, "
                 f"unlike that of {s.name}"
             )
+
+
+def _check_spectral(
+    problem: Problem, parse: Callable[[sp.Expr | str], sp.Basic], grid_type: str
+) -> None:
+    if grid_type != "vertex":
+        raise NotImplementedError("Spectral methods need the vertex-centred grid")
+    if problem.spec["domain"].get("shape", "box") == "mask":
+        raise NotImplementedError("Spectral methods can't solve on a masked domain")
+    for s in problem.species:
+        for sides in SIDES[: problem.dimension]:
+            ends = [s.boundary_conditions[side] for side in sides]
+            kinds = {c["type"] for c in ends}
+            zero = all(c["type"] == "periodic" or parse(c["value"]).is_zero for c in ends)
+            if len(kinds) > 1 or not kinds <= spectral.SYMMETRIES.keys() or not zero:
+                raise NotImplementedError(
+                    f"Spectral methods need {s.name} to be periodic, no-flux at both ends or zero "
+                    f"at both ends along each axis, unlike at its {' and '.join(sides)}"
+                )
 
 
 def _algebraic_order(

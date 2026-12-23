@@ -6,8 +6,9 @@ function sol = solve(ode, options)
 %     method       "RK45" (the default, ode45; docs/decisions/0008), "BDF" (ode15s in its
 %                  BDF mode), or one of
 %                  the browser's fixed-step schemes "forwardEuler", "adamsBashforth2",
-%                  "midpoint" and "rungeKutta4", which mean the same in every backend
-%                  (docs/decisions/0005-run-directory.md and 0007), or the name of another
+%                  "midpoint" and "rungeKutta4", or the exponential integrator "ETDRK4", for
+%                  constant diffusion on boxes. These mean the same in every backend
+%                  (docs/decisions/0005-run-directory.md, 0007 and 0013), or the name of another
 %                  MATLAB ODE solver such as "ode23t". A problem with a mask that changes in
 %                  time needs a fixed-step scheme, and one with white noise needs
 %                  "forwardEuler"; they default to it (docs/decisions/0011).
@@ -61,6 +62,9 @@ times = options.outputTimes;
 if isempty(times) && isempty(options.tEnd) && isfield(spec, "time") && isfield(spec.time, "outputTimes")
     times = spec.time.outputTimes;
 end
+if ode.space == "spectral" && method == "BDF"
+    error("visualpdeResearch:solve", "BDF is too slow in spectral space: use ETDRK4 or RK45.");
+end
 tEnd = firstOf(options.tEnd, ode.tEnd);
 if isempty(tEnd)
     error("visualpdeResearch:solve", "The spec's time.end is null (open-ended), so pass tEnd.");
@@ -80,7 +84,8 @@ for name = string(fieldnames(options.quantities))'
     q = options.quantities.(name);
     measures.(name) = ode.quantity(string(q.expression), string(q.reduce));
 end
-used = struct("method", method, "gridType", ode.gridType, "spacing", ode.grid.spacing);
+used = struct("method", method, "gridType", ode.gridType, "space", ode.space, ...
+    "spacing", ode.grid.spacing);
 if any(method == fixedSteps)
     webDt = [];
     if isfield(spec, "provenance") && isfield(spec.provenance, "web") && isfield(spec.provenance.web, "dt")
@@ -95,24 +100,12 @@ if any(method == fixedSteps)
 else
     used.rtol = firstOf(options.rtol, hint(hints, "rtol"), 1e-6);
     used.atol = firstOf(options.atol, hint(hints, "atol"), 1e-9);
-    opts = odeset("RelTol", used.rtol, "AbsTol", used.atol, "JPattern", ode.jacSparsity);
-    if method == "BDF"
-        integrator = @ode15s;
-        opts = odeset(opts, "BDF", "on");
-    elseif method == "RK45"
-        integrator = @ode45;
-    elseif any(method == ["ode15s" "ode23s" "ode23t" "ode23tb" "ode45" "ode23" "ode113"])
-        integrator = str2func(method);
+    if method == "ETDRK4"
+        Y = visualpdeResearch.exponential(ode, times, used.rtol, used.atol);
     else
-        error("visualpdeResearch:solve", "Unknown method %s.", method);
+        Y = adaptive(ode, times, tEnd, method, used);
     end
-    result = integrator(ode.rhs, [ode.t0 tEnd], ode.y0, opts);
-    if result.x(end) < tEnd
-        error("visualpdeResearch:solve", "%s failed at t = %g.", method, result.x(end));
-    end
-    Y = deval(result, times);
 end
-
 fields = struct();
 names = ode.problem.speciesNames;
 frames = cell(1, numel(times));
@@ -129,6 +122,25 @@ for name = string(fieldnames(measures))'
 end
 sol = struct("t", times, "grid", ode.grid, "fields", fields, "options", used, ...
     "quantities", quantities);
+end
+
+function Y = adaptive(ode, times, tEnd, method, used)
+opts = odeset("RelTol", used.rtol, "AbsTol", used.atol, "JPattern", ode.jacSparsity);
+if method == "BDF"
+    integrator = @ode15s;
+    opts = odeset(opts, "BDF", "on");
+elseif method == "RK45"
+    integrator = @ode45;
+elseif any(method == ["ode15s" "ode23s" "ode23t" "ode23tb" "ode45" "ode23" "ode113"])
+    integrator = str2func(method);
+else
+    error("visualpdeResearch:solve", "Unknown method %s.", method);
+end
+result = integrator(ode.rhs, [ode.t0 tEnd], ode.y0, opts);
+if result.x(end) < tEnd
+    error("visualpdeResearch:solve", "%s failed at t = %g.", method, result.x(end));
+end
+Y = deval(result, times);
 end
 
 function Y = fixedStep(ode, times, dt, scheme)

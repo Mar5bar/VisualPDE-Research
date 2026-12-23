@@ -7,7 +7,7 @@ function result = convergenceTest(prob, spacings, options)
 %   the nodes can round it up, and then floor(L/h) loses a cell when it is refined.
 %
 %   result = visualpdeResearch.convergenceTest(prob, spacings) uses the given decreasing
-%   spacings, at least two. Name-value options are gridType (as for discretise) and method,
+%   spacings, at least two. Name-value options are gridType and space (as for discretise) and method,
 %   tEnd, rtol, atol and dt (as for solve). A fixed-step scheme's dt applies at the first
 %   spacing and is scaled by the square of the spacing after that, which keeps it stable.
 %
@@ -24,6 +24,7 @@ arguments
     prob (1,1) struct
     spacings double = []
     options.gridType (1,1) string = "vertex"
+    options.space (1,1) string = "finiteDifference"
     options.method string {mustBeScalarOrEmpty} = string.empty
     options.tEnd double {mustBeScalarOrEmpty} = []
     options.rtol double {mustBeScalarOrEmpty} = []
@@ -51,7 +52,8 @@ for k = 1:numel(spacings)
     if k > 1 && isfield(solutions{1}.options, "dt")
         dt = solutions{1}.options.dt * (spacings(k) / spacings(1))^2;
     end
-    ode = visualpdeResearch.discretise(prob, spacings(k), gridType=options.gridType);
+    ode = visualpdeResearch.discretise( ...
+        prob, spacings(k), gridType=options.gridType, space=options.space);
     if ~isempty(ode.noise)
         error("visualpdeResearch:convergence", ...
             "White noise differs on every grid, so its solutions don't converge.");

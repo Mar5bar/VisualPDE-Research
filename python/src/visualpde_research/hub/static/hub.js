@@ -35,35 +35,61 @@ const FIXED_STEP = ["forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4"
 
 // What each method does and when it suits, in brief, with a page to read more.
 const WIKIPEDIA = "https://en.wikipedia.org/wiki/";
+const SPACES = {
+  finiteDifference: {
+    name: "Finite differences",
+    about:
+      "find derivatives from neighbouring grid points. They suit every model, including those with sharp edges or masks. Halving the spacing makes the error about four times smaller.",
+    more: "Finite_difference_method",
+  },
+  spectral: {
+    name: "Spectral methods",
+    about:
+      "write the solution as a sum of waves, whose derivatives are known exactly. For smooth solutions they are far more accurate on the same grid. Avoid them if the solution has sharp edges or fronts.",
+    more: "Spectral_method",
+  },
+};
 const METHODS = {
   RK45: {
+    name: "RK45",
     about:
-      "Steps forward using only values it already has, and picks each step's size to meet the tolerances. A good first choice for most models. It slows down on fine grids or with fast diffusion, which force it to take tiny steps.",
+      "steps forward using only values it already has, and picks each step's size to meet the tolerances. A good first choice for most models. It slows down on fine grids or with fast diffusion, which force it to take tiny steps.",
     more: "Dormand–Prince_method",
   },
   BDF: {
+    name: "BDF",
     about:
-      "Solves an equation for the solution at the end of each step, so it can take long steps where RK45 can't. Each step costs much more, especially in 2D. Try it if RK45 is very slow.",
+      "solves an equation for the solution at the end of each step, so it can take long steps where RK45 can't. Each step costs much more, especially in 2D. Try it if RK45 is very slow.",
     more: "Backward_differentiation_formula",
   },
-  forwardEuler: {
+  ETDRK4: {
+    name: "ETDRK4",
     about:
-      "Follows the current rate of change for one fixed time step. It is simple but not very accurate, and blows up if the time step is too large. Use it to match the website, or for models with white noise.",
+      "solves the diffusion exactly and steps forward only the rest, so fast diffusion doesn't force it to take tiny steps. It picks each step's size to meet the tolerances. Often much the fastest choice when diffusion is fast or the grid is fine.",
+    more: "Exponential_integrator",
+  },
+  forwardEuler: {
+    name: "Forward Euler",
+    about:
+      "follows the current rate of change for one fixed time step. It is simple but not very accurate, and blows up if the time step is too large. Use it to match the website, or for models with white noise.",
     more: "Euler_method",
   },
   adamsBashforth2: {
+    name: "Adams–Bashforth 2",
     about:
-      "Uses the rates of change at the last two steps, so it is more accurate than forward Euler at about the same cost. It needs a small time step to be stable. Use it to match the website.",
+      "uses the rates of change at the last two steps, so it is more accurate than forward Euler at about the same cost. It needs a small time step to be stable. Use it to match the website.",
     more: "Linear_multistep_method",
   },
   midpoint: {
+    name: "The midpoint method",
     about:
-      "Takes a trial half step, then uses the rate of change there for the whole step. It is more accurate than forward Euler, at twice the cost. Use it to match the website.",
+      "takes a trial half step, then uses the rate of change there for the whole step. It is more accurate than forward Euler, at twice the cost. Use it to match the website.",
     more: "Midpoint_method",
   },
   rungeKutta4: {
+    name: "Runge–Kutta 4",
     about:
-      "Combines four estimates of the rate of change in each fixed time step, so it is very accurate while the step is small enough to be stable. Use it to match the website; RK45 is similar, but chooses its own steps.",
+      "combines four estimates of the rate of change in each fixed time step, so it is very accurate while the step is small enough to be stable. Use it to match the website; RK45 is similar, but chooses its own steps.",
     more: "Runge–Kutta_methods",
   },
 };
@@ -211,6 +237,7 @@ function runOptions() {
   const options = { ...carried, backend: $("backend").value };
   if ($("method").value) options.method = $("method").value;
   if ($("grid-type").value) options.gridType = $("grid-type").value;
+  if ($("space").value) options.space = $("space").value;
   const fields = { tEnd: "t-end", spacing: "spacing" };
   if (FIXED_STEP.includes(solvingMethod())) fields.dt = "dt";
   else Object.assign(fields, { rtol: "rtol", atol: "atol" });
@@ -218,6 +245,8 @@ function runOptions() {
   const problems = [];
   if (needs?.methods && !needs.methods.includes(solvingMethod())) {
     problems.push(`This model can't be solved with ${solvingMethod()}: choose another method.`);
+  } else if (unavailable(solvingMethod())) {
+    problems.push(unavailable(solvingMethod()));
   }
   for (const [key, id] of Object.entries(fields)) {
     const input = $(id);
@@ -410,11 +439,12 @@ async function openEditor(source, options) {
   $("spacing").value = options.spacing ?? spec.discretisation?.spacing ?? "";
   choose($("method"), options.method === defaultMethod() ? "" : options.method);
   choose($("grid-type"), options.gridType === "vertex" ? "" : options.gridType);
+  choose($("space"), options.space === "finiteDifference" ? "" : options.space);
   $("dt").value = options.dt ?? defaultStep() ?? "";
   for (const id of ["rtol", "atol"]) $(id).value = options[id] ?? spec.solver?.[id] ?? "";
   showNeeds();
   for (const id of NUMBERS) $(id).classList.remove("invalid");
-  const shown = ["backend", "tEnd", "spacing", "method", "gridType", "dt", "rtol", "atol"];
+  const shown = ["backend", "tEnd", "spacing", "method", "gridType", "space", "dt", "rtol", "atol"];
   carried = Object.fromEntries(Object.entries(options).filter(([k]) => !shown.includes(k)));
   $("editor").hidden = false;
   checkSpec();
@@ -427,15 +457,46 @@ const defaultMethod = () =>
 const solvingMethod = () => $("method").value || defaultMethod();
 const defaultStep = () => spec.solver?.dt ?? spec.provenance?.web?.dt;
 
+// Why a method or a space can't solve the model with the other choices made, if it can't.
+function unavailable(choice) {
+  if (choice === "BDF" && $("space").value === "spectral") {
+    return "BDF is too slow with spectral methods.";
+  }
+  if (choice === "spectral" && $("grid-type").value === "web") {
+    return "Spectral methods need the vertex-centred grid.";
+  }
+  return needs?.unsuitable?.[choice] ?? null;
+}
+
+// Offer only the choices that suit the model and each other, and say why not the rest.
+function showChoices() {
+  const reasons = new Set();
+  for (const id of ["space", "method"]) {
+    for (const option of $(id).options) {
+      const reason = unavailable(option.value);
+      const excluded = id === "method" && needs?.methods && option.value;
+      option.disabled = Boolean(reason || (excluded && !needs.methods.includes(option.value)));
+      if (reason && !needs?.methods) reasons.add(reason);
+    }
+    if ($(id).selectedOptions[0]?.disabled) $(id).value = "";
+  }
+  $("grid-type").querySelector('[value="web"]').disabled = $("space").value === "spectral";
+  $("unsuitable").hidden = reasons.size === 0;
+  $("unsuitable-reasons").replaceChildren(
+    ...[...reasons].map((reason) => {
+      const item = document.createElement("li");
+      item.textContent = reason;
+      return item;
+    }),
+  );
+  showStepping();
+}
+
 // Show the fields for what the spec uses, and offer only the methods that can solve it.
 function showNeeds() {
   const methods = needs?.methods;
   $("method-default").textContent = `${defaultMethod()} (default)`;
-  for (const option of $("method").options) {
-    option.disabled = Boolean(methods && option.value && !methods.includes(option.value));
-  }
-  if ($("method").selectedOptions[0]?.disabled) $("method").value = "";
-  showStepping();
+  showChoices();
   $("method-note").textContent = !methods
     ? ""
     : methods.length === 1
@@ -453,13 +514,24 @@ function showStepping() {
   const fixed = FIXED_STEP.includes(solvingMethod());
   $("dt-label").hidden = !fixed;
   for (const label of document.querySelectorAll(".tolerance")) label.hidden = fixed;
-  const method = METHODS[solvingMethod()];
-  $("method-about").replaceChildren();
-  if (!method) return;
+  describeChoice($("space-about"), SPACES[$("space").value || "finiteDifference"]);
+  describeChoice($("method-about"), METHODS[solvingMethod()]);
+  // Worth knowing for a model whose diffusion the exponential method can treat exactly.
+  if (solvingMethod() === "RK45" && needs?.unsuitable && !unavailable("ETDRK4")) {
+    $("method-about").append(" This model also suits ETDRK4, which may be much faster.");
+  }
+}
+
+// Say what a numerical choice does and when it suits, with a link to read more.
+function describeChoice(element, choice) {
+  element.replaceChildren();
+  if (!choice) return;
+  const name = document.createElement("strong");
+  name.textContent = choice.name;
   const more = document.createElement("a");
-  Object.assign(more, { href: WIKIPEDIA + method.more, target: "_blank", rel: "noopener" });
+  Object.assign(more, { href: WIKIPEDIA + choice.more, target: "_blank", rel: "noopener" });
   more.textContent = "Read more on Wikipedia";
-  $("method-about").append(`${method.about} `, more, ".");
+  element.append(name, ` ${choice.about} `, more, ".");
 }
 
 // The domain in maths, from the ends of its sides: its size, then its coordinates.
@@ -1100,6 +1172,7 @@ const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
 const OPTION_NAMES = {
   method: "method",
   gridType: "grid",
+  space: "derivatives",
   spacing: "spacing",
   tEnd: "end time",
   dt: "time step",
@@ -1121,6 +1194,7 @@ const STATE_NAMES = {
 function describeOption(key, value) {
   if (key === "method") return METHOD_NAMES[value] ?? value;
   if (key === "gridType") return value === "web" ? "the browser's grid" : `${value} grid`;
+  if (key === "space") return SPACES[value]?.name.toLowerCase() ?? value;
   const number = Number(value);
   return `${OPTION_NAMES[key]} ${Number.isFinite(number) ? `$${texNumber(number, 6)}$` : value}`;
 }
@@ -1259,6 +1333,7 @@ async function showResult(name, run) {
   $("time").max = outline.t.length - 1;
   $("time").value = outline.t.length - 1;
   setProse($("numerics"), describeNumerics(outline.attributes));
+  setProse($("resolution"), outline.tail === undefined ? "" : describeResolution(outline.tail));
   $("viewer").hidden = false;
   document.querySelector(".colourbar").hidden = outline.axes.length === 1;
   drawColourbar();
@@ -1368,7 +1443,8 @@ function estimateCost() {
   const [coarser, finer] = [Number($("coarser").value), Number($("finer").value)];
   const { attributes, axes } = viewer.outline;
   const done = new Set(check.levels.filter((l) => l.run.state === "done").map((l) => l.level));
-  const implicit = ["BDF", "Radau"].includes(attributes.method);
+  // These methods' steps aren't limited by the stability of diffusion.
+  const implicit = ["BDF", "Radau", "ETDRK4"].includes(attributes.method);
   const nodes = 2 ** axes.length;
   let seconds = 0;
   for (let level = -coarser; level <= finer; level++) {
@@ -1509,6 +1585,19 @@ function verdict(name, d, p, scale, levels, norm) {
       "to resolve the solution, or small differences may have grown over time, as they can in " +
       "models that form patterns."
     );
+  }
+  if (viewer.outline.attributes.space === "spectral" && !nearFloor) {
+    const k = levels.indexOf(0);
+    const factor = texNumber(d.at(-2) / d.at(-1), 2);
+    const text = `The last halving of the spacing made the change $${factor}$ times smaller.`;
+    // Twice the grid is so much more accurate that the change is nearly all this run's error.
+    return k < d.length && d.at(-2) > 8 * d.at(-1)
+      ? `${text} That is faster than finite differences would manage, as it should be, and this ` +
+          `run's error is about $${texNumber(d[k], 2)}$.`
+      : k < d.length
+        ? `${text} Spectral methods should do much better, so the solution isn't resolved yet, or ` +
+            "isn't smooth."
+        : `${text} Add a finer grid to estimate this run's error.`;
   }
   if (p.some((v) => v == null)) return "A change is exactly zero, so no order can be computed.";
   const last = p.at(-1);
@@ -1686,6 +1775,7 @@ function describeNumerics(attributes) {
   const spacings = [...new Set([].concat(attributes.spacing ?? []).map((v) => texNumber(v, 6)))];
   const parts = [
     METHOD_NAMES[attributes.method] ?? attributes.method,
+    SPACES[attributes.space]?.name.toLowerCase(),
     attributes.gridType === "web" ? "the browser's grid" : "a vertex-centred grid",
     spacings.length ? `spacing $${spacings.join(" \\times ")}$` : null,
     attributes.dt != null ? `time step $${texNumber(attributes.dt, 6)}$` : null,
@@ -1697,6 +1787,17 @@ function describeNumerics(attributes) {
     `Solved in ${attributes.wallTime.toFixed(1)} s by the ${backend} backend ` +
     `${attributes.backendVersion}, with ${parts.join(", ")}.`
   );
+}
+
+// Whether a spectral solution's finest waves are small, as they are when the grid resolves it.
+function describeResolution(tail) {
+  const size =
+    `At the end time, the finest waves that the grid can hold are $${texNumber(tail, 2)}$ ` +
+    "times the size of the largest";
+  return tail > 1e-3
+    ? `⚠ ${size}, so the grid may be too coarse for this solution. Halve the spacing, or use ` +
+        "finite differences if the solution has sharp edges."
+    : `${size}, so the grid appears to resolve this solution.`;
 }
 
 const METHOD_NAMES = {
@@ -1878,10 +1979,7 @@ $("spec-file").addEventListener("change", (event) => {
   event.target.value = ""; // so that choosing the same file again is noticed
   if (file) chooseSpec(file);
 });
-$("method").addEventListener(
-  "change",
-  showStepping,
-);
+for (const id of ["space", "method", "grid-type"]) $(id).addEventListener("change", showChoices);
 $("start").addEventListener("click", startRun);
 $("undo").addEventListener("click", () => travel(past, undone));
 $("redo").addEventListener("click", () => travel(undone, past));

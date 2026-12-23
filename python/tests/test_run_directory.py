@@ -56,7 +56,8 @@ def test_run_says_what_it_solves_and_how_it_went(tmp_path, capsys):
     assert first.startswith(f"Solving {heat()['title']} on a grid of 21 nodes, with the Python")
     assert last.startswith("Solved from t = 0 to 0.1 in ")
     assert last.endswith(
-        " s, with method RK45, gridType vertex, spacing 0.05, rtol 1e-06, atol 1e-09."
+        " s, with method RK45, gridType vertex, space finiteDifference, spacing 0.05, "
+        "rtol 1e-06, atol 1e-09."
     )
 
 
@@ -164,11 +165,11 @@ def test_python_and_matlab_agree(tmp_path):
             }
             cases[path.stem] = (spec, options, 1e-9)
     for path in EXAMPLES:
-        cases[path.stem] = (
-            load(path),
-            {"tEnd": 1, "outputTimes": [0, 1], "rtol": 1e-9, "atol": 1e-11},
-            1e-5,
-        )
+        options = {"tEnd": 1, "outputTimes": [0, 1], "rtol": 1e-9, "atol": 1e-11}
+        cases[path.stem] = (load(path), options, 1e-5)
+        for space in ("finiteDifference", "spectral"):
+            exponential = options | {"method": "ETDRK4", "space": space}
+            cases[f"{path.stem}-{space}"] = (load(path), exponential, 1e-5)
     cases["lopsided"] = (lopsided(), {"spacing": 1, "tEnd": 1, "outputTimes": [1]}, 1e-5)
     assert len(cases) > 70
 
@@ -193,7 +194,7 @@ def test_python_and_matlab_agree(tmp_path):
         py, _ = read_result(tmp_path / "python" / name / "result.h5")
         ml, meta = read_result(tmp_path / "matlab" / name / "result.h5")
         assert meta["backend"] == "matlab"
-        for key in ("method", "gridType"):
+        for key in ("method", "gridType", "space"):
             assert ml.options.pop(key) == py.options.pop(key), name
         assert ml.options.keys() == py.options.keys(), name
         for key, value in py.options.items():

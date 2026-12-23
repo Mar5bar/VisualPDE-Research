@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,8 +31,8 @@ class Solution:
     fields : dict
         Each species' field by name, of shape ``(len(t), *grid.shape)``.
     options : dict
-        The numerical choices that were used: ``method``, ``gridType``, ``spacing`` and
-        ``rtol``/``atol`` or ``dt``.
+        The numerical choices that were used: ``method``, ``gridType``, ``space``,
+        ``spacing`` and ``rtol``/``atol`` or ``dt``.
     quantities : dict
         The value of each quantity asked of `solve` at every output time, by name.
     """
@@ -64,7 +65,8 @@ def solve(
     method : str, optional
         ``"RK45"`` (the default; docs/decisions/0008), ``"BDF"``, or one of the browser's
         fixed-step schemes ``"forwardEuler"``, ``"adamsBashforth2"``, ``"midpoint"`` and
-        ``"rungeKutta4"``, which mean the same in every backend
+        ``"rungeKutta4"``, or the exponential integrator ``"ETDRK4"``, for constant diffusion
+        on boxes (docs/decisions/0013). These mean the same in every backend
         (docs/decisions/0005-run-directory.md and 0007), or any other method of
         `scipy.integrate.solve_ivp`. A problem with a mask that changes in time needs a
         fixed-step scheme, and one with white noise needs ``"forwardEuler"``; they default
@@ -109,6 +111,8 @@ def solve(
         raise ValueError(
             f"A mask that changes in time needs a fixed-step method {FIXED_STEP}, not {chosen}"
         )
+    if ode.space == "spectral" and chosen in _IMPLICIT:
+        raise ValueError(f"{chosen} is too slow in spectral space: use ETDRK4 or RK45")
     spec_times = spec.get("time", {}).get("outputTimes")
     if output_times is None and t_end is None and spec_times:
         output_times = spec_times
@@ -130,6 +134,7 @@ def solve(
     options: dict[str, Any] = {
         "method": chosen,
         "gridType": ode.grid_type,
+        "space": ode.space,
         "spacing": ode.grid.spacing,
     }
     if chosen in FIXED_STEP:
@@ -139,23 +144,15 @@ def solve(
         options["dt"] = dt
         ys = _fixed_step(ode, times, dt, chosen)
     else:
-        rtol = _first(rtol, hints.get("rtol"), 1e-6)
-        atol = _first(atol, hints.get("atol"), 1e-9)
-        options |= {"rtol": rtol, "atol": atol}
-        extra: dict[str, Any] = {"jac_sparsity": ode.jac_sparsity} if chosen in _IMPLICIT else {}
-        result = solve_ivp(
-            ode.rhs,
-            (ode.t0, t_end),
-            ode.y0,
-            method=chosen,
-            t_eval=times,
-            rtol=rtol,
-            atol=atol,
-            **extra,
+        tolerances: tuple[float, float] = (
+            _first(rtol, hints.get("rtol"), 1e-6),
+            _first(atol, hints.get("atol"), 1e-9),
         )
-        if not result.success:
-            raise RuntimeError(f"{chosen} failed at t = {result.t[-1]}: {result.message}")
-        ys = result.y.T
+        options |= dict(zip(("rtol", "atol"), tolerances, strict=True))
+        if chosen == "ETDRK4":
+            ys = _exponential(ode, times, *tolerances)
+        else:
+            ys = _solve_ivp(ode, chosen, times, t_end, *tolerances)
     frames = [ode.fields(t, y) for t, y in zip(times, ys, strict=True)]
     fields = {name: np.stack([f[name] for f in frames]) for name in ode.problem.species_names}
     measured = {
@@ -163,6 +160,119 @@ def solve(
         for name, measure in measures.items()
     }
     return Solution(times, ode.grid, fields, options, measured)
+
+
+def _solve_ivp(
+    ode: SemiDiscrete, method: str, times: np.ndarray, t_end: float, rtol: float, atol: float
+) -> np.ndarray:
+    extra: dict[str, Any] = {"jac_sparsity": ode.jac_sparsity} if method in _IMPLICIT else {}
+    result = solve_ivp(
+        ode.rhs,
+        (ode.t0, t_end),
+        ode.y0,
+        method=method,
+        t_eval=times,
+        rtol=rtol,
+        atol=atol,
+        **extra,
+    )
+    if not result.success:
+        raise RuntimeError(f"{method} failed at t = {result.t[-1]}: {result.message}")
+    return result.y.T
+
+
+def _exponential(
+    ode: SemiDiscrete, times: np.ndarray, rtol: float, atol: float
+) -> list[np.ndarray]:
+    """Integrate with ETDRK4 (Cox and Matthews, 2002), in the modes of the diffusion.
+
+    Each step is compared with two of half the length. Steps are the time between outputs
+    divided by a power of two, so that they land on the outputs and few lengths need
+    coefficients.
+    """
+    linear = ode.linear()
+
+    def rest(t: float, v: np.ndarray) -> np.ndarray:
+        """Evaluate everything but the linear part."""
+        return linear.to_modes(ode.rhs(t, linear.from_modes(v))) - linear.rates * v
+
+    coefficients = functools.lru_cache(maxsize=4)(lambda h: _etdrk4_coefficients(h * linear.rates))
+
+    def step(t: float, v: np.ndarray, h: float, n1: np.ndarray) -> np.ndarray:
+        # Outputs that are equally spaced but for rounding share their coefficients.
+        e, e2, q, f1, f2, f3 = coefficients(float(f"{h:.11e}"))
+        a = e2 * v + h * q * n1
+        n2 = rest(t + h / 2, a)
+        n3 = rest(t + h / 2, e2 * v + h * q * n2)
+        n4 = rest(t + h, e2 * a + h * q * (2 * n3 - n1))
+        return e * v + h * (f1 * n1 + 2 * f2 * (n2 + n3) + f3 * n4)
+
+    def size(y: np.ndarray, scale: np.ndarray) -> float:
+        return float(np.sqrt(np.mean((y / scale) ** 2)))
+
+    t, y = ode.t0, ode.y0
+    v = linear.to_modes(y)
+    scale = atol + rtol * np.abs(y)
+    slope = size(ode.rhs(t, y), scale)
+    # The usual first step: one that changes the solution by a hundredth.
+    h = 0.01 * size(y, scale) / slope if slope > 0 else float("inf")
+    h = max(h, 1e-6 * (times[-1] - t))
+    out = []
+    for target in times:
+        start, gap = t, target - t
+        if gap <= 1e-12 * max(1.0, abs(target)):
+            out.append(y.copy())
+            continue
+        level = max(0, int(np.ceil(np.log2(gap / h))))
+        done = 0  # steps of length gap / 2^level taken since the last output
+        while done < 2**level:
+            h = gap / 2**level
+            t = start + done * h
+            # Steps that are far too long may overflow, and are then refused.
+            with np.errstate(over="ignore", invalid="ignore"):
+                n1 = rest(t, v)
+                whole = step(t, v, h, n1)
+                half = step(t, v, h / 2, n1)
+                half = step(t + h / 2, half, h / 2, rest(t + h / 2, half))
+                proposed = linear.from_modes(half)
+                scale = atol + rtol * np.maximum(np.abs(y), np.abs(proposed))
+                error = size(proposed - linear.from_modes(whole), scale) / 15
+            if not error <= 1:  # or it isn't finite
+                level += 1
+                done *= 2
+                if gap / 2**level < 1e-14 * max(abs(t), gap):
+                    raise RuntimeError(f"ETDRK4 failed at t = {t:g}: its steps became too small")
+                continue
+            v, y = half, proposed
+            done += 1
+            # Twice the step makes about 32 times the error.
+            if error < 1 / 64 and (level == 0 or done % 2 == 0):
+                h *= 2
+                if level > 0:
+                    level -= 1
+                    done //= 2
+        t = target
+        out.append(y.copy())
+    return out
+
+
+def _etdrk4_coefficients(z: np.ndarray) -> tuple[np.ndarray, ...]:
+    """Return ETDRK4's coefficients for each ``z``, the step length times a mode's rate.
+
+    The formulae lose their accuracy to rounding near zero, so they are averaged over a circle
+    around ``z`` instead (Kassam and Trefethen, 2005).
+    """
+    points = 32
+    q, f1, f2, f3 = (np.zeros(z.shape, dtype=complex) for _ in range(4))
+    for r in np.exp(2j * np.pi * (np.arange(points) + 0.5) / points):
+        w = z + r
+        e = np.exp(w)
+        q += (np.exp(w / 2) - 1) / w
+        f1 += (-4 - w + e * (4 - 3 * w + w**2)) / w**3
+        f2 += (2 + w + e * (w - 2)) / w**3
+        f3 += (-4 - 3 * w - w**2 + e * (4 - w)) / w**3
+    means = [c / points if np.iscomplexobj(z) else np.real(c) / points for c in (q, f1, f2, f3)]
+    return np.exp(z), np.exp(z / 2), *means
 
 
 def _fixed_step(ode: SemiDiscrete, times: np.ndarray, dt: float, scheme: str) -> list[np.ndarray]:

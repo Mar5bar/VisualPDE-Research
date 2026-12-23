@@ -352,6 +352,23 @@ def test_checks_report_a_domain_without_a_size(ends):
     assert editor.check(spec)["errors"]
 
 
+def test_checks_say_which_methods_do_not_suit_a_model():
+    spec = example("heat-1d")
+    assert editor.check(spec)["needs"]["unsuitable"] == {}
+    spec["diffusion"] = [["1 + T"]]
+    unsuitable = editor.check(spec)["needs"]["unsuitable"]
+    assert list(unsuitable) == ["ETDRK4"] and "constant diffusion" in unsuitable["ETDRK4"]
+
+
+def test_a_spectral_run_says_whether_the_grid_resolves_it(client):
+    spec = example("heat-1d")
+    options = {"backend": "python", "space": "spectral", "method": "ETDRK4", "spacing": 0.05}
+    name = client.json("POST", "/api/runs", {"spec": spec, "options": options})["name"]
+    client.wait(name, lambda run: run["state"] == "done")
+    result = client.json("GET", f"/api/runs/{name}/result")
+    assert result["attributes"]["space"] == "spectral" and result["tail"] < 1e-6
+
+
 def test_checks_mark_every_use_of_a_name_that_means_nothing():
     spec = example("heat-1d")
     spec["species"][0] |= {"reaction": "T_x*v + v_xx", "initialCondition": "Bump(0, 0, 1) + y"}
@@ -532,7 +549,13 @@ def test_features_in_use_match_those_the_converter_lists():
 def test_checks_follow_the_extensions_as_they_are_typed():
     spec = example("heat-1d")
     needs = editor.check(spec)["needs"]
-    assert needs == {"features": [], "images": [], "random": False, "methods": None}
+    assert needs == {
+        "features": [],
+        "images": [],
+        "random": False,
+        "methods": None,
+        "unsuitable": {},
+    }
     spec["species"][0]["initialCondition"] = "RANDN"
     needs = editor.check(spec)["needs"]
     assert needs["features"] == ["randomInInitialCondition"] and needs["random"]

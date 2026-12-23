@@ -113,6 +113,7 @@ def numerical_jacobian_outside_pattern(spec: dict, spacing: float) -> int:
         dy = np.zeros_like(y0)
         dy[k] = 1e-6
         jac[:, k] = (ode.rhs(0.0, y0 + dy) - f0) / 1e-6
+    assert ode.jac_sparsity is not None
     pattern = ode.jac_sparsity.toarray() != 0
     return int(np.sum((np.abs(jac) > 1e-8) & ~pattern))
 

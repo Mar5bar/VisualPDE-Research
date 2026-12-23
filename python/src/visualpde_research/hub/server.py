@@ -21,7 +21,8 @@ from urllib.parse import parse_qs, urlsplit
 import h5py
 import numpy as np
 
-from ..discretisation import constant_value
+from .. import spectral
+from ..discretisation import SIDES, constant_value
 from ..problem import Problem
 from ..run_directory import read_outline
 from ..spec import SpecError
@@ -210,7 +211,12 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", ["runs", name, "events"]:
                 self._events(name)
             case "GET", ["runs", name, "result"]:
-                self._json(_result_outline(runs.directory(name) / "result.h5"))
+                directory = runs.directory(name)
+                outline = _result_outline(directory / "result.h5")
+                if outline["attributes"].get("space") == "spectral":
+                    spec = json.loads((directory / "spec.json").read_text(encoding="utf-8"))
+                    outline["tail"] = _tail(spec, directory / "result.h5")
+                self._json(outline)
             case "GET", ["runs", name, "frame"]:
                 self._send_frame(runs.directory(name) / "result.h5")
             case _:
@@ -357,6 +363,21 @@ def _result_outline(path: Path) -> dict[str, Any]:
         "species": species,
         "attributes": attributes | options,
     }
+
+
+def _tail(spec: dict[str, Any], path: Path) -> float:
+    """Return the size of the finest modes at the end time, for the species with the most."""
+    dimension = spec["domain"]["dimension"]
+    tails = []
+    with h5py.File(path, "r") as f:
+        for species in spec["species"]:
+            conditions = species["boundaryConditions"]
+            symmetries = [
+                spectral.SYMMETRIES[conditions[low]["type"]] for low, _ in SIDES[:dimension]
+            ]
+            field = cast(h5py.Dataset, f[f"species/{species['name']}"])
+            tails.append(spectral.tail(np.asarray(field[-1]), symmetries[::-1]))
+    return max(tails)
 
 
 def _frame(path: Path, species: str, index: int) -> np.ndarray:

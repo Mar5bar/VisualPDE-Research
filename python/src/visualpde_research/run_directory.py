@@ -27,6 +27,7 @@ RUN_OPTIONS = {
     "backend",
     "spacing",
     "gridType",
+    "space",
     "method",
     "tEnd",
     "outputTimes",
@@ -38,7 +39,7 @@ RUN_OPTIONS = {
     "quantities",
     "fields",
 }
-NUMERICAL_ATTRIBUTES = ("method", "gridType", "spacing", "rtol", "atol", "dt")
+NUMERICAL_ATTRIBUTES = ("method", "gridType", "space", "spacing", "rtol", "atol", "dt")
 REPORT_INTERVAL = 0.25  # seconds between progress lines
 
 
@@ -141,7 +142,10 @@ def _solve(directory: Path) -> None:
     options = _read_options(directory / "run.json")
     spec = _with_values(spec, options.get("parameters", {}), options.get("seed"))
     ode = discretise(
-        Problem(spec), spacing=options.get("spacing"), grid_type=options.get("gridType", "vertex")
+        Problem(spec),
+        spacing=options.get("spacing"),
+        grid_type=options.get("gridType", "vertex"),
+        space=options.get("space", "finiteDifference"),
     )
     # The log (log.txt in the hub) says what is being solved, and then how it went.
     nodes = " x ".join(str(len(axis)) for axis in ode.grid.axes)

@@ -55,6 +55,7 @@ def convergence_test(
     rtol: float | None = None,
     atol: float | None = None,
     dt: float | None = None,
+    space: str = "finiteDifference",
 ) -> Convergence:
     """Solve a problem at a sequence of spacings and compare the solutions.
 
@@ -70,6 +71,9 @@ def convergence_test(
     method, t_end, rtol, atol, dt
         As for `solve`. A fixed-step scheme's ``dt`` applies at the first spacing and is
         scaled by the square of the spacing after that, which keeps it stable.
+    space : {"finiteDifference", "spectral"}, default "finiteDifference"
+        As for `discretise`. Spectral solutions converge faster than any fixed order while
+        they are smooth, so their observed orders keep growing.
 
     Returns
     -------
@@ -94,7 +98,7 @@ def convergence_test(
         step = dt
         if solutions and "dt" in solutions[0].options:
             step = solutions[0].options["dt"] * (spacing / h[0]) ** 2
-        ode = discretise(problem, spacing=float(spacing), grid_type=grid_type)
+        ode = discretise(problem, spacing=float(spacing), grid_type=grid_type, space=space)
         if ode.noise is not None:
             raise ValueError("White noise differs on every grid, so its solutions don't converge")
         solutions.append(solve(ode, method=method, t_end=t_end, rtol=rtol, atol=atol, dt=step))

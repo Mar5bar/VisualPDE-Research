@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import sympy as sp
 from sympy.printing.latex import LatexPrinter
 
-from ..discretisation import IMAGE_NAME, RANDOM_NAME, discretise, domain_bounds
+from ..discretisation import IMAGE_NAME, RANDOM_NAME, SemiDiscrete, discretise, domain_bounds
 from ..expressions import At, parse_expression
 from ..integration import FIXED_STEP
 from ..problem import Problem
@@ -40,8 +40,9 @@ def check(spec: dict[str, Any]) -> dict[str, Any]:
     where ``path`` names the field at fault (``species.0.reaction``) or is empty for the spec as
     a whole. ``needs`` says what the editor should ask for: the ``features`` in use, the
     ``images``, whether there is a ``random`` seed, and the only ``methods`` that can solve it
-    (None for any, and absent until the spec has no errors). A valid spec also has ``bounds``,
-    the evaluated ends of each side, or None if they can't be evaluated.
+    (None for any), and why the choices in ``unsuitable`` can't. The last two are absent until
+    the spec has no errors. A valid spec also has ``bounds``, the evaluated ends of each side, or
+    None if they can't be evaluated.
     """
     try:
         validate_spec(spec)
@@ -103,7 +104,23 @@ def _check_model(spec: dict[str, Any], needs: dict[str, Any]) -> dict[str, Any]:
         needs["methods"] = ["forwardEuler"]
     else:
         needs["methods"] = None if ode.settle is None else list(FIXED_STEP)
+    needs["unsuitable"] = _unsuitable(problem, ode)
     return {"errors": [], "tex": tex, "needs": needs}
+
+
+def _unsuitable(problem: Problem, ode: SemiDiscrete) -> dict[str, str]:
+    """Say why the choices that suit only some models don't suit this one (ADR 0013)."""
+    choices: dict[str, Callable[[], Any]] = {
+        "spectral": lambda: discretise(problem, spacing=COARSE, space="spectral"),
+        "ETDRK4": ode.linear,
+    }
+    reasons = {}
+    for name, attempt in choices.items():
+        try:
+            attempt()
+        except NotImplementedError as exc:
+            reasons[name] = f"{exc}."
+    return reasons
 
 
 def _undefined(parsed: sp.Basic, spec: dict[str, Any], names: list[str]) -> str | None:

@@ -25,6 +25,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 ## Solvers (both backends)
 
 - `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (`NavierStokes`, `differentialStiffness`).
+- Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly, and there are no symplectic integrators. MATLAB's versions, and `SpectralTest.m`, have been linted but never run.
 - The comparison between Python and MATLAB doesn't cover images, which the fixtures leave out. Each backend's own tests do.
 - `Int(...)` and white noise give a node on the edge of a mask its whole cell, whereas the finite differences treat a Neumann or Robin edge as passing through the last node. The mismatch is first order in the spacing, like the staircase itself (ADR 0010).
 - A PNG that stores its transparency as a colour key (tRNS), rather than an alpha channel, may be read as opaque in MATLAB. The hub always writes an alpha channel.

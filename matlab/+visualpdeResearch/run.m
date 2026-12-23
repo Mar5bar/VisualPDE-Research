@@ -45,7 +45,12 @@ gridType = "vertex";
 if isfield(options, "gridType")
     gridType = options.gridType;
 end
-ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), spacing, gridType=gridType);
+space = "finiteDifference";
+if isfield(options, "space")
+    space = options.space;
+end
+ode = visualpdeResearch.discretise( ...
+    visualpdeResearch.problem(spec), spacing, gridType=gridType, space=space);
 % The log (log.txt in the hub) says what is being solved, and then how it went.
 modelTitle = "the untitled model";
 if isfield(spec, "title")
@@ -113,7 +118,7 @@ for name = string(fieldnames(options))'
         options = rmfield(options, name);
     end
 end
-allowed = ["backend" "spacing" "gridType" "method" "tEnd" "outputTimes" "rtol" "atol" "dt" ...
+allowed = ["backend" "spacing" "gridType" "space" "method" "tEnd" "outputTimes" "rtol" "atol" "dt" ...
     "parameters" "seed" "quantities" "fields"];
 unknown = setdiff(string(fieldnames(options)), allowed);
 if ~isempty(unknown)

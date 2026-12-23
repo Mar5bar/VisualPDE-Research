@@ -20,7 +20,7 @@ The backend writes everything else.
 | File | Written by | Contents |
 | --- | --- | --- |
 | `spec.json` | caller | The problem, as in `spec/`. |
-| `run.json` | caller | `{"backend", "spacing"?, "gridType"?, "method"?, "tEnd"?, "outputTimes"?, "rtol"?, "atol"?, "dt"?, "parameters"?, "seed"?, "quantities"?, "fields"?}`. Omitted keys, and keys whose value is `null` or `[]`, fall back to the spec's hints, then the backend's defaults (ADR 0001: overrides win). `gridType` is `vertex` (the default) or `web` (ADR 0007). The methods `BDF` and `RK45`, and the web's `forwardEuler`, `adamsBashforth2`, `midpoint` and `rungeKutta4` (ADR 0007), mean the same in every backend; other names are backend-specific. The last four serve sweeps (ADR 0012): `parameters` replaces the values of some of the spec's parameters and `seed` its random seed, `quantities` lists numbers to compute at every output time, and `"fields": "final"` stores only the final state. |
+| `run.json` | caller | `{"backend", "spacing"?, "gridType"?, "space"?, "method"?, "tEnd"?, "outputTimes"?, "rtol"?, "atol"?, "dt"?, "parameters"?, "seed"?, "quantities"?, "fields"?}`. Omitted keys, and keys whose value is `null` or `[]`, fall back to the spec's hints, then the backend's defaults (ADR 0001: overrides win). `gridType` is `vertex` (the default) or `web` (ADR 0007), and `space` is `finiteDifference` (the default) or `spectral` (ADR 0013). The methods `BDF` and `RK45`, `ETDRK4` (ADR 0013), and the web's `forwardEuler`, `adamsBashforth2`, `midpoint` and `rungeKutta4` (ADR 0007), mean the same in every backend; other names are backend-specific. The last four serve sweeps (ADR 0012): `parameters` replaces the values of some of the spec's parameters and `seed` its random seed, `quantities` lists numbers to compute at every output time, and `"fields": "final"` stores only the final state. |
 | `status.json` | backend | `{"state": "running" \| "done" \| "failed", "error"?: string}`. Written first as `running`, last as `done` or `failed`. |
 | `progress.jsonl` | backend | One JSON object per line, appended: `{"t", "fraction", "wallTime", "message"?}`, where `fraction` is $(t - t_0)/(t_\mathrm{end} - t_0)$. At most a few lines per second. |
 | `result.h5` | backend | The solution (below). Written only on success. |
@@ -31,7 +31,7 @@ The backend writes everything else.
 - `/t` of shape `[nt]`, and `/x`, `/y`, `/z` (as many as the dimension) of shape `[nx]`, `[ny]`, `[nz]`;
 - `/species/<name>` of shape `[nt, (nz,) (ny,) nx]`, one dataset per species;
 - `/quantities/t` and `/quantities/<name>` of shape `[nt]`, if `run.json` asks for quantities. These cover every output time even when only the final state is stored;
-- root attributes `specVersion`, `backend`, `backendVersion`, `method`, `gridType`, `spacing`, `rtol`, `atol`, `dt` (those that apply) and `wallTime`. Strings and numbers; `spacing` has one entry per dimension. Readers must accept a number stored as an array of one element, which is how MATLAB writes them.
+- root attributes `specVersion`, `backend`, `backendVersion`, `method`, `gridType`, `space`, `spacing`, `rtol`, `atol`, `dt` (those that apply) and `wallTime`. Strings and numbers; `spacing` has one entry per dimension. Readers must accept a number stored as an array of one element, which is how MATLAB writes them.
 
 MATLAB is column-major, so it writes `/species/<name>` as an array of size `[nx, ny, nt]`, which row-major readers see as `[nt, ny, nx]`.
 

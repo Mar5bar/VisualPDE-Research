@@ -53,7 +53,8 @@ classdef RunTest < matlab.unittest.TestCase
                 "Solving " + spec.title + " on a grid of 21 nodes, with the MATLAB"));
             tc.verifyTrue(startsWith(lines(end), "Solved from t = 0 to 0.1 in "));
             tc.verifyTrue(endsWith(lines(end), ...
-                " s, with method RK45, gridType vertex, spacing 0.05, rtol 1e-06, atol 1e-09."));
+                " s, with method RK45, gridType vertex, space finiteDifference, spacing 0.05, " + ...
+                "rtol 1e-06, atol 1e-09."));
         end
 
         function twoDimensionalFieldsKeepASingleOutputTime(tc)

@@ -225,10 +225,18 @@
                 </select>
               </label>
               <label
+                >Derivatives in space
+                <select id="space">
+                  <option value="">Finite differences (default)</option>
+                  <option value="spectral">Spectral</option>
+                </select>
+              </label>
+              <label
                 >Time stepping
                 <select id="method">
                   <option value="" id="method-default">RK45 (default)</option>
                   <option>BDF</option>
+                  <option value="ETDRK4">Exponential (ETDRK4)</option>
                   <optgroup label="As in the browser">
                     <option value="forwardEuler">Forward Euler</option>
                     <option value="adamsBashforth2">Adams–Bashforth 2</option>
@@ -249,8 +257,13 @@
                 <input id="atol" type="number" step="any" placeholder="1e-9 (default)"
               /></label>
             </div>
+            <p class="small" id="space-about"></p>
             <p class="small" id="method-about"></p>
             <p class="soft small" id="method-note"></p>
+            <details class="small" id="unsuitable" hidden>
+              <summary>Why are some choices unavailable?</summary>
+              <ul id="unsuitable-reasons"></ul>
+            </details>
           </div>
           <div class="actions sticky-actions">
             <button id="start" class="primary" disabled>Start run</button>
@@ -310,6 +323,7 @@
             ><span id="colour-max"></span>
           </div>
           <p class="soft small" id="numerics"></p>
+          <p class="small" id="resolution"></p>
           <div id="convergence" class="panel" hidden>
             <h3>
               Convergence
@@ -390,10 +404,12 @@
                 </p>
                 <p>$$p = \log_2 \frac{d_h}{d_{h/2}}.$$</p>
                 <p>
-                  These finite differences are second order, so expect
+                  Finite differences are second order, so expect
                   $p \approx 2$, or nearer 1 on the browser's grid, whose domain
                   changes slightly with the spacing. On the log–log plot, the
-                  changes then lie along a line of slope $p$.
+                  changes then lie along a line of slope $p$. A spectral
+                  solution has no fixed order: while it is smooth and resolved,
+                  its changes shrink ever faster.
                 </p>
                 <p>
                   The error of this run follows by Richardson extrapolation:
