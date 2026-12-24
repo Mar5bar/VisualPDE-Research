@@ -632,7 +632,7 @@ def test_the_import_page_needs_no_token_and_holds_none(client):
 
 
 def test_the_import_page_accepts_models_only_from_visualpde():
-    script = (STATIC / "import.js").read_text()
+    script = (STATIC / "handoff.js").read_text()
     listed = re.search(r"const ORIGINS = \[(.*?)\];", script, re.S)
     assert listed is not None
     assert set(re.findall(r'"([^"]+)"', listed.group(1))) == {
@@ -641,7 +641,37 @@ def test_the_import_page_accepts_models_only_from_visualpde():
         "http://localhost:4000",
         "http://127.0.0.1:4000",
     }
-    assert "event.source !== window.opener" in script
+    assert "if (!ORIGINS.includes(origin)) return;" in script
+
+
+def test_the_simulator_can_send_models_back_to_the_hubs_tab():
+    page = (STATIC / "index.html").read_text()
+    for link in ("simulator-link", "visualpde-link"):
+        tag = re.search(rf'<a\s[^>]*id="{link}"[^>]*>', page)
+        assert tag is not None and 'rel="opener"' in tag.group()
+
+
+def test_opening_the_hub_again_shows_the_one_that_is_running(client, tmp_path, monkeypatch):
+    address = tmp_path / "hub-address"
+    url = f"http://127.0.0.1:{client.port}/#token={client.token}"
+    server.remember(url, address)
+    if sys.platform != "win32":
+        assert address.stat().st_mode & 0o077 == 0  # it carries the token
+    opened = []
+    monkeypatch.setattr(server.hub_settings, "default_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(server.webbrowser, "open", opened.append)
+    server.serve()
+    assert opened == [url]
+
+
+def test_a_hub_that_has_stopped_is_not_shown_again(client, tmp_path):
+    address = tmp_path / "hub-address"
+    assert server.running(address) is None
+    server.remember(f"http://127.0.0.1:{client.port}/#token=old", address)
+    assert server.running(address) is None
+    with Hub(0, tmp_path / "settings.json") as stopped:
+        server.remember(stopped.url, address)
+    assert server.running(address) is None
 
 
 def test_the_runs_folder_opens_in_the_file_manager(client, monkeypatch):

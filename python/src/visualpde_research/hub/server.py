@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import http.client
 import json
 import mimetypes
 import os
@@ -65,16 +66,24 @@ class Hub(ThreadingHTTPServer):
 
 
 def serve(port: int | None = None, open_browser: bool = True) -> None:
-    """Run the hub until interrupted.
+    """Run the hub until interrupted, or show the one that is already running.
 
     Parameters
     ----------
     port : int, optional
-        The port to listen on. Defaults to the first free one of 8737 to 8746.
+        The port to listen on, which always starts another hub. Defaults to the first free one of
+        8737 to 8746.
     open_browser : bool, default True
         Whether to open the hub in the default web browser.
     """
-    hub = _bind([port] if port is not None else list(PORTS), hub_settings.default_path())
+    settings_path = hub_settings.default_path()
+    address = settings_path.with_name("hub-address")
+    if port is None and open_browser and (url := running(address)):
+        print(f"VisualPDE Research is already open, at {url}")
+        webbrowser.open(url)
+        return
+    hub = _bind([port] if port is not None else list(PORTS), settings_path)
+    remember(hub.url, address)
     print(f"VisualPDE Research hub at {hub.url} (Ctrl-C to stop)", flush=True)
     if open_browser:
         webbrowser.open(hub.url)
@@ -90,6 +99,33 @@ def serve(port: int | None = None, open_browser: bool = True) -> None:
         for name in list(hub.runs.processes):
             hub.runs.cancel(name)
         hub.server_close()
+        address.unlink(missing_ok=True)
+
+
+def remember(url: str, address: Path) -> None:
+    """Record a hub's address where only this user can read it, as it carries the token."""
+    address.parent.mkdir(parents=True, exist_ok=True)
+    address.unlink(missing_ok=True)
+    address.touch(mode=0o600)
+    address.write_text(url, encoding="utf-8")
+
+
+def running(address: Path) -> str | None:
+    """Return the recorded address if a hub still answers there."""
+    if not address.exists():
+        return None
+    url = address.read_text(encoding="utf-8")
+    parts = urlsplit(url)
+    connection = http.client.HTTPConnection(parts.netloc, timeout=2)
+    try:
+        connection.request(
+            "GET", "/api/state", headers={"X-Hub-Token": parts.fragment.removeprefix("token=")}
+        )
+        return url if connection.getresponse().status == HTTPStatus.OK else None
+    except (OSError, http.client.HTTPException):
+        return None
+    finally:
+        connection.close()
 
 
 def _bind(ports: list[int], settings_path: Path) -> Hub:

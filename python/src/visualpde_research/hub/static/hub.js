@@ -11,7 +11,7 @@ import {
 } from "./plots.js";
 import { drawFigure, extension, recordFrames } from "./figures.js";
 import { marked } from "./marked/marked.esm.js";
-import { CHANNEL, WAITING, take } from "./handoff.js";
+import { CHANNEL, HUB_WINDOW, TOKEN_KEY, WAITING, receive, take } from "./handoff.js";
 import { describeSweep, sweepPanels } from "./sweeps.js";
 import { timePanel } from "./timecheck.js";
 import { compareVersions, formatAdvice, latestVersion } from "./updates.js";
@@ -25,8 +25,8 @@ if (location.hostname === "localhost") {
 // The token arrives in the address's fragment, which browsers never send to a server, and is
 // kept for this tab only (docs/decisions/0006-hub.md).
 const fromAddress = new URLSearchParams(location.hash.slice(1)).get("token");
-const token = fromAddress ?? sessionStorage.getItem("hub-token");
-if (token) sessionStorage.setItem("hub-token", token);
+const token = fromAddress ?? sessionStorage.getItem(TOKEN_KEY);
+if (token) sessionStorage.setItem(TOKEN_KEY, token);
 // Otherwise the fragment names the view to open (show), so that reloading keeps it.
 const startAt = fromAddress ? "" : location.hash.slice(1);
 history.replaceState(null, "", location.pathname);
@@ -191,7 +191,8 @@ function show(id, address = id, replace = false) {
 
 async function loadState() {
   state = await getJson("state");
-  // The query shows the Simulator's Research button, and tells it where this hub is.
+  // The query shows the Simulator's Research button, and tells it where this hub is. The links have
+  // rel="opener", so that the Simulator can send models back to this tab.
   const simulator = `https://visualpde.com/sim/?research&hubPort=${location.port}`;
   $("visualpde-link").href = $("simulator-link").href = simulator;
   $("workspace").textContent = state.workspace;
@@ -2513,7 +2514,7 @@ $("log-details").addEventListener(
 
 if (!token) {
   document.querySelector("main").textContent =
-    "Open the hub from the address that the visualpde-research hub command printed.";
+    "Open VisualPDE Research again to use the hub, or use the address that its terminal printed.";
   throw new Error("No hub token");
 }
 // Open the view an address names: run/<name>, help/<page>, settings or new-run.
@@ -2538,9 +2539,29 @@ if (state.needsSetup) {
 }
 window.addEventListener("popstate", () => route(location.hash.slice(1)));
 
-// Models sent from VisualPDE by the import page, which has no token of its own (import.js).
-const imports = new BroadcastChannel(CHANNEL);
-imports.onmessage = (event) => event.data?.type === "waiting" && takeImport();
+// Models from VisualPDE arrive here if the website is linked to this tab, or else at the import
+// page, which needs a token to become a hub itself (import.js).
+window.name = HUB_WINDOW;
+receive(
+  async () => {
+    try {
+      await api("state");
+    } catch {
+      window.name = ""; // so that the website stops sending models to this tab
+      showNotice(
+        "This hub has stopped. Open VisualPDE Research again, and the model you sent will be waiting there.",
+        false,
+        "stopped",
+      );
+      return;
+    }
+    await takeImport();
+  },
+  (message) => showNotice(message, false, "model"),
+);
+const siblings = new BroadcastChannel(CHANNEL);
+siblings.onmessage = ({ data }) =>
+  data?.type === "wantToken" && siblings.postMessage({ type: "token", token });
 
 // The lock lets only one hub tab take a model, however many are open.
 function takeImport() {
@@ -2549,13 +2570,11 @@ function takeImport() {
     const waiting = await take();
     if (!waiting) return;
     const title = (s) => s.title ?? "the untitled model";
-    const opened =
+    if (
       spec === null ||
-      confirm(
-        `Open ${title(waiting)} from VisualPDE in place of ${title(spec)}?`,
-      );
-    imports.postMessage({ type: "taken", opened });
-    if (opened) await openEditor(waiting, {});
+      confirm(`Open ${title(waiting)} from VisualPDE in place of ${title(spec)}?`)
+    )
+      await openEditor(waiting, {});
   });
 }
 await takeImport();

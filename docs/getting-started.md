@@ -42,7 +42,7 @@ The installer asks before each optional step:
 - **uv.** [uv](https://docs.astral.sh/uv/) is a small tool that fetches Python and everything else the hub needs. If you don't have it, the installer needs your permission to install it. It doesn't change any Python that you already have.
 - **Numba.** This makes solving large problems in Python about twice as fast, and takes about 150 MB. If you aren't sure, you can say no and add it later: press **Settings** in the hub, then **Install Numba**.
 
-**To open the hub,** double-click *Open VisualPDE Research* in `Applications/VisualPDE Research` in your home folder (macOS), or choose *VisualPDE Research* from the Start menu (Windows) or your applications (Linux). It opens in your browser, and asks where to keep your results.
+**To open the hub,** open *VisualPDE Research* from your Applications folder or with Spotlight (macOS), or choose *VisualPDE Research* from the Start menu (Windows) or your applications (Linux). It opens in your browser, and asks where to keep your results. If you close its tab, do the same again to bring it back.
 
 **To update,** close the hub and run the same command again. The hub tells you when there is a newer version. Your runs and settings are kept, and so are any files that you added to the installed folder. Changes that you made to its own files are not.
 

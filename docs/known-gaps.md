@@ -4,13 +4,13 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Converter (`sim/scripts/RD/research_export.js` in the VisualPDE repo)
 
-- **The handoff to a real hub is untested.** The website's browser tests cover the Research button, its popup, the images in a download, and the handoff to a stand-in for the hub. Try **Open in hub** with `GrayScott`, and with `Alan`, which has an image.
+- **The handoff between the real website and hub has no automated test.** The website's browser tests use a stand-in for the hub. Whether **Open in hub** brings the hub's tab to the front is up to the browser, and has been checked in none: try it in Chrome, Safari and Firefox, with `GrayScott`, and with `Alan`, which has an image.
 - **Noisy grid-step warning.** "The domain is not a whole number of grid steps" fires on about 1 in 5 presets, e.g. `heatEquation`. It's accurate, but it may need demoting to an informational note once the solvers define how they handle `L_x`.
 - **Names the web reserves.** The converter replaces unusable species names with the defaults, as the web does, but doesn't know the names that the web's shaders reserve. Exports from the page are unaffected, as the web has already replaced those.
 - **Combinations of conditions on a masked domain.** The web applies them on the sides of the box, but the spec applies them on the mask's boundary (ADR 0010), and the converter doesn't warn. No preset has them.
 - **`outputs.plot`** is not scanned for web-only features.
 - **Unused substitutions count.** `features` lists what a substitution uses even if no equation uses that substitution, so a backend may refuse a model that it could run.
-- **The Research button is hidden.** It appears only with `?research` (ADR 0006). Showing it to everyone, and a download of generated code, wait until the backends are ready for general users. It isn't on the live website at all yet, so the hub's **New run** page, its help and `docs/getting-started.md` say that sending a model is on its way: update all three when it is.
+- **The Research button is hidden.** It appears only with `?research` (ADR 0006). Showing it to everyone, and a download of generated code, wait until the backends are ready for general users. It isn't on the live website at all yet, so the hub's help and `docs/getting-started.md` say that sending a model is on its way: update both when it is. The hub's **New run** page already describes it, but its Simulator link goes to the live website.
 
 - **Saved initial states are untested in a browser.** The conversion has tests, but not the page's part: exporting a simulation that starts from a saved checkpoint, such as `Banner`.
 
@@ -72,7 +72,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - Saving an animation records the page's canvas in real time, so it takes as long as the video lasts, and needs a browser with `MediaRecorder`. It has only been exercised with a stand-in for the recorder.
 - The hub stops its runs when it exits normally. If it is killed, its runs carry on and a new hub shows them as cancelled until they finish.
 - The hub runs MATLAB only from a checkout of this repository (it adds `matlab/` to MATLAB's path); a packaged install has no MATLAB code yet.
-- The launch scripts run the hub from a checkout of this repository, as the package isn't published. The launch scripts and installers (ADR 0020) have been tried on macOS only, with PowerShell 7 there for the Windows ones. CI runs both on all three systems, but the prompts, the shortcuts and installing uv on a clean machine are untested. There is no uninstaller. On Windows, closing the hub's window may not stop its runs, as only Ctrl-C is handled there.
+- The launch scripts run the hub from a checkout of this repository, as the package isn't published. The launch scripts and installers (ADR 0020) have been tried on macOS only, with PowerShell 7 there for the Windows ones. CI runs both on all three systems, but the prompts, the shortcuts and installing uv on a clean machine are untested. There is no uninstaller. The macOS app hasn't been opened on a clean machine. On Windows, closing the hub's window may not stop its runs, as only Ctrl-C is handled there.
 - The hub's front end has no automated tests in a real browser. Choosing an image (its conversion to PNG on a canvas) and the look of the Domain, Images and Randomness panels are unchecked.
 - An image with transparent pixels loses their colour when it is chosen in the hub, as a canvas stores colours multiplied by alpha.
 - The hub shows a species as its value outside a mask, rather than leaving the outside blank.

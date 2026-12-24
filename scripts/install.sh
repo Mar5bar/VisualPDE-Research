@@ -85,7 +85,19 @@ add_shortcut() {
 exec sh "$(dirname -- "$0")/scripts/launch.sh"
 END
         chmod +x "$shortcut"
-        how="double-click \"Open VisualPDE Research\" in $repo"
+        # Finder shows /Applications, but only administrators can write there.
+        if [ -w /Applications ]; then applications=/Applications; else applications="$HOME/Applications"; fi
+        app="$applications/VisualPDE Research.app"
+        mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+        cp "$repo/scripts/macos/Info.plist" "$app/Contents/Info.plist"
+        cp "$repo/scripts/macos/icon.icns" "$app/Contents/Resources/icon.icns"
+        # In a terminal, so that the hub's messages show, and closing the window stops it.
+        cat >"$app/Contents/MacOS/open-hub" <<END
+#!/bin/sh
+exec open "$shortcut"
+END
+        chmod +x "$app/Contents/MacOS/open-hub"
+        how="find VisualPDE Research in $applications or with Spotlight"
     else
         applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
         mkdir -p "$applications"

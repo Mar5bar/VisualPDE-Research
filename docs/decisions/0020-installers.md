@@ -13,7 +13,7 @@ One script for macOS and Linux (`scripts/install.sh`) and one for Windows (`scri
 - downloads the `main` branch from GitHub, without git;
 - puts it in `~/Applications/VisualPDE Research` (macOS), `~/.local/share/visualpde-research` (Linux) or `%LOCALAPPDATA%\Programs\VisualPDE Research` (Windows), so that no administrator is needed and the examples are easy to find;
 - asks before installing uv, and whether to use Numba, suggesting yes at first and the earlier choice in an update;
-- installs the hub's packages, and adds something to click.
+- installs the hub's packages, and adds something to click: an app in `/Applications` on macOS (or in `~/Applications` if the user isn't an administrator), and an entry in the Start menu or the desktop's applications elsewhere.
 
 **An update replaces only what the download contains.** Other files at the top of the folder stay, as do the installed packages. What is replaced moves to the system's temporary folder, so the installers never delete anything. Runs and settings are kept elsewhere (ADR 0006). The installers refuse a git repository, and a folder that holds something else.
 
@@ -21,7 +21,7 @@ One script for macOS and Linux (`scripts/install.sh`) and one for Windows (`scri
 
 ## Rationale
 
-- macOS and Windows warn about downloaded programs that aren't signed, which costs money and upkeep. Files fetched by a command aren't marked as downloads. The `.command` file on macOS is written on the user's own computer, so it opens without a warning.
+- macOS and Windows warn about downloaded programs that aren't signed, which costs money and upkeep. Files fetched by a command aren't marked as downloads. The app on macOS is written on the user's own computer, so it opens without a warning. It only opens a `.command` file in Terminal, so that the hub's messages show and closing the window stops it. It is outside the installed folder because Finder's sidebar shows `/Applications`, not the one in the home folder.
 - A graphical installer for each system would need building and testing on each.
 
 ## Consequences
