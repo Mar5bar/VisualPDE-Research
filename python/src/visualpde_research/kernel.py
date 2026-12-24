@@ -267,7 +267,8 @@ def _compiled(source: str) -> Callable:
     import numba
 
     compile_scalar = numba.njit(error_model="numpy", inline="always")
-    namespace = vars(np) | {"numpy": np} | {name: compile_scalar(f) for name, f in _SCALAR.items()}
+    scalar = {name: compile_scalar(f) for name, f in _SCALAR.items()}
+    namespace: dict[str, Any] = vars(np) | {"numpy": np} | scalar
     exec(source, namespace)
     return numba.njit(error_model="numpy")(namespace["loop"])
 
