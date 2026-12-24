@@ -23,12 +23,13 @@ end
 
 function out = moved(u, d, offset)
 % The values offset nodes along dimension d, or zero beyond the ends.
-order = [d setdiff(1:max(2, ndims(u)), d)];
-v = permute(u, order);
-n = size(v, 1);
-out = zeros(size(v));
+n = size(u, d);
 index = (1:n) + offset;
 within = index >= 1 & index <= n;
-out(within, :) = v(index(within), :);
-out = ipermute(out, order);
+out = zeros(size(u));
+if d == 1
+    out(within, :) = u(index(within), :);
+else
+    out(:, within) = u(:, index(within));
+end
 end

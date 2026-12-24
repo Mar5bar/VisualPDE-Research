@@ -289,6 +289,30 @@ classdef SolveTest < matlab.unittest.TestCase
             tc.verifyEqual(ode.rhs(0, ode.y0), 3 * (1 + 2) / 0.1, "RelTol", 1e-12);
         end
 
+        function constantDiffusionOnAMaskIsTheSameInFluxForm(tc)
+            for side = {neumann(), struct("type", "dirichlet", "value", "1")}
+                spec = disk(side{1}, "0", "x*y + sin(3*x)");
+                rates = cell(1, 2);
+                for k = 1:2
+                    coefficients = ["2" "2 + 0*x"];
+                    spec.diffusion = {char(coefficients(k))};
+                    ode = visualpdeResearch.discretise(visualpdeResearch.problem(spec), 0.1);
+                    rates{k} = ode.rhs(0, ode.y0);
+                end
+                tc.verifyEqual(rates{1}, rates{2}, "RelTol", 1e-10, "AbsTol", 1e-10);
+            end
+        end
+
+        function outputTimesChangeAnAdaptiveSolutionByLessThanItsTolerance(tc)
+            % MATLAB takes a first step no longer than the gap before the first output.
+            ode = tc.heat(0.05);
+            for method = ["RK45" "BDF"]
+                every = visualpdeResearch.solve(ode, method=method, tEnd=0.1);
+                last = visualpdeResearch.solve(ode, method=method, tEnd=0.1, outputTimes=0.1);
+                tc.verifyEqual(last.fields.T, every.fields.T(:, end), "AbsTol", 1e-8);
+            end
+        end
+
         function insulatedMaskedDiskKeepsAUniformState(tc)
             ode = visualpdeResearch.discretise(visualpdeResearch.problem(disk(neumann(), "0", "1")), 0.1);
             tc.verifyEqual(ode.rhs(0, ode.y0), zeros(size(ode.y0)));

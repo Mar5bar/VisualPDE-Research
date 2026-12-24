@@ -1,4 +1,4 @@
-function [fn, used] = compileExpression(text, allowed, substitutions, special, shift)
+function [fn, used] = compileExpression(text, allowed, substitutions, special, shift, kept)
 %COMPILEEXPRESSION Compile a web-syntax expression into a function of named fields.
 %   [fn, used] = visualpdeResearch.compileExpression(text, allowed, substitutions) translates
 %   text (spec/README.md) into fn = @(v) ..., which reads each name n from the field v.v_n,
@@ -16,6 +16,11 @@ function [fn, used] = compileExpression(text, allowed, substitutions, special, s
 %   some half steps away along each axis (docs/decisions/0018). There, special takes the shift as
 %   its last argument, also for names in allowed, and returns "" for one that is the same
 %   everywhere. shift evaluates the whole expression that far away.
+%
+%   kept, if given, computes the parts of the expression that never change once and for all
+%   (docs/decisions/0019). It has fields isFixed, a function that says which of some names have
+%   values that never change, and keep: keep(code, evaluate) names a field that holds the value
+%   of a part, evaluate(v), or returns "" if it isn't worth keeping.
 
 arguments
     text (1,1) string
@@ -23,10 +28,51 @@ arguments
     substitutions dictionary = dictionary(string.empty, string.empty)
     special function_handle = @(~, ~, ~) ""
     shift (1,2) double = [0 0]
+    kept struct = struct([])
 end
 
 [code, used] = translate(text, allowed, substitutions, special, 0, shift);
-fn = asFunction("visualpdeResearch.web.nanIfComplex(" + code + ")");
+code = "visualpdeResearch.web.nanIfComplex(" + code + ")";
+if ~isempty(kept)
+    code = withKeptParts(char(code), kept);
+end
+fn = asFunction(code);
+end
+
+function code = withKeptParts(text, kept)
+% Replace the largest bracketed parts that read only fields that never change.
+[starts, names] = regexp(text, 'v\.v_(\w+)', "start", "tokens");
+code = string(text);
+if isempty(starts)
+    return
+end
+changing = zeros(1, numel(text));
+changing(starts(~kept.isFixed(string([names{:}])))) = 1;
+changesBefore = cumsum(changing);
+depth = cumsum((text == '(') - (text == ')'));
+code = "";
+next = 1;
+for open = find(text == '(')
+    if open < next
+        continue
+    end
+    closing = open - 1 + find(depth(open:end) < depth(open), 1);
+    if changesBefore(closing) > changesBefore(open)
+        continue
+    end
+    name = regexp(text(max(1, open - 60):open - 1), '[A-Za-z][\w.]*$', "match", "once");
+    first = open - numel(name);
+    part = string(text(first:closing));
+    if endsWith(name, "web.moved") || ~contains(part, ["v.v_" "(v,"])
+        continue
+    end
+    field = kept.keep(part, @(v) feval(asFunction(part), v));
+    if field ~= ""
+        code = code + text(next:first - 1) + "v.v_" + field;
+        next = closing + 1;
+    end
+end
+code = code + text(next:end);
 end
 
 function fn = asFunction(code)
@@ -140,6 +186,12 @@ while k <= numel(tokens)
         end
     elseif ~isempty(regexp(tok, "^[\d.]", "once"))
         parts(k) = tok;
+    elseif tok == "^" && k < numel(tokens) && ~isempty(regexp(tokens(k + 1), "^[3-8]$", "once")) ...
+            && operandStart(tokens, k) > 0
+        first = operandStart(tokens, k);
+        parts(first) = "visualpdeResearch.web.wholePower(" + parts(first);
+        parts(k) = "," + tokens(k + 1) + ")";
+        k = k + 1;
     else
         parts(k) = operator(tok, text);
     end
@@ -171,6 +223,24 @@ used = reshape(unique(used), 1, []); % a row, for callers to loop over
         steps = compose("v.v_d%s.^%d", axisNames(:), orders(:));
         total = "((" + strjoin(terms, "+") + ")./(" + strjoin(steps(orders > 0), ".*") + "))";
     end
+end
+
+function first = operandStart(tokens, k)
+% The token at which the operand of the power at token k starts, or 0 if it isn't a name or a
+% bracket, or is itself a power, as MATLAB's powers associate from the left.
+first = k - 1;
+if first > 0 && tokens(first) == ")"
+    depth = cumsum((tokens == "(") - (tokens == ")"));
+    first = find(tokens == "(" & depth == depth(k) + 1 & (1:numel(tokens)) < k, 1, "last");
+    if first > 1 && ~isempty(regexp(tokens(first - 1), "^[A-Za-z]", "once"))
+        first = first - 1;
+    end
+elseif first == 0 || isempty(regexp(tokens(first), "^[A-Za-z]", "once"))
+    first = 0;
+end
+if any(tokens(max(first - 2, 1):max(first - 1, 0)) == "^")
+    first = 0;
+end
 end
 
 function [suffix, last] = derivativeSuffix(tokens, first)

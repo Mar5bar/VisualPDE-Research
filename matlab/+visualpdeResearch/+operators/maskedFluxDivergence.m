@@ -1,23 +1,24 @@
-function div = maskedFluxDivergence(lo, u, hi, coeff, d, h, outside, mirrored)
+function div = maskedFluxDivergence(lo, u, hi, coeff, d, h, edges, mirrored)
 %MASKEDFLUXDIVERGENCE d/dx (D du/dx) along dimension d at the nodes inside a mask.
-%   mirrored says whether the values outside are Neumann or Robin ghosts, which put the
-%   boundary on the node itself, rather than Dirichlet values. D isn't read outside, where the
-%   species it depends on may have no meaning.
-c = coeff + zeros(size(u));
-[cLo, cHi] = visualpdeResearch.operators.shifted(c, d);
-faceLo = 0.5 * (c + cLo);
-faceHi = 0.5 * (c + cHi);
-faceLo(outside{1}) = c(outside{1});
-faceHi(outside{2}) = c(outside{2});
-slopeLo = (u - lo) / h;
-slopeHi = (hi - u) / h;
-width = h * ones(size(u));
-if mirrored
-    oneEnd = xor(outside{1}, outside{2});
-    centred = visualpdeResearch.operators.firstDerivative(lo, hi, h);
-    slopeLo(oneEnd & outside{1}) = centred(oneEnd & outside{1});
-    slopeHi(oneEnd & outside{2}) = centred(oneEnd & outside{2});
-    width(oneEnd) = h / 2;
+%   edges lists the nodes with a neighbour outside (maskEdges). mirrored says whether the values
+%   outside are Neumann or Robin ghosts, which put the boundary on the node itself, rather than
+%   Dirichlet values. D isn't read outside, where the species it depends on may have no meaning.
+if isscalar(coeff)
+    % What the rest comes to at every node, including the edges.
+    div = (coeff / h^2) * (lo + hi - 2 * u);
+    return
 end
-div = (faceHi .* slopeHi - faceLo .* slopeLo) ./ width;
+[cLo, cHi] = visualpdeResearch.operators.shifted(coeff, d);
+cLo(edges.lo) = coeff(edges.lo);
+cHi(edges.hi) = coeff(edges.hi);
+div = ((coeff + cHi) .* (hi - u) - (coeff + cLo) .* (u - lo)) / (2 * h^2);
+if mirrored
+    % Half control volumes, with the centred slope at the edge.
+    k = edges.onlyLo;
+    centred = (hi(k) - lo(k)) / 2;
+    div(k) = ((coeff(k) + cHi(k)) .* (hi(k) - u(k)) - 2 * coeff(k) .* centred) / h^2;
+    k = edges.onlyHi;
+    centred = (hi(k) - lo(k)) / 2;
+    div(k) = (2 * coeff(k) .* centred - (coeff(k) + cLo(k)) .* (u(k) - lo(k))) / h^2;
+end
 end

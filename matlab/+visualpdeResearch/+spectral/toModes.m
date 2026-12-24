@@ -4,6 +4,10 @@ function u = toModes(u, symmetries)
 %   period of a periodic dimension, all the nodes of an even one and the inner nodes of an odd
 %   one. The cosine and sine transforms use fft, as dct and dst need toolboxes.
 
+if isequal(symmetries, ["periodic" "periodic"])
+    u = fft2(u) / numel(u);
+    return
+end
 for d = 1:numel(symmetries)
     n = size(u, d);
     idx = repmat({':'}, 1, ndims(u));

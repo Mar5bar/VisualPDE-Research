@@ -157,11 +157,14 @@ elseif any(method == ["ode15s" "ode23s" "ode23t" "ode23tb" "ode45" "ode23" "ode1
 else
     error("visualpdeResearch:solve", "Unknown method %s.", method);
 end
-result = integrator(ode.rhs, [ode.t0 tEnd], ode.y0, opts);
-if result.x(end) < tEnd
-    error("visualpdeResearch:solve", "%s failed at t = %g.", method, result.x(end));
+% Given three times or more, the integrators interpolate the solution at them as they go. They
+% would otherwise keep every step, which takes far more memory.
+wanted = unique([ode.t0 times (ode.t0 + tEnd) / 2 tEnd]);
+[reached, Y] = integrator(ode.rhs, wanted, ode.y0, opts);
+if reached(end) < tEnd
+    error("visualpdeResearch:solve", "%s failed after t = %g.", method, reached(end));
 end
-Y = deval(result, times);
+Y = Y(ismember(wanted, times), :).';
 end
 
 function Y = fixedStep(ode, times, dt, scheme)

@@ -4,7 +4,7 @@
 
 ## Context
 
-Each backend's code was written to be simple, and none had been profiled. We timed nine presets' right-hand sides and the Gray–Scott example with each method, in Python and Julia. MATLAB couldn't be run at the time.
+Each backend's code was written to be simple, and none had been profiled. We timed nine presets' right-hand sides and the Gray–Scott example with each method, in Python and Julia, and later in MATLAB.
 
 ## Decision
 
@@ -35,7 +35,16 @@ Each backend's code was written to be simple, and none had been profiled. We tim
 - Values elsewhere at points that never change are treated as in Python.
 - `ETDRK4` uses real FFTs where every axis is periodic, and finds its coefficients once for each distinct rate.
 
-**In MATLAB,** only what is simple and helped the others: the pattern is found on demand (`ode.jacSparsity()`), and a constant diffusion coefficient skips the flux form, to which it is equal at every node.
+**In MATLAB:**
+
+- The pattern is found on demand (`ode.jacSparsity()`), and a constant diffusion coefficient skips the flux form, to which it is equal at every node, on a mask too.
+- Neighbours are taken by indexing along each axis, rather than by permuting the axes, and the unknowns of a box are copied as a rectangle.
+- Boundary values that never change are found once. Those that do change see only the fields they use at that end.
+- Bracketed parts of the equations that never change are computed once, as are the nodes and weights of values elsewhere at points that never change.
+- On a mask, only the nodes on its edges are treated specially.
+- Whole powers from 3 to 8 are multiplied out (`web.wholePower`): MATLAB takes 16 times as long over `u.^3` as over `u.*u.*u`.
+- `RK45` and `BDF` interpolate the output times as they go, rather than keeping every step until the end, which took several fields of memory for each. The first step is then no longer than the gap before the first output, so the output times can change a solution slightly, within its tolerances.
+- `ETDRK4` uses two-dimensional FFTs where both axes are periodic.
 
 In every backend, the coefficients of `ETDRK4` use half of the circle they are averaged over, as the rest gives the conjugates.
 
@@ -91,6 +100,25 @@ Keeping `BDF`'s factors, finding fixed points once and the lists of a mask's nod
 | One rate of `KellerSegelGrowingHeart`, whose mask moves | | 18.9 → 9.0 ms |
 
 On seven models that evolve, keeping the factors saved 21 to 50% of the factorisations for up to 20% more evaluations of the rates. The errors were the same, and no solve was slower.
+
+In MATLAB, with 10 threads:
+
+| | Before | After |
+| --- | --- | --- |
+| One rate of `GrayScott` | 10.5 ms | 6.3 ms |
+| One rate of `CatGasNozzle` | 92.9 ms | 34.7 ms |
+| One rate of `wavesAddedGeometry` | 51.8 ms | 20.5 ms |
+| One rate of `synchroRotors` | 112 ms | 12.6 ms |
+| One rate of `ShallowWaterDisk` | 28.9 ms | 12.3 ms |
+| One rate of `KellerSegelHeart` | 30.9 ms | 13.4 ms |
+| One rate of `KellerSegelGrowingHeart` | 85.2 ms | 33.5 ms |
+| One rate of `FlowBentPipe` | 335 ms | 58 ms |
+| Gray–Scott example, `RK45`, spacing 0.5, $t = 1000$ | 9.8 s | 4.5 s |
+| The same, `rungeKutta4`, spacing 0.5, 1000 steps | 10.0 s | 5.4 s |
+| The same, `ETDRK4`, spacing 1, $t = 2000$ | 15.5 s | 7.7 s |
+| The same, `BDF`, spacing 1, $t = 300$ | 7.1 s | 6.2 s |
+
+Setting up takes about as long as before. `BDF` gains least, as `ode15s` spends over half of its time factorising.
 
 Python's compiled loop accounts for these, with the time to load Numba and compile included:
 

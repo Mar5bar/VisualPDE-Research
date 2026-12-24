@@ -10,6 +10,29 @@ classdef CompileExpressionTest < matlab.unittest.TestCase
                 -u .* v.^2 + 0.037 * (1 - u), "AbsTol", 1e-14);
         end
 
+        function wholePowersKeepTheirPrecedence(tc)
+            u = [-1.5 0.5 2];
+            tc.verifyEqual(evaluate("-u^3 + 2*(u - 1)^4 + sin(u)^5", "u", u), ...
+                -u.^3 + 2 * (u - 1).^4 + sin(u).^5, "RelTol", 1e-13);
+            tc.verifyEqual(evaluate("2^u^3 + u^3^2", "u", u), (2.^u).^3 + u.^6, "RelTol", 1e-13);
+        end
+
+        function partsThatNeverChangeAreKept(tc)
+            x = [1 2 3];
+            kept = struct("isFixed", @(names) names == "x", "keep", @keep);
+            held = struct("v_u", 2);
+            fn = visualpdeResearch.compileExpression("u*sin(x) + (u + x*(x + 1))", ["u" "x"], ...
+                dictionary(string.empty, string.empty), @(~, ~, ~) "", [0 0], kept);
+            tc.verifyEqual(numel(fieldnames(held)), 3);
+            held.v_x = x;
+            tc.verifyEqual(fn(held), 2 * sin(x) + 2 + x .* (x + 1), "AbsTol", 1e-14);
+
+            function field = keep(~, evaluate)
+                field = "kept" + numel(fieldnames(held));
+                held.("v_" + field) = evaluate(struct("v_x", x));
+            end
+        end
+
         function userNamesShadowConstants(tc)
             tc.verifyEqual(evaluate("e + 1", "e", 2), 3);
             tc.verifyEqual(evaluate("e + pi"), exp(1) + pi, "AbsTol", 1e-14);

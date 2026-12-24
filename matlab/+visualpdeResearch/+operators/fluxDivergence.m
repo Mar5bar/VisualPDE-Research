@@ -5,7 +5,7 @@ function div = fluxDivergence(lo, u, hi, coeff, d, h, periodic, repeated)
 %   node of a periodic species repeats the first.
 if isscalar(coeff)
     % What the rest comes to at every node, including the ends.
-    div = coeff * (lo - 2 * u + hi) / h^2;
+    div = (coeff / h^2) * (lo + hi - 2 * u);
     return
 end
 order = [d setdiff(1:max(2, ndims(u)), d)];

@@ -148,6 +148,7 @@ known = [extractAfter(string(fieldnames(base))', "v_") "t"];
 noiseNames = ["WhiteNoise" "WhiteNoise_" + (1:4)];
 noiseIndex = [1 1:4];
 noDerivatives = [known names];
+keptParts = dictionary(string.empty, string.empty);
 everything = [noDerivatives string(fieldnames(derived))' noiseNames "dt"];
 
 reactions = cell(1, n);
@@ -177,6 +178,22 @@ for i = 1:n
             "Boundary values can't use Int(...) or values elsewhere, u[x, y].");
     end
 end
+
+fieldOf = cellstr("v_" + names);
+% The names each equation reads that must be computed first, in order.
+computed = cellfun(@inOrder, used, UniformOutput=false);
+terms = cell(1, n); % the species and axis of each diffusion term
+for i = 1:n
+    for j = 1:n
+        for d = dims
+            if ~isempty(diffusion{i, j}{d})
+                terms{i}(end + 1, :) = [j d];
+            end
+        end
+    end
+end
+isDirichlet = kinds == "dirichlet";
+hasData = ~isDirichlet & kinds ~= "periodic";
 
 isDynamic = string({spec.species.kind}) == "dynamic";
 dynamic = find(isDynamic);
@@ -244,6 +261,28 @@ for i = dynamic
     masks{i} = unknowns(grid, boundaries{i}, repeated, inside);
 end
 offsets = cumsum([0 cellfun(@nnz, masks)]);
+% On a box, the unknowns fill a rectangle, which is faster to copy than a mask.
+rows = cellfun(@(m) find(any(m, 2)), masks, UniformOutput=false);
+columns = cellfun(@(m) find(any(m, 1)), masks, UniformOutput=false);
+isRectangle = cellfun(@(m, r, c) nnz(m) == numel(r) * numel(c), masks, rows, columns);
+% Boundary values that never change, at the ends of the box (atSide) and at every node.
+atSide = cell(n, 2, grid.dimension);
+everywhere = cell(n, 2, grid.dimension);
+for i = 1:n
+    for d = dims
+        for k = 1:2
+            condition = boundaries{i}(d);
+            if condition.periodic || ~all(isfield(base, "v_" + condition.used{k}))
+                continue
+            end
+            atSide{i, k, d} = condition.value{k}( ...
+                sliceEnv(base, d, endIndex(grid, d, k), condition.used{k}));
+            if ~isempty(indicator)
+                everywhere{i, k, d} = condition.value{k}(base);
+            end
+        end
+    end
+end
 
     function [fn, names_] = compiled(text, allowed, random, shift)
         % Compile an expression, naming any fields it needs that aren't in allowed. It is
@@ -251,8 +290,13 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         if nargin < 4
             shift = [0 0];
         end
+        kept = struct([]);
+        if any(allowed == names(1) + "_x")
+            % Only equations, masks and quantities can use derivatives, and are evaluated often.
+            kept = struct("isFixed", @(read) isfield(base, "v_" + read), "keep", @keep);
+        end
         [fn, names_] = visualpdeResearch.compileExpression(text, allowed, subs, ...
-            @(name, args, by) special(name, args, allowed, random, by), shift);
+            @(name, args, by) special(name, args, allowed, random, by), shift, kept);
         if isSpectral
             oneSided = names_(isfield(derived, names_) & endsWith(names_, ["b" "f"]));
             if ~isempty(oneSided)
@@ -260,6 +304,20 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
                     "Spectral methods have no one-sided derivatives (%s).", strjoin(oneSided, ", "));
             end
         end
+    end
+
+    function field = keep(code, evaluate)
+        % Name a field that holds part of an expression, unless it is only a number.
+        if ~isKey(keptParts, code)
+            keptParts(code) = "";
+            value = evaluate(base);
+            if ~isscalar(value)
+                field = fieldName("part");
+                base.("v_" + field) = value;
+                keptParts(code) = field;
+            end
+        end
+        field = keptParts(code);
     end
 
     function field = special(name, args, allowed, random, shift)
@@ -329,28 +387,30 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
         scale = prod(grid.spacing .^ orders(dims));
         field = name + "__" + way + strjoin("_" + strrep(string(shift), "-", "m"), "");
+        keys_ = cell(1, numel(stencil));
+        for m = 1:numel(stencil)
+            keys_{m} = char(name + strjoin("_" + strrep(string(nodes(m, :)), "-", "m"), ""));
+        end
         derived.(field) = struct("reads", name, "of", ii, "reach", max(abs(nodes(:, dims)), [], 1), ...
-            "evaluate", @(env, cache) stencilValue(env, cache, ii, nodes, stencil, scale));
+            "evaluate", @(env, cache) stencilValue(env, cache, ii, nodes, keys_, stencil / scale));
     end
 
-    function [value, cache] = stencilValue(env, cache, ii, nodes, stencil, scale)
-        value = zeros(grid.shape);
+    function [value, cache] = stencilValue(env, cache, ii, nodes, nodeKeys, stencil)
+        value = 0;
         for m = 1:numel(stencil)
-            [u, cache] = nodeValues(env, cache, ii, nodes(m, :));
+            [u, cache] = nodeValues(env, cache, ii, nodes(m, :), nodeKeys{m});
             value = value + stencil(m) * u;
         end
-        value = value / scale;
     end
 
-    function [u, cache] = nodeValues(env, cache, ii, at)
-        % A species' values some nodes away along each axis, once per evaluation. Beyond a
-        % corner, the ghosts across y are found first, and those across x from them.
-        key = names(ii) + strjoin("_" + strrep(string(at), "-", "m"), "");
+    function [u, cache] = nodeValues(env, cache, ii, at, key)
+        % A species' values some nodes away along each axis, kept under key once per evaluation.
+        % Beyond a corner, the ghosts across y are found first, and those across x from them.
         if isfield(cache.nodes, key)
             u = cache.nodes.(key);
             return
         end
-        u = env.("v_" + names(ii));
+        u = env.(fieldOf{ii});
         for dd = flip(dims)
             if at(dd) == 0
                 continue
@@ -399,9 +459,15 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         periods = grid.shape(dims) - repeated;
         periods(~periodicSpecies(name == names, :)) = NaN;
         field = fieldName("elsewhere");
-        derived.(field) = struct("reads", [reads name], "of", 0, ...
-            "evaluate", @(env, cache) deal(visualpdeResearch.interpolate(grid, ...
-            env.("v_" + name), cellfun(@(p) p(env), points, UniformOutput=false), periods), cache));
+        if all(isfield(base, "v_" + reads))
+            at = visualpdeResearch.interpolant( ...
+                grid, cellfun(@(p) p(base), points, UniformOutput=false), periods);
+            evaluate = @(env, cache) deal(at(env.("v_" + name)), cache);
+        else
+            evaluate = @(env, cache) deal(visualpdeResearch.interpolate(grid, ...
+                env.("v_" + name), cellfun(@(p) p(env), points, UniformOutput=false), periods), cache);
+        end
+        derived.(field) = struct("reads", [reads name], "of", 0, "evaluate", evaluate);
     end
 
     function field = imageAt(name, args, allowed, shift)
@@ -462,7 +528,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
     end
 
     function [within, beyond] = maskFields(env)
-        % The nodes inside the mask, and those with a neighbour outside it along each axis.
+        % The nodes inside the mask, and lists of those on its edges along each axis.
         within = indicator(env) + zeros(grid.shape) > 0;
         if options.gridType == "web"
             % The browser leaves the outermost nodes out of a masked domain.
@@ -470,8 +536,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
         beyond = cell(1, grid.dimension);
         for dd = dims
-            [lo, hi] = visualpdeResearch.operators.shifted(within, dd);
-            beyond{dd} = {setSlice(~lo, dd, 1, true), setSlice(~hi, dd, grid.shape(dd), true)};
+            beyond{dd} = visualpdeResearch.operators.maskEdges(within, dd);
         end
     end
 
@@ -479,7 +544,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         % A species' neighbours along an axis, computed once per evaluation.
         if isempty(cache.neighbours{ii, dd})
             b = boundaries{ii}(dd);
-            u = env.("v_" + names(ii));
+            u = env.(fieldOf{ii});
             h = grid.spacing(dd);
             g = boundaryData(env, cache, ii, dd);
             if ~isempty(cache.inside) && b.kind(1) ~= "dirichlet"
@@ -497,16 +562,32 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
     function g = boundaryData(env, cache, ii, dd)
         % A species' normal derivatives, or ghost values, at the two ends of an axis. On a mask
         % they are fields, as its boundary can be at any node.
-        b = boundaries{ii}(dd);
         g = {0 0};
         for e = 1:2
-            if b.periodic || b.kind(e) == "dirichlet"
+            if ~hasData(ii, e, dd)
                 continue
             elseif isempty(cache.inside)
-                g{e} = b.value{e}(sliceEnv(env, dd, endIndex(grid, dd, e)));
+                g{e} = sideValue(env, ii, dd, e);
             else
-                g{e} = b.value{e}(env) + zeros(grid.shape);
+                g{e} = valueEverywhere(env, ii, dd, e);
             end
+        end
+    end
+
+    function value = sideValue(env, ii, dd, e)
+        % A boundary value at the nodes at an end of the box.
+        value = atSide{ii, e, dd};
+        if isempty(value)
+            b = boundaries{ii}(dd);
+            value = b.value{e}(sliceEnv(env, dd, endIndex(grid, dd, e), b.used{e}));
+        end
+    end
+
+    function value = valueEverywhere(env, ii, dd, e)
+        % A boundary value at every node, for the boundary of a mask.
+        value = everywhere{ii, e, dd};
+        if isempty(value)
+            value = boundaries{ii}(dd).value{e}(env);
         end
     end
 
@@ -518,7 +599,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             return
         end
         [lo, hi, cache] = neighbourFields(env, cache, ii, dd);
-        u = env.("v_" + names(ii));
+        u = env.(fieldOf{ii});
         h = grid.spacing(dd);
         switch which
             case ""
@@ -532,73 +613,84 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
     end
 
-    function [env, cache] = resolve(env, cache, wanted)
-        % Evaluate the computed fields among the names in use, and those they need.
-        for name = wanted(isfield(derived, wanted))
-            if ~isfield(env, "v_" + name)
-                [env, cache] = resolve(env, cache, derived.(name).reads);
-                [env.("v_" + name), cache] = derived.(name).evaluate(env, cache);
+    function order = inOrder(wanted)
+        % The computed fields among the given names and those they need, each after its own needs.
+        order = strings(1, 0);
+        for name = reshape(wanted(isfield(derived, wanted)), 1, [])
+            order = [order inOrder(derived.(name).reads) name]; %#ok<AGROW>
+        end
+        order = unique(order, "stable");
+    end
+
+    function [env, cache] = resolve(env, cache, order)
+        % Evaluate the computed fields listed by inOrder.
+        for name = order
+            field = "v_" + name;
+            if ~isfield(env, field)
+                [env.(field), cache] = derived.(name).evaluate(env, cache);
             end
         end
     end
 
     function [rate, env, cache] = equation(env, cache, ii)
         % The right-hand side of a species' equation, over its timescale.
-        [env, cache] = resolve(env, cache, used{ii});
-        total = reactions{ii}(env) + zeros(grid.shape);
-        for jj = 1:n
-            for dd = dims
-                coeff = diffusion{ii, jj}{dd};
-                if isempty(coeff)
-                    continue
-                end
-                if isSpectral
-                    total = total + visualpdeResearch.spectral.fluxDivergence( ...
-                        env.("v_" + names(jj)), coeff(env), dd, ...
-                        symmetryOf(kinds(jj, 1, dd)), grid.spacing(dd));
-                    continue
-                end
-                [lo, hi, cache] = neighbourFields(env, cache, jj, dd);
-                u = env.("v_" + names(jj));
-                b = boundaries{jj}(dd);
-                if isempty(cache.inside)
-                    total = total + visualpdeResearch.operators.fluxDivergence( ...
-                        lo, u, hi, coeff(env), dd, grid.spacing(dd), b.periodic, repeated(dd));
-                else
-                    total = total + visualpdeResearch.operators.maskedFluxDivergence( ...
-                        lo, u, hi, coeff(env), dd, grid.spacing(dd), cache.outside{dd}, ...
-                        b.kind(1) ~= "dirichlet");
-                end
+        [env, cache] = resolve(env, cache, computed{ii});
+        total = reactions{ii}(env);
+        for term = terms{ii}'
+            jj = term(1);
+            dd = term(2);
+            coeff = diffusion{ii, jj}{dd}(env);
+            u = env.(fieldOf{jj});
+            if isSpectral
+                total = total + visualpdeResearch.spectral.fluxDivergence( ...
+                    u, coeff, dd, symmetryOf(kinds(jj, 1, dd)), grid.spacing(dd));
+                continue
+            end
+            [lo, hi, cache] = neighbourFields(env, cache, jj, dd);
+            if isempty(cache.inside)
+                total = total + visualpdeResearch.operators.fluxDivergence(lo, u, hi, coeff, ...
+                    dd, grid.spacing(dd), kinds(jj, 1, dd) == "periodic", repeated(dd));
+            else
+                total = total + visualpdeResearch.operators.maskedFluxDivergence(lo, u, hi, ...
+                    coeff, dd, grid.spacing(dd), cache.outside{dd}, ~isDirichlet(jj, 1, dd));
             end
         end
-        rate = total ./ timescales{ii}(env);
+        timescale = timescales{ii}(env);
+        if ~isequal(timescale, 1)
+            total = total ./ timescale;
+        end
+        rate = total;
+        if isscalar(rate)
+            rate = rate + zeros(grid.shape);
+        end
     end
 
     function u = fixedValues(env, ii)
         % A species' field with its Dirichlet nodes at the ends of the box set.
-        name = "v_" + names(ii);
+        u = env.(fieldOf{ii});
         for dd = dims
-            b = boundaries{ii}(dd);
             for e = 1:2
-                if b.kind(e) == "dirichlet"
-                    edge = endIndex(grid, dd, e);
-                    env.(name) = setSlice(env.(name), dd, edge, b.value{e}(sliceEnv(env, dd, edge)));
+                if isDirichlet(ii, e, dd)
+                    u = setSlice(u, dd, endIndex(grid, dd, e), sideValue(env, ii, dd, e));
+                    env.(fieldOf{ii}) = u;
                 end
             end
         end
-        u = env.(name);
     end
 
     function u = outsideValues(env, cache, ii)
         % A species' field with its nodes outside the mask set, if there is one.
-        u = env.("v_" + names(ii));
+        u = env.(fieldOf{ii});
         if ~isempty(cache.inside)
-            b = boundaries{ii}(1);
-            beyond = zeros(grid.shape);
-            if b.kind(1) == "dirichlet"
-                beyond = b.value{1}(env) + beyond;
+            beyond = 0;
+            if isDirichlet(ii, 1, 1)
+                beyond = valueEverywhere(env, ii, 1, 1);
             end
-            u(~cache.inside) = beyond(~cache.inside);
+            if isscalar(beyond)
+                u(~cache.inside) = beyond;
+            else
+                u(~cache.inside) = beyond(~cache.inside);
+            end
         end
     end
 
@@ -614,22 +706,27 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
                 % It may take its own value as its Dirichlet value, as drawn masks do.
                 u = initial{ii};
             end
-            u(masks{ii}) = y(offsets(ii) + 1:offsets(ii + 1));
+            values = y(offsets(ii) + 1:offsets(ii + 1));
+            if isRectangle(ii)
+                u(rows{ii}, columns{ii}) = reshape(values, numel(rows{ii}), numel(columns{ii}));
+            else
+                u(masks{ii}) = values;
+            end
             for dd = dims
                 if boundaries{ii}(dd).periodic && repeated(dd)
                     u = setSlice(u, dd, grid.shape(dd), takeSlice(u, dd, 1));
                 end
             end
-            env.("v_" + names(ii)) = u;
+            env.(fieldOf{ii}) = u;
         end
-        for ii = dynamic
-            env.("v_" + names(ii)) = fixedValues(env, ii);
+        for ii = dynamic(any(isDirichlet(dynamic, :), 2))
+            env.(fieldOf{ii}) = fixedValues(env, ii);
         end
         if moving
             [cache.inside, cache.outside] = maskFields(env);
         end
         for ii = dynamic
-            env.("v_" + names(ii)) = outsideValues(env, cache, ii);
+            env.(fieldOf{ii}) = outsideValues(env, cache, ii);
         end
     end
 
@@ -691,7 +788,11 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             if moving
                 rate(~cache.inside) = 0;
             end
-            parts{ii} = rate(masks{ii});
+            if isRectangle(ii)
+                parts{ii} = reshape(rate(rows{ii}, columns{ii}), [], 1);
+            else
+                parts{ii} = rate(masks{ii});
+            end
         end
         dydt = vertcat(parts{species});
     end
@@ -739,7 +840,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             error("visualpdeResearch:solve", ...
                 "A quantity uses the time step dt, so it needs a fixed-step method.");
         end
-        [env, cache] = resolve(env, cache, reads);
+        [env, cache] = resolve(env, cache, inOrder(reads));
         values = reduced(env) + zeros(grid.shape);
         within = cache.inside;
         if isempty(within)
@@ -861,8 +962,17 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
             shapes{ii} = shape;
             rates{ii} = rate(:);
         end
-        sizes = cellfun(@numel, rates);
+        last = cumsum(cellfun(@numel, rates));
+        first = [1; last(1:end - 1) + 1];
         part = struct("rates", vertcat(rates{:}), "toModes", @toModes, "fromModes", @fromModes);
+
+        function parts = perSpecies(y)
+            % The unknowns of each species.
+            parts = cell(count, 1);
+            for m = 1:count
+                parts{m} = y(first(m):last(m));
+            end
+        end
 
         function parts = mix(parts, matrix)
             if ~isempty(coupled)
@@ -871,7 +981,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
 
         function v = toModes(y)
-            parts = mat2cell(y, sizes, 1);
+            parts = perSpecies(y);
             for m = find(~still')
                 modes = visualpdeResearch.spectral.toModes( ...
                     reshape(parts{m}, shapes{m}), symmetries(m, :));
@@ -882,7 +992,7 @@ offsets = cumsum([0 cellfun(@nnz, masks)]);
         end
 
         function y = fromModes(v)
-            parts = mix(mat2cell(v, sizes, 1), mixing);
+            parts = mix(perSpecies(v), mixing);
             for m = 1:count
                 if still(m)
                     parts{m} = real(parts{m});
@@ -1394,15 +1504,19 @@ end
 end
 
 function s = takeSlice(u, d, k)
-idx = repmat({':'}, 1, ndims(u));
-idx{d} = k;
-s = u(idx{:});
+if d == 1
+    s = u(k, :);
+else
+    s = u(:, k);
+end
 end
 
 function u = setSlice(u, d, k, value)
-idx = repmat({':'}, 1, ndims(u));
-idx{d} = k;
-u(idx{:}) = value;
+if d == 1
+    u(k, :) = value;
+else
+    u(:, k) = value;
+end
 end
 
 function [i, suffix] = speciesDerivative(name, names)
@@ -1443,12 +1557,12 @@ g(:) = g(nearest);
 g(m > 0) = past(m > 0);
 end
 
-function out = sliceEnv(env, d, k)
-% The fields restricted to the boundary k of dimension d (scalars are kept as they are).
-out = env;
-for name = string(fieldnames(env))'
-    if ~isscalar(env.(name))
-        out.(name) = takeSlice(env.(name), d, k);
+function env = sliceEnv(env, d, k, names)
+% The fields with the given names, and the coordinates (which Bump and Gauss read), restricted to
+% the boundary k of dimension d. Scalars are kept as they are.
+for field = "v_" + unique([names "x" "y"])
+    if isfield(env, field) && ~isscalar(env.(field))
+        env.(field) = takeSlice(env.(field), d, k);
     end
 end
 end

@@ -114,6 +114,14 @@ classdef ExtensionsTest < matlab.unittest.TestCase
             tc.verifyEqual(u, 2 - x + 10*(1 - y), "AbsTol", 1e-12);
         end
 
+        function valuesElsewhereAreTheSameAtPointsThatCouldMove(tc)
+            for points = ["x + dx" "x - 0.3*L_x" "2*x"]
+                still = rate(single("u[" + points + ", 0]", "sin(3*x)"), 0.1);
+                moving = rate(single("u[" + points + " + t, 0]", "sin(3*x)"), 0.1);
+                tc.verifyEqual(still, moving, "AbsTol", 1e-14);
+            end
+        end
+
         function oneSidedDerivativesOfAQuadratic(tc)
             % They are exact half a step away.
             x = linspace(0, 1, 11)';

@@ -1,6 +1,11 @@
 function u = fromModes(u, symmetries)
 %FROMMODES Invert toModes.
 
+if isequal(symmetries, ["periodic" "periodic"])
+    % The field is real, so its modes come in conjugate pairs.
+    u = ifft2(u, "symmetric") * numel(u);
+    return
+end
 for d = 1:numel(symmetries)
     n = size(u, d);
     if symmetries(d) == "periodic"
