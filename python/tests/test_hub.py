@@ -3,6 +3,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -112,6 +113,24 @@ def test_bad_settings_are_refused_and_change_nothing(client, tmp_path):
         status, _ = client.request("POST", "/api/settings", changes)
         assert status == 400, changes
     assert client.json("GET", "/api/state") == before
+
+
+def test_numba_can_be_installed_from_the_hub(client, monkeypatch):
+    commands = []
+
+    def run(command, **_):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, returncode=len(commands) - 1, stderr="offline")
+
+    monkeypatch.setattr(backends.subprocess, "run", run)
+    monkeypatch.setenv("UV", "/path/to/uv")
+    assert "numba" in client.json("POST", "/api/numba")
+    assert commands[0][:2] == ["/path/to/uv", "sync"]
+    status, content = client.request("POST", "/api/numba")
+    assert status == 400 and b"offline" in content
+    monkeypatch.delenv("UV")
+    status, content = client.request("POST", "/api/numba")
+    assert status == 400 and b"uv" in content
 
 
 def test_a_run_goes_from_start_to_viewable_result(client):

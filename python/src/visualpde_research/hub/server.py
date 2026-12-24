@@ -22,13 +22,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
+from .. import kernel
 from ..discretisation import constant_value
 from ..problem import Problem
 from ..spec import SpecError
 from ..sweeps import run_folder
 from . import editing, measures, results
 from . import settings as hub_settings
-from .backends import executables
+from .backends import executables, install_numba
 from .editor import check, evaluated_bounds
 from .runs import Runs
 
@@ -140,6 +141,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self._state())
             case "POST", ["settings"]:
                 self._save_settings(self._body())
+            case "POST", ["numba"]:
+                install_numba()
+                self._json(self._state())
             case "POST", ["workspace", "show"]:
                 show_folder(self.server.runs.workspace)
                 self._json({})
@@ -253,6 +257,7 @@ class Handler(BaseHTTPRequestHandler):
             "backends": executables(settings),
             "processors": os.cpu_count() or 1,
             "sensitivity": measures.has_salib(),
+            "numba": kernel.is_available(),
         }
 
     def _save_settings(self, changes: dict[str, Any]) -> None:

@@ -4,14 +4,25 @@ The hub is a page in your browser, served by a small program on your own compute
 
 ## Opening the hub
 
-From a copy of the repository, run the launch script:
+- **macOS:** double-click *Open VisualPDE Research* in `Applications/VisualPDE Research` in your home folder.
+- **Windows:** choose *VisualPDE Research* from the Start menu.
+- **Linux:** choose *VisualPDE Research* from your applications.
 
-- **macOS and Linux:** `scripts/launch.sh`
-- **Windows:** right-click `scripts\launch.ps1` and choose *Run with PowerShell*, or type `powershell -ExecutionPolicy Bypass -File scripts\launch.ps1` (Windows blocks scripts run by name)
+From a clone of the repository, run `scripts/launch.sh`, or `powershell -ExecutionPolicy Bypass -File scripts\launch.ps1` on Windows.
 
-The script installs [uv](https://docs.astral.sh/uv/) if you agree, which brings its own Python, so the Python on your computer doesn't matter. It then opens the hub in your browser. Keep the terminal open while you use the hub; closing it, or pressing Ctrl-C, stops the hub and any runs still going.
+The hub opens in your browser. Keep the terminal open while you use it; closing it, or pressing Ctrl-C, stops the hub and any runs still going.
 
-If you already use uv, you can also run `uv run --project python visualpde-research hub`.
+To update, close the hub and run the installer again, with the command on [the project's page](https://github.com/Mar5bar/VisualPDE-Research). Your runs and settings are kept.
+
+## Solving large problems faster
+
+The Python backend solves large problems about twice as fast if Numba is installed, which takes about 150 MB. The installer offers it, and you can add it at any time with **Settings → Install Numba**. To remove it, run the installer again and answer no.
+
+## If you use uv
+
+From a clone, you can also run `uv run --project python visualpde-research hub`.
+
+## Your runs
 
 The first time, the hub asks where to keep your runs. The default is a folder called *VisualPDE Research* in your home folder.
 

@@ -6,7 +6,7 @@ The hub only answers the page it opened itself. Open the address printed in the 
 
 ## No free port
 
-The hub uses the first free port from 8737 to 8746. If they are all taken, choose another with `--port`, for example `scripts/launch.sh --port 9000`.
+The hub uses the first free port from 8737 to 8746. If they are all taken, choose another with `--port`, for example `sh scripts/launch.sh --port 9000` in the installed folder.
 
 ## A run failed
 
@@ -22,7 +22,7 @@ Press **Cancel**. A finer grid or an explicit method on a stiff problem are the 
 
 ## Installing uv fails
 
-The launch script downloads uv from `astral.sh`, and uv then downloads Python and the hub's packages. Behind a firewall or proxy, set `HTTPS_PROXY` before running the script, or install uv by another route from [its documentation](https://docs.astral.sh/uv/getting-started/installation/).
+The installer downloads uv from `astral.sh`, and uv then downloads Python and the hub's packages. Behind a firewall or proxy, set `HTTPS_PROXY` before running it, or install uv by another route from [its documentation](https://docs.astral.sh/uv/getting-started/installation/).
 
 ## `import visualpde_research` fails in a folder synced by iCloud
 

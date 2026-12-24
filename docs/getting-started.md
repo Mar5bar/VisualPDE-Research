@@ -25,29 +25,30 @@ You don't need to write any code. Everything happens in **the hub**, a page in y
 
 ## Install it
 
-1. **Get the code.** On [the GitHub page](https://github.com/Mar5bar/VisualPDE-Research), choose **Code → Download ZIP** and unzip it. If you use git, clone it instead:
+On macOS or Linux, open a terminal (on a Mac, the Terminal app), paste this and press Enter:
 
-   ```bash
-   git clone https://github.com/Mar5bar/VisualPDE-Research.git
-   ```
+```bash
+curl -LsSf https://raw.githubusercontent.com/Mar5bar/VisualPDE-Research/main/scripts/install.sh | sh
+```
 
-2. **Open the hub** by running the launch script.
+On Windows, do the same in PowerShell:
 
-   On macOS or Linux, open a terminal in the unzipped folder and type:
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/Mar5bar/VisualPDE-Research/main/scripts/install.ps1 | iex"
+```
 
-   ```bash
-   sh scripts/launch.sh
-   ```
+The installer asks before each optional step:
 
-   On Windows, open PowerShell in that folder and type:
+- **uv.** [uv](https://docs.astral.sh/uv/) is a small tool that fetches Python and everything else the hub needs. If you don't have it, the installer needs your permission to install it. It doesn't change any Python that you already have.
+- **Numba.** This makes solving large problems in Python about twice as fast, and takes about 150 MB. If you aren't sure, you can say no and add it later: press **Settings** in the hub, then **Install Numba**.
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\launch.ps1
-   ```
+**To open the hub,** double-click *Open VisualPDE Research* in `Applications/VisualPDE Research` in your home folder (macOS), or choose *VisualPDE Research* from the Start menu (Windows) or your applications (Linux). It opens in your browser, and asks where to keep your results.
 
-The first time, the script offers to install [uv](https://docs.astral.sh/uv/), a small tool that fetches Python and everything else the hub needs. It doesn't change any Python that you already have. The hub then opens in your browser, and asks where to keep your results.
+**To update,** close the hub and run the same command again. Your runs and settings are kept, and so are any files that you added to the installed folder. Changes that you made to its own files are not.
 
 Keep the terminal open whilst you use the hub. Closing it stops the hub, and any runs that haven't finished.
+
+**If you use git,** you can clone the repository instead, open the hub with `sh scripts/launch.sh` (or `powershell -ExecutionPolicy Bypass -File scripts\launch.ps1` on Windows), and update with `git pull`.
 
 **MATLAB and Julia are optional.** If you have either, the hub normally finds it for you, and you can choose which to use for each run. The first Julia run takes several minutes to set up.
 
@@ -74,7 +75,7 @@ The finer the grid, the rounder the rings. The squares and clovers owe their sha
 
 Exporting your own model straight from VisualPDE.com is **on its way**, but isn't available on the website yet. Until then, there are two ways to begin.
 
-**Start from a VisualPDE example.** The `fixtures/presets` folder holds the website's built-in examples. The names match: the simulation at `visualpde.com/sim/?preset=GrayScott` is the file `GrayScott.json`. Drop the file onto **New run**, and check two things before you start:
+**Start from a VisualPDE example.** The `fixtures/presets` folder, inside the folder that the installer names, holds the website's built-in examples. The names match: the simulation at `visualpde.com/sim/?preset=GrayScott` is the file `GrayScott.json`. Drop the file onto **New run**, and check two things before you start:
 
 - **The end time.** Simulations on the website run until you stop them, so you need to choose when to finish.
 - **The initial condition.** Many website examples start out blank, and wait for you to click. The hub can't click for you, so it warns you when nothing would happen, and offers to add a smooth bump in the middle. Try it with `GrayScott.json` and an end time of 3000: press **Add a bump to u**, then **Start run**.
@@ -88,7 +89,7 @@ Some examples use features that aren't supported yet, or need an image that you 
 - **Explore the parameters.** From a finished run, you can solve the model for many parameter values, and measure how sensitive it is to each.
 - **Read the help.** Press **Help** in the hub for explanations of the methods, the error checks, and sweeps, along with solutions to common problems.
 - **Find your results.** Each run is a folder with the model, the settings, and the solution in a standard format (HDF5), ready to archive alongside a paper.
-- **Use a script.** This solves a similar model from Python, if you save it as `first.py` in the main folder and type `uv run --project python python first.py`:
+- **Use a script.** This solves a similar model from Python, if you save it as `first.py` in the installed folder and, from there, type `uv run --project python python first.py`:
 
   ```python
   import visualpde_research as vr
@@ -99,7 +100,7 @@ Some examples use features that aren't supported yet, or need an image that you 
   print(solution.fields["v"][-1].max())
   ```
 
-  and this does the same in MATLAB, from the main folder:
+  and this does the same in MATLAB, from the installed folder:
 
   ```matlab
   addpath("matlab")

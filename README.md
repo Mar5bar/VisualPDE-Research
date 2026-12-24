@@ -4,7 +4,23 @@ Research-ready numerical solution of PDEs, starting from [VisualPDE](https://vis
 
 You build and explore a model in the browser, then export it to run with robust solvers in Python, MATLAB or Julia. The exported code supports convergence tests, parameter sweeps, sensitivity analysis and richer geometries. It also helps you learn the numerical analysis needed to trust the results. See [`docs/proposal.md`](docs/proposal.md) for the project's aims and work packages.
 
-**New here?** [Getting started](docs/getting-started.md) explains what this is for, how to install it, and how to make a first run.
+## Install or update
+
+**macOS or Linux:** open a terminal, paste this and press Enter:
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/Mar5bar/VisualPDE-Research/main/scripts/install.sh | sh
+```
+
+**Windows:** do the same in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/Mar5bar/VisualPDE-Research/main/scripts/install.ps1 | iex"
+```
+
+You don't need Python. The installer tells you how to open VisualPDE Research when it finishes. To update, run the same command again; your runs and settings are kept.
+
+**New here?** [Getting started](docs/getting-started.md) explains what this is for, and how to make a first run.
 
 **Status:** early development. The problem spec is a v0 draft. Both backends solve reaction–cross-diffusion systems, with algebraic species, on 1D and 2D boxes and masked domains by finite differences; see [`docs/known-gaps.md`](docs/known-gaps.md) for what isn't supported yet.
 
@@ -29,7 +45,7 @@ VisualPDE (website repo)                    this repo
 | [`docs/getting-started.md`](docs/getting-started.md) | How to install it and make a first run. |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records. |
 | [`docs/style.md`](docs/style.md) | Code style for all backends. |
-| [`scripts/`](scripts/) | Maintenance scripts. |
+| [`scripts/`](scripts/) | The installers, the launch scripts and maintenance scripts. |
 
 ## Commands for developers
 
@@ -55,7 +71,7 @@ julia --project=julia/app --threads=auto julia/app/main.jl sweep <dir>   # a run
 
 # Open the hub, a web interface for every backend (docs/decisions/0006-hub.md); its help pages
 # are in python/src/visualpde_research/hub/static/help
-scripts/launch.sh                                  # or scripts\launch.ps1 on Windows; installs uv if asked
+scripts/launch.sh                                  # or scripts\launch.ps1 on Windows; from a clone; installs uv if asked
 uv run --directory python visualpde-research hub   # the same, given uv
 
 # Regenerate fixtures from a VisualPDE checkout

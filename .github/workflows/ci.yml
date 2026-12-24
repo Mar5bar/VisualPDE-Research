@@ -46,3 +46,35 @@ jobs:
           version: ${{ matrix.version }}
       - uses: julia-actions/cache@v2
       - run: julia --project=julia -e 'using Pkg; Pkg.test()'
+
+  installers:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # Install, update, and check that the hub's command runs.
+      - if: runner.os != 'Windows'
+        env:
+          VISUALPDE_RESEARCH_HOME: ${{ runner.temp }}/installed copy
+          VISUALPDE_RESEARCH_SOURCE: file://${{ runner.temp }}/source.tar.gz
+        run: |
+          git archive --prefix=source/ -o "$RUNNER_TEMP/source.tar.gz" HEAD
+          sh < scripts/install.sh
+          sh < scripts/install.sh
+          sh "$VISUALPDE_RESEARCH_HOME/scripts/launch.sh" --help
+      # Windows PowerShell, which every Windows computer has.
+      - if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          VISUALPDE_RESEARCH_HOME: ${{ runner.temp }}\installed copy
+        run: |
+          $env:TEMP = $env:TMP = $env:RUNNER_TEMP
+          $env:VISUALPDE_RESEARCH_SOURCE = "$env:RUNNER_TEMP\source.zip"
+          git archive --prefix=source/ -o $env:VISUALPDE_RESEARCH_SOURCE HEAD
+          Get-Content -Raw scripts\install.ps1 | Invoke-Expression
+          Get-Content -Raw scripts\install.ps1 | Invoke-Expression
+          & "$env:VISUALPDE_RESEARCH_HOME\scripts\launch.ps1" --help

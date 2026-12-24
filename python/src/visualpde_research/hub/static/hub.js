@@ -197,6 +197,7 @@ async function loadState() {
   $("workspace-input").value = state.workspace;
   $("matlab-input").value = state.settings.matlab ?? "";
   $("julia-input").value = state.settings.julia ?? "";
+  showNumba();
   $("backends").replaceChildren(
     ...Object.entries(state.backends).map(([name, path]) => {
       const item = document.createElement("li");
@@ -218,6 +219,25 @@ async function loadState() {
       return option;
     }),
   );
+}
+
+function showNumba() {
+  $("numba-status").textContent = state.numba
+    ? "Numba is installed. The Python backend uses it to solve large problems faster."
+    : "Numba is optional. It makes solving large problems about twice as fast, and takes about 150 MB.";
+  $("install-numba").hidden = state.numba;
+}
+
+async function installNumba() {
+  $("install-numba").disabled = true;
+  $("numba-status").textContent = "Installing Numba. This can take a few minutes.";
+  try {
+    state = await (await api("numba", { method: "POST" })).json();
+    showNumba();
+  } catch (error) {
+    $("numba-status").textContent = error.message;
+  }
+  $("install-numba").disabled = false;
 }
 
 async function saveSettings() {
@@ -2287,6 +2307,7 @@ for (const link of document.querySelectorAll("[data-help]")) {
   });
 }
 $("save-settings").addEventListener("click", saveSettings);
+$("install-numba").addEventListener("click", installNumba);
 $("workspace").addEventListener("click", (event) => {
   event.preventDefault();
   // Without a file manager (on a server, say), the path is still there to copy.

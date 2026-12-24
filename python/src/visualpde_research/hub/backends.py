@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import glob
+import importlib
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -80,6 +82,21 @@ def executables(settings: dict[str, Any]) -> dict[str, str | None]:
         "matlab": find_matlab(settings.get("matlab")) if has_matlab else None,
         "julia": find_julia(settings.get("julia")) if has_julia else None,
     }
+
+
+def install_numba() -> None:
+    """Add Numba, which the Python backend uses if it is there, to the hub's environment."""
+    uv = os.environ.get("UV")  # set by uv for what it runs
+    if uv is None:
+        raise ValueError("The hub wasn't started with uv, so install Numba as you did the hub")
+    # The hub's own files are in use, so only packages are added, and none removed.
+    options = ["--frozen", "--inexact", "--no-install-project", "--no-dev"]
+    extras = ["--extra", "sensitivity", "--extra", "fast"]
+    project = ["--project", str(PYTHON_CODE.parent)]
+    done = subprocess.run([uv, "sync", *options, *extras, *project], capture_output=True, text=True)
+    if done.returncode:
+        raise ValueError(f"Numba couldn't be installed: {done.stderr.strip()}")
+    importlib.invalidate_caches()
 
 
 def environment() -> dict[str, str]:
