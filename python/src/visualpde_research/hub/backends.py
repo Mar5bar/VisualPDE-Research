@@ -31,9 +31,12 @@ JULIA_INSTALLS = (
 # Where this package lives, added to the backend's path in case its environment can't find it.
 PYTHON_CODE = Path(__file__).resolve().parents[2]
 
-# The MATLAB and Julia packages, when running from a checkout of the repository.
-MATLAB_CODE = Path(__file__).resolve().parents[4] / "matlab"
-JULIA_CODE = Path(__file__).resolve().parents[4] / "julia" / "app"
+# The MATLAB and Julia packages, when running from a copy of the repository.
+REPO = Path(__file__).resolve().parents[4]
+MATLAB_CODE = REPO / "matlab"
+JULIA_CODE = REPO / "julia" / "app"
+
+SCRIPTS = "https://raw.githubusercontent.com/Mar5bar/VisualPDE-Research/main/scripts"
 
 
 def find_matlab(setting: str | None = None) -> str | None:
@@ -97,6 +100,15 @@ def install_numba() -> None:
     if done.returncode:
         raise ValueError(f"Numba couldn't be installed: {done.stderr.strip()}")
     importlib.invalidate_caches()
+
+
+def update_command() -> str:
+    """Return what the user types to update this copy (docs/decisions/0020-installers.md)."""
+    if (REPO / ".git").exists():
+        return f'git -C "{REPO}" pull'
+    if sys.platform == "win32":
+        return f'powershell -ExecutionPolicy Bypass -c "irm {SCRIPTS}/install.ps1 | iex"'
+    return f"curl -LsSf {SCRIPTS}/install.sh | sh"
 
 
 def environment() -> dict[str, str]:

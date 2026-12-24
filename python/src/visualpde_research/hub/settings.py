@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-KEYS = {"workspace", "matlab", "julia"}
+# "updates" is "off" if the hub shouldn't look for them, and otherwise absent.
+KEYS = {"workspace", "matlab", "julia", "updates"}
 
 
 def default_path() -> Path:

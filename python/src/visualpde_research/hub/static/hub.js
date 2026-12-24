@@ -14,6 +14,7 @@ import { marked } from "./marked/marked.esm.js";
 import { CHANNEL, WAITING, take } from "./handoff.js";
 import { describeSweep, sweepPanels } from "./sweeps.js";
 import { timePanel } from "./timecheck.js";
+import { compareVersions, formatAdvice, latestVersion } from "./updates.js";
 
 // The import page always opens at 127.0.0.1, and storage and channels are per origin.
 if (location.hostname === "localhost") {
@@ -197,6 +198,11 @@ async function loadState() {
   $("workspace-input").value = state.workspace;
   $("matlab-input").value = state.settings.matlab ?? "";
   $("julia-input").value = state.settings.julia ?? "";
+  $("updates-input").checked = state.settings.updates !== "off";
+  $("version").textContent = `This is version ${state.version}.`;
+  $("update-command").textContent = state.updateCommand;
+  $("update-where").textContent =
+    `Close the hub, paste this into ${state.updateCommand.startsWith("powershell") ? "PowerShell" : "a terminal"} and press Enter. Your runs and settings are kept.`;
   showNumba();
   $("backends").replaceChildren(
     ...Object.entries(state.backends).map(([name, path]) => {
@@ -240,6 +246,35 @@ async function installNumba() {
   $("install-numba").disabled = false;
 }
 
+// Show a message above every view, with how to update if that would help.
+function showNotice(message, update, about) {
+  $("notice").dataset.about = about;
+  $("notice-message").textContent = message;
+  $("copy-update").textContent = "Copy the command";
+  $("notice-update").hidden = $("copy-update").hidden = !update;
+  $("notice").hidden = false;
+}
+
+async function lookForUpdate() {
+  if (state.needsSetup || state.settings.updates === "off") return;
+  const latest = await latestVersion();
+  // A notice about the model being opened matters more.
+  if (compareVersions(latest, state.version) <= 0 || !$("notice").hidden) return;
+  const message = `Version ${latest} of VisualPDE Research is available. You have ${state.version}.`;
+  showNotice(message, true, "version");
+}
+
+// Say so if a model can't be read because its format is from another version.
+async function explainFormat(source) {
+  const advice = formatAdvice(source?.specVersion, state.specVersion);
+  if (!advice) return;
+  const { errors } = await postCheck(source);
+  // An image that the user must choose isn't a fault in the model.
+  if (errors.some(({ path }) => !path.startsWith("images."))) {
+    showNotice(advice.message, advice.update, "model");
+  }
+}
+
 async function saveSettings() {
   $("settings-error").textContent = "";
   try {
@@ -249,6 +284,7 @@ async function saveSettings() {
         workspace: $("workspace-input").value,
         matlab: $("matlab-input").value || null,
         julia: $("julia-input").value || null,
+        updates: $("updates-input").checked ? null : "off",
       },
     });
     await loadState();
@@ -480,6 +516,7 @@ function resetEditor() {
 
 async function openEditor(source, options) {
   resetEditor();
+  if ($("notice").dataset.about === "model") $("notice").hidden = true;
   show("new-run");
   try {
     spec = structuredClone(source);
@@ -493,6 +530,7 @@ async function openEditor(source, options) {
     spec = null;
     $("new-run-error").textContent =
       errors.join("\n") || "This file is not a VisualPDE Research spec.";
+    await explainFormat(source);
     return;
   }
   $("dropzone").classList.add("compact");
@@ -511,6 +549,7 @@ async function openEditor(source, options) {
   carried = Object.fromEntries(Object.entries(options).filter(([k]) => !shown.includes(k)));
   $("editor").hidden = false;
   checkSpec();
+  await explainFormat(source);
 }
 
 // Without a method, the backends use the spec's hint, then RK45 (docs/decisions/0008), or for a
@@ -2308,6 +2347,11 @@ for (const link of document.querySelectorAll("[data-help]")) {
 }
 $("save-settings").addEventListener("click", saveSettings);
 $("install-numba").addEventListener("click", installNumba);
+$("copy-update").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(state.updateCommand);
+  $("copy-update").textContent = "Copied";
+});
+$("dismiss-notice").addEventListener("click", () => ($("notice").hidden = true));
 $("workspace").addEventListener("click", (event) => {
   event.preventDefault();
   // Without a file manager (on a server, say), the path is still there to copy.
@@ -2515,3 +2559,4 @@ function takeImport() {
   });
 }
 await takeImport();
+lookForUpdate();

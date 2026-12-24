@@ -25,11 +25,12 @@ import numpy as np
 from .. import kernel
 from ..discretisation import constant_value
 from ..problem import Problem
-from ..spec import SpecError
+from ..spec import SPEC_VERSION, SpecError
 from ..sweeps import run_folder
+from ..version import __version__
 from . import editing, measures, results
 from . import settings as hub_settings
-from .backends import executables, install_numba
+from .backends import executables, install_numba, update_command
 from .editor import check, evaluated_bounds
 from .runs import Runs
 
@@ -258,6 +259,9 @@ class Handler(BaseHTTPRequestHandler):
             "processors": os.cpu_count() or 1,
             "sensitivity": measures.has_salib(),
             "numba": kernel.is_available(),
+            "version": __version__,
+            "specVersion": SPEC_VERSION,
+            "updateCommand": update_command(),
         }
 
     def _save_settings(self, changes: dict[str, Any]) -> None:

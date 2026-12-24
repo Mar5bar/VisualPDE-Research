@@ -9,6 +9,7 @@ VisualPDE Research turns models built on VisualPDE.com into research-grade simul
 
 ## Rules
 - **The spec is the source of truth.** Change `spec/visualpde-research.schema.json`, `spec/README.md`, the converter's `SPEC_VERSION` and every backend's version constant together (`python/src/visualpde_research/spec.py`, `matlab/+visualpdeResearch/specVersion.m`, `julia/src/spec.jl`). Then run `scripts/sync_fixtures.sh` and commit the fixture diff.
+- **Users are told to update only when the version increases** (ADR 0021). Change `python/src/visualpde_research/version.py`, `matlab/+visualpdeResearch/packageVersion.m` and `julia/Project.toml` together whenever they should, including with every change to `SPEC_VERSION`.
 - Never hand-edit `fixtures/`. Regenerate it instead.
 - The backends mirror each other. A feature added to one gets at least a stub and a test in the other.
 - Spec keys are camelCase. Python code is snake_case. MATLAB code is camelCase in the `+visualpdeResearch` package. Julia code is snake_case, and `julia/` must also work as a package by itself, as it will be published.

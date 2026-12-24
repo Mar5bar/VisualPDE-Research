@@ -12,7 +12,7 @@ From a clone of the repository, run `scripts/launch.sh`, or `powershell -Executi
 
 The hub opens in your browser. Keep the terminal open while you use it; closing it, or pressing Ctrl-C, stops the hub and any runs still going.
 
-To update, close the hub and run the installer again, with the command on [the project's page](https://github.com/Mar5bar/VisualPDE-Research). Your runs and settings are kept.
+The hub tells you when there is a newer version, and gives you the command that updates it. Your runs and settings are kept. To stop it looking, use **Settings → Updates**.
 
 ## Solving large problems faster
 

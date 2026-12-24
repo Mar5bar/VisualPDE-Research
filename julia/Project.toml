@@ -1,6 +1,6 @@
 name = "VisualPDEResearch"
 uuid = "06f5e73c-2cd3-4922-b657-ce505ed9c853"
-version = "0.0.1"
+version = "0.1.0"
 
 [deps]
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"

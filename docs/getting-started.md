@@ -44,7 +44,7 @@ The installer asks before each optional step:
 
 **To open the hub,** double-click *Open VisualPDE Research* in `Applications/VisualPDE Research` in your home folder (macOS), or choose *VisualPDE Research* from the Start menu (Windows) or your applications (Linux). It opens in your browser, and asks where to keep your results.
 
-**To update,** close the hub and run the same command again. Your runs and settings are kept, and so are any files that you added to the installed folder. Changes that you made to its own files are not.
+**To update,** close the hub and run the same command again. The hub tells you when there is a newer version. Your runs and settings are kept, and so are any files that you added to the installed folder. Changes that you made to its own files are not.
 
 Keep the terminal open whilst you use the hub. Closing it stops the hub, and any runs that haven't finished.
 

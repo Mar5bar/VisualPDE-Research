@@ -4,6 +4,10 @@
 
 The hub only answers the page it opened itself. Open the address printed in the terminal (it ends in `#token=…`) instead of typing the hub's address by hand.
 
+## A model comes from a newer version of VisualPDE
+
+VisualPDE.com can change before your copy of the hub does. Close the hub, run the command that the message gives, and open the model again.
+
 ## No free port
 
 The hub uses the first free port from 8737 to 8746. If they are all taken, choose another with `--port`, for example `sh scripts/launch.sh --port 9000` in the installed folder.

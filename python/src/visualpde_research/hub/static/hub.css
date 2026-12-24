@@ -463,6 +463,14 @@ input.invalid {
 .panel > :last-child {
   margin-bottom: 0;
 }
+#notice {
+  max-width: 60rem;
+  margin: 1.25rem auto 0;
+}
+#notice pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .panel-heading {
   margin-top: 1.75rem;
 }

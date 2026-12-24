@@ -19,7 +19,8 @@ from conftest import EXAMPLES, FIXTURES, REPO, load
 from visualpde_research.hub import backends, editor, results, server
 from visualpde_research.hub.runs import _step_errors
 from visualpde_research.hub.server import STATIC, Hub
-from visualpde_research.spec import SUPPORTED_FEATURES
+from visualpde_research.spec import SPEC_VERSION, SUPPORTED_FEATURES
+from visualpde_research.version import __version__
 
 
 class Client:
@@ -113,6 +114,33 @@ def test_bad_settings_are_refused_and_change_nothing(client, tmp_path):
         status, _ = client.request("POST", "/api/settings", changes)
         assert status == 400, changes
     assert client.json("GET", "/api/state") == before
+
+
+def test_the_hub_says_how_to_update_it(client, monkeypatch, tmp_path):
+    state = client.json("GET", "/api/state")
+    assert state["version"] == __version__ and state["specVersion"] == SPEC_VERSION
+    monkeypatch.setattr(backends, "REPO", tmp_path)
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    for platform in ("darwin", "linux", "win32"):
+        monkeypatch.setattr(backends.sys, "platform", platform)
+        assert f"\n{backends.update_command()}\n" in readme
+    (tmp_path / ".git").mkdir()
+    assert backends.update_command() == f'git -C "{tmp_path}" pull'
+
+
+def test_the_hub_finds_the_latest_version_where_it_is_kept():
+    # updates.js reads this file from GitHub.
+    address = re.search(r"/main/(\S+)\"", (STATIC / "updates.js").read_text(encoding="utf-8"))
+    assert address
+    text = (REPO / address[1]).read_text(encoding="utf-8")
+    assert f'__version__ = "{__version__}"' in text
+
+
+def test_the_backends_share_a_version():
+    matlab = (REPO / "matlab/+visualpdeResearch/packageVersion.m").read_text(encoding="utf-8")
+    julia = (REPO / "julia/Project.toml").read_text(encoding="utf-8")
+    assert f'"{__version__}"' in matlab
+    assert f'\nversion = "{__version__}"\n' in julia
 
 
 def test_numba_can_be_installed_from_the_hub(client, monkeypatch):

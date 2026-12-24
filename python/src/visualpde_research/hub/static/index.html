@@ -37,6 +37,18 @@
       </nav>
     </header>
 
+    <aside id="notice" class="panel" role="status" hidden>
+      <p id="notice-message"></p>
+      <div id="notice-update">
+        <pre id="update-command"></pre>
+        <p class="soft small" id="update-where"></p>
+      </div>
+      <div class="actions">
+        <button id="copy-update">Copy the command</button>
+        <button id="dismiss-notice">Dismiss</button>
+      </div>
+    </aside>
+
     <main class="layout">
       <aside class="runs-panel">
         <h2>Your runs</h2>
@@ -88,6 +100,13 @@
           <h3>Faster solving in Python</h3>
           <p class="soft small" id="numba-status" role="status"></p>
           <button id="install-numba" hidden>Install Numba</button>
+          <h3>Updates</h3>
+          <p class="soft small" id="version"></p>
+          <label class="check"
+            ><input id="updates-input" type="checkbox" /> Look for a newer
+            version when the hub opens. This asks GitHub for the latest version
+            number, and sends nothing about you or your models.</label
+          >
         </div>
         <div class="actions">
           <button id="save-settings" class="primary">Save</button>
