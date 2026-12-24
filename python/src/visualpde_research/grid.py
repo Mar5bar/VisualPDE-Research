@@ -140,6 +140,12 @@ class Grid:
         numpy.ndarray
             The values at the points.
         """
+        return interpolated(field, self.interpolation(points, periods))
+
+    def interpolation(
+        self, points: list[np.ndarray], periods: list[int | None]
+    ) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Return the nodes, as places in a flat field, and weights that `interpolate` sums."""
         corners = []
         for axis, h, p, period in zip(self.axes, self.spacing, points, periods, strict=True):
             position = (np.asarray(p, dtype=float) - axis[0]) / h
@@ -156,8 +162,16 @@ class Grid:
             k = low.astype(int)
             above = np.minimum(k + 1, len(axis) - 1) if period is None else (k + 1) % period
             corners.append(((k if period is None else k % period, 1 - weight), (above, weight)))
-        total: np.ndarray | float = 0.0
+        terms = []
         for corner in itertools.product(*corners):
-            index = tuple(k for k, _ in reversed(corner))
-            total = total + field[index] * math.prod(w for _, w in corner)
-        return np.asarray(total)
+            weight = np.asarray(math.prod(w for _, w in corner))
+            # Points that are all nodes need only one corner.
+            if weight.any():
+                index = np.broadcast_arrays(*(k for k, _ in reversed(corner)))
+                terms.append((np.ravel_multi_index(index, self.shape), weight))
+        return terms
+
+
+def interpolated(field: np.ndarray, terms: list[tuple[np.ndarray, np.ndarray]]) -> np.ndarray:
+    """Sum a field's values at some nodes times their weights (see `Grid.interpolation`)."""
+    return np.asarray(sum(field.take(nodes) * weight for nodes, weight in terms))

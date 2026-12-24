@@ -82,12 +82,30 @@ Set `out` to a field's values at any points, interpolated linearly.
 has the number of nodes in a period of each axis, or 0 to use the end nodes' values beyond the
 ends.
 """
-function interpolate!(out, grid::Grid, field, points::Tuple, periods)
-    finders = ntuple(length(points)) do d
+interpolate!(out, grid::Grid, field, points::Tuple, periods) =
+    interpolate!(out, field, points, finders(grid, periods))
+
+function finders(grid::Grid, periods)
+    return ntuple(dimension(grid)) do d
         axis = grid.axes[d]
         Finder(axis[1], grid_spacing(grid)[d], length(axis), periods[d])
     end
-    return interpolate!(out, field, points, finders)
+end
+
+"""Return the nodes, as linear indices, and weights that [`interpolate!`](@ref) adds up."""
+function interpolation(grid::Grid, points::Tuple, periods)
+    linear = LinearIndices(size(grid))
+    found = map(finders(grid, periods), points) do f, p
+        [find(f, value_at(p, k)) for k in eachindex(linear)]
+    end
+    corners = Iterators.product(ntuple(_ -> (1, 2), length(points))...)
+    terms = map(vec(collect(corners))) do corner
+        nodes = [linear[getindex.(sides, corner)...] for sides in zip(found...)]
+        weight(side, which) = which == 1 ? 1 - side[3] : side[3]
+        (nodes, [prod(weight.(sides, corner)) for sides in zip(found...)])
+    end
+    # Points that are all nodes need only one corner.
+    return filter(((_, weights),) -> any(!=(0), weights), terms)
 end
 
 function interpolate!(out, field, points::Tuple, finders::Tuple)

@@ -21,7 +21,7 @@ is_periodic(b::Boundary) = b.kind[1] == "periodic"
 """
 The values beyond the ends of an axis for one species, and the boundary data they need.
 
-On a masked domain, `lo` and `hi` are the neighbours of every node.
+On a masked domain, `lo` and `hi` start with the neighbours of the nodes at its edges instead.
 """
 struct Ghosts
     lo::Vector{Float64}
@@ -641,7 +641,7 @@ function current_ghosts(ode::SemiDiscrete, i, d)
             ghosts!(g.lo, g.hi, u, line, b.kind, data, ode.repeated[d])
         else
             dirichlet = b.kind[1] == "dirichlet"
-            masked_neighbours!(g.lo, g.hi, u, line, mask.outside[d], data, dirichlet)
+            masked_neighbours!(g.lo, g.hi, u, line, mask.edges[d], data, dirichlet)
         end
         ode.current_ghosts[i, d] = true
     end
@@ -683,7 +683,7 @@ function compute!(out, ode::SemiDiscrete, field::Derivative)
     if isnothing(ode.mask)
         derivative!(out, u, line, g.lo, g.hi, which)
     else
-        difference!(out, g.lo, u, g.hi, line.h, which)
+        masked_derivative!(out, u, line, g.lo, g.hi, ode.mask.edges[axis], which)
     end
     return out
 end
@@ -735,8 +735,8 @@ function set_rate!(ode::SemiDiscrete, i)
             add_end_divergence!(rate, values[u], D, line, g.lo, g.hi, is_periodic(b), repeated)
         else
             mirrored = b.kind[1] != "dirichlet"
-            outside = mask.outside[d]
-            add_masked_divergence!(rate, values[u], D, line, g.lo, g.hi, outside, mirrored)
+            edges = mask.edges[d]
+            add_masked_divergence!(rate, values[u], D, line, g.lo, g.hi, edges, mirrored)
         end
     end
     if equation.timescale !== 1.0

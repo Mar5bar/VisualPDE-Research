@@ -83,14 +83,18 @@ end
 """Set `out` to a combination `f(lo, u, hi)` of each node's value and its neighbours'."""
 function combine!(f::F, out, u, line::Line, lo, hi) where {F}
     s = line.step
-    for range in line.inner
-        @inbounds @simd for i in range
-            out[i] = f(u[i-s], u[i], u[i+s])
-        end
-    end
+    combine_inner!(f, out, u, s, line.inner)
     for (k, (first, last)) in enumerate(zip(line.lows, line.highs))
         out[first] = f(lo[k], u[first], u[first+s])
         out[last] = f(u[last-s], u[last], hi[k])
+    end
+end
+
+function combine_inner!(f::F, out, u, s, inner) where {F}
+    for range in inner
+        @inbounds @simd for i in range
+            out[i] = f(u[i-s], u[i], u[i+s])
+        end
     end
 end
 
@@ -109,25 +113,23 @@ end
 derivative!(out, u, line::Line, lo, hi, which) =
     combine!(difference(which, line.h), out, u, line, lo, hi)
 
-"""Set `out` to a derivative, given the neighbours `lo` and `hi` of every node."""
-difference!(out, lo, u, hi, h, which) = map!(difference(which, h), out, lo, vec(u), hi)
-
 """
 Add `d/dx (D du/dx)` along an axis to `total` at the nodes that aren't at its ends.
 
-`D` is a number or a field. With a pair of numbers and of lines, add both axes' at once.
+`D` is a number or a field. `inner` lists the ranges of nodes to cover. With a pair of numbers and
+of lines, add both axes' at once.
 """
-function add_inner_divergence!(total, u, D::Float64, line::Line)
+function add_inner_divergence!(total, u, D::Float64, line::Line, inner=line.inner)
     s, scale = line.step, D / line.h^2
-    for range in line.inner
+    for range in inner
         @inbounds @simd for i in range
             total[i] += scale * (u[i+s] - 2 * u[i] + u[i-s])
         end
     end
 end
-function add_inner_divergence!(total, u, D, line::Line)
+function add_inner_divergence!(total, u, D, line::Line, inner=line.inner)
     s, scale = line.step, 0.5 / line.h^2
-    for range in line.inner
+    for range in inner
         @inbounds @simd for i in range
             up, down = (D[i+s] + D[i]) * (u[i+s] - u[i]), (D[i] + D[i-s]) * (u[i] - u[i-s])
             total[i] += scale * (up - down)

@@ -356,6 +356,11 @@ def numpy_function(expr: sp.Basic, args: list[str]) -> Callable[..., np.ndarray]
     callable
         A function of the named arguments that works elementwise on arrays.
     """
+    return sp.lambdify([sp.Symbol(a) for a in args], prepared(expr), modules=[_NUMPY, "numpy"])
+
+
+def prepared(expr: sp.Basic) -> sp.Basic:
+    """Rewrite an expression so that it can be printed as code for floating-point numbers."""
     flat = _comparisons_as_functions(expr)
     flat = flat.replace(
         lambda e: (
@@ -367,7 +372,7 @@ def numpy_function(expr: sp.Basic, args: list[str]) -> Callable[..., np.ndarray]
     flat = flat.xreplace({n: sp.Float(n) for n in flat.atoms(sp.Integer)})
     if flat.has(sp.zoo, sp.nan):
         raise ValueError(f"The expression {expr} divides by zero")
-    return sp.lambdify([sp.Symbol(a) for a in args], flat, modules=[_NUMPY, "numpy"])
+    return flat
 
 
 __all__ = [
@@ -383,4 +388,5 @@ __all__ = [
     "ind",
     "numpy_function",
     "parse_expression",
+    "prepared",
 ]

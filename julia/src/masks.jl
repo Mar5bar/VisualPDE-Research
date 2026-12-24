@@ -5,24 +5,37 @@
 # conditions they are ghosts, the mirror image of the node inside.
 
 """
+The nodes of a masked domain, sorted by whether both neighbours along one axis are in it.
+
+`inner` lists the ranges of nodes for which they are, and `nodes` the rest. `low` and `high` say
+which neighbours of each of those are outside.
+"""
+struct Edges
+    inner::Vector{UnitRange{Int}}
+    nodes::Vector{Int}
+    low::Vector{Bool}
+    high::Vector{Bool}
+end
+
+"""
 A masked domain.
 
-`inside` marks its nodes, and `outside` those whose low and high neighbours along each axis
-aren't in it. `moving` says whether they change in time.
+`inside` marks its nodes, and `edges` has those at its edges along each axis. `moving` says whether
+they change in time.
 """
 struct Mask
     indicator::Union{Float64,Compiled}
     moving::Bool
     inside::Array{Bool}
-    outside::Vector{NTuple{2,Array{Bool}}}
+    edges::Vector{Edges}
     # The browser leaves the outermost nodes out of a masked domain.
     without_ends::Bool
     scratch::Array{Float64}
 end
 
 function Mask(indicator, moving, without_ends, shape)
-    outside = [(zeros(Bool, shape), zeros(Bool, shape)) for _ in shape]
-    return Mask(indicator, moving, zeros(Bool, shape), outside, without_ends, zeros(shape))
+    edges = [Edges([], [], [], []) for _ in shape]
+    return Mask(indicator, moving, zeros(Bool, shape), edges, without_ends, zeros(shape))
 end
 
 is_moving(mask::Mask) = mask.moving
@@ -38,78 +51,82 @@ function update!(mask::Mask, values, lines)
             inside[line.highs] .= false
         end
     end
-    for (line, (low, high)) in zip(lines, mask.outside)
-        shifted!(low, high, inside, line)
-        low .= .!low
-        high .= .!high
-        low[line.lows] .= true
-        high[line.highs] .= true
+    for (line, edges) in zip(lines, mask.edges)
+        find_edges!(edges, inside, line)
     end
 end
 
-"""Set `lo` and `hi` to the values one node down and up an axis, repeating the end nodes."""
-function shifted!(lo, hi, u, line::Line)
+function find_edges!(edges::Edges, inside, line::Line)
+    (; inner, nodes, low, high) = edges
+    foreach(empty!, (inner, nodes, low, high))
     s = line.step
-    for range in line.inner
-        @inbounds @simd for i in range
-            lo[i], hi[i] = u[i-s], u[i+s]
+    start = 0 # of the range of inner nodes that the last node was in, if it was in one
+    for i in eachindex(inside)
+        is_low = is_high = false
+        if inside[i]
+            is_low = i in line.lows || !inside[i-s]
+            is_high = i in line.highs || !inside[i+s]
+            if !(is_low || is_high)
+                start == 0 && (start = i)
+                continue
+            end
+            push!(nodes, i)
+            push!(low, is_low)
+            push!(high, is_high)
         end
+        start == 0 || push!(inner, start:(i-1))
+        start = 0
     end
-    for (first, last) in zip(line.lows, line.highs)
-        lo[first], hi[first] = u[first], u[first+s]
-        lo[last], hi[last] = u[last-s], u[last]
-    end
+    start == 0 || push!(inner, start:length(inside))
+    return edges
 end
 
 """
-Set `lo` and `hi` to every node's neighbours along an axis, on a masked domain.
+Set `lo` and `hi` to the neighbours along an axis of each of the nodes at a mask's `edges`.
 
-`outside` marks those that are ghosts, and `g` holds the normal derivatives there. With
+Those outside are ghosts, for which `g` holds the normal derivatives at every node of the box. With
 `dirichlet`, the values outside are already in `u`, and only the ends of the box are extrapolated.
 A node with both neighbours outside has nothing to mirror, so its ghosts are extrapolated from it.
 """
-function masked_neighbours!(lo, hi, u, line::Line, outside, g, dirichlet)
+function masked_neighbours!(lo, hi, u, line::Line, edges::Edges, g, dirichlet)
     s, h = line.step, line.h
-    shifted!(lo, hi, u, line)
-    if dirichlet
-        for (i, j) in zip(line.lows, line.highs)
-            lo[i] = 3 * u[i] - 3 * u[i+s] + u[i+2s]
-            hi[j] = 3 * u[j] - 3 * u[j-s] + u[j-2s]
+    for (k, i) in enumerate(edges.nodes)
+        if dirichlet
+            lo[k] = i in line.lows ? 3 * u[i] - 3 * u[i+s] + u[i+2s] : u[i-s]
+            hi[k] = i in line.highs ? 3 * u[i] - 3 * u[i-s] + u[i-2s] : u[i+s]
+            continue
         end
-        return nothing
+        low, high = edges.low[k], edges.high[k]
+        ghost(other, slope) = low && high ? u[i] + h * slope : u[other] + 2h * slope
+        lo[k] = low ? ghost(i + s, value_at(g[1], i)) : u[i-s]
+        hi[k] = high ? ghost(i - s, value_at(g[2], i)) : u[i+s]
     end
-    lows, highs = outside
-    @inbounds for i in eachindex(u, lo, hi, lows, highs)
-        low, high = lows[i], highs[i]
-        low || high || continue
-        down, up = lo[i], hi[i]
-        both = low && high
-        low && (lo[i] = both ? u[i] + h * value_at(g[1], i) : up + 2h * value_at(g[1], i))
-        high && (hi[i] = both ? u[i] + h * value_at(g[2], i) : down + 2h * value_at(g[2], i))
+end
+
+"""Set `out` to a derivative at the nodes inside a mask, given the neighbours of its edges."""
+function masked_derivative!(out, u, line::Line, lo, hi, edges::Edges, which)
+    f = difference(which, line.h)
+    combine_inner!(f, out, u, line.step, edges.inner)
+    for (k, i) in enumerate(edges.nodes)
+        out[i] = f(lo[k], u[i], hi[k])
     end
 end
 
 """
-Add `d/dx (D du/dx)` along an axis to `total`, on a masked domain.
+Add `d/dx (D du/dx)` along an axis to `total` at the nodes inside a mask.
 
-`mirrored` says whether the values outside are Neumann or Robin ghosts, which put the boundary on
-the node itself, rather than Dirichlet values. `D` isn't read outside, where the species it depends
-on may have no meaning.
+`lo` and `hi` are the neighbours of its `edges`. `mirrored` says whether the values outside are
+Neumann or Robin ghosts, which put the boundary on the node itself, rather than Dirichlet values.
+`D` isn't read outside, where the species it depends on may have no meaning.
 """
-function add_masked_divergence!(total, u, D, line::Line, lo, hi, outside, mirrored)
+function add_masked_divergence!(total, u, D, line::Line, lo, hi, edges::Edges, mirrored)
     s, h = line.step, line.h
-    lows, highs = outside
-    @inbounds for i in eachindex(total, u, lo, hi, lows, highs)
-        low, high = lows[i], highs[i]
-        c = value_at(D, i)
-        if !(low || high)
-            up, down = c + value_at(D, i + s), c + value_at(D, i - s)
-            total[i] += (up * (hi[i] - u[i]) - down * (u[i] - lo[i])) * (0.5 / h^2)
-            continue
-        end
-        slope_lo, slope_hi, width = (u[i] - lo[i]) / h, (hi[i] - u[i]) / h, h
+    add_inner_divergence!(total, u, D, line, edges.inner)
+    for (k, i) in enumerate(edges.nodes)
+        low, high, c = edges.low[k], edges.high[k], value_at(D, i)
+        slope_lo, slope_hi, width = (u[i] - lo[k]) / h, (hi[k] - u[i]) / h, h
         if mirrored && low != high
-            centred = (hi[i] - lo[i]) / 2h
+            centred = (hi[k] - lo[k]) / 2h
             low ? (slope_lo = centred) : (slope_hi = centred)
             width = h / 2
         end

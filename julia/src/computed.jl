@@ -20,6 +20,16 @@ struct Elsewhere <: Computed
     periods::Vector{Int}
 end
 
+"""
+A species' values at points that never change.
+
+`terms` holds nodes, and the weights by which to multiply their values before adding them up.
+"""
+struct FixedElsewhere <: Computed
+    reads::Vector{Symbol}
+    terms::Vector{Tuple{Vector{Int},Vector{Float64}}}
+end
+
 """An image's values, with its lowest corner and lengths in the domain's coordinates."""
 struct ImageValues <: Computed
     reads::Vector{Symbol}
@@ -43,12 +53,24 @@ at_points(c, values) =
 """Set `out` to the values that a computed field takes, given those it reads."""
 compute!(out, c::Elsewhere, values, mask) =
     interpolate!(out, c.grid, values[c.species], at_points(c, values), c.periods)
+function compute!(out, c::FixedElsewhere, values, mask)
+    fill!(out, 0.0)
+    foreach(((nodes, weights),) -> add_weighted!(out, values[c.reads[1]], nodes, weights), c.terms)
+    return out
+end
 compute!(out, c::ImageValues, values, mask) =
     sample!(out, c.pixels, c.lows, c.lengths, at_points(c, values)...)
 function compute!(out, c::Integral, values, mask)
     f = evaluate!(c.scratch, c.integrand, values, eachindex(c.scratch))
     inside(i) = isnothing(mask) || mask.inside[i]
     return sum(i -> inside(i) ? value_at(f, i) * c.weights[i] : 0.0, eachindex(c.weights))
+end
+
+function add_weighted!(out, field, nodes, weights)
+    checkbounds(field, nodes)
+    @inbounds @simd for k in eachindex(out, nodes, weights)
+        out[k] += weights[k] * field[nodes[k]]
+    end
 end
 
 function sample!(out, pixels, lows, lengths, x, y=lows[end])
@@ -194,7 +216,15 @@ function elsewhere(scope::Scope, field, args...)
                 ),
             )
         end
-        return Elsewhere([reads; field], field, points, scratch, grid, scope.periods[i, :])
+        periods = scope.periods[i, :]
+        if issubset(reads, keys(scope.values)) && isdisjoint(reads, species)
+            at_nodes = Tuple(
+                evaluate!(out, p, scope.values, eachindex(out)) for
+                (out, p) in zip(scratch, points)
+            )
+            return FixedElsewhere([field], interpolation(grid, at_nodes, periods))
+        end
+        return Elsewhere([reads; field], field, points, scratch, grid, periods)
     end
     image = match(IMAGE_NAME, string(field))
     isnothing(image) && throw(ArgumentError("$field[...] needs a species before the bracket"))

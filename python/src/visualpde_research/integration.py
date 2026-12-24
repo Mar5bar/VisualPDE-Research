@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 import scipy.sparse
+import scipy.sparse.linalg
 from scipy.integrate import BDF, solve_ivp
 from scipy.sparse.linalg import SuperLU, splu
 
@@ -202,19 +203,47 @@ def solve(
 
 
 class _SparseBDF(BDF):
-    """SciPy's BDF, factorising with the unknowns in an order that suits a grid.
+    """SciPy's BDF, factorising less often and with the unknowns in an order that suits a grid.
 
-    A stencil's matrix has a symmetric pattern, for which this order leaves about half the
-    non-zeros of SciPy's default.
+    Newton's method solves with ``I - c J``, where ``c`` grows with the step. As in CVODE
+    (Hindmarsh et al., 2005), the factors for one ``c`` serve for others within 30% of it.
     """
 
     def __init__(self, *args: Any, **options: Any) -> None:
         super().__init__(*args, **options)
+        self._kept: tuple[SuperLU, float] | None = None  # the factors, and the size of their c J
+        self._find_jacobian = self.jac
+        self.jac = self._refresh_jacobian
         self.lu = self._factorise
 
-    def _factorise(self, matrix: scipy.sparse.csc_matrix) -> SuperLU:
+    def _refresh_jacobian(self, t: float, y: np.ndarray) -> scipy.sparse.csc_matrix:
+        self._kept = None
+        return self._find_jacobian(t, y)
+
+    def _factorise(self, matrix: scipy.sparse.csc_matrix) -> SuperLU | _ScaledFactors:
+        size = float(scipy.sparse.linalg.norm(matrix - self.I))
+        if self._kept is not None:
+            factors, kept_size = self._kept
+            if abs(size - kept_size) <= 0.3 * kept_size:
+                scale = 2 * kept_size / (kept_size + size) if size > 0 else 1.0
+                return _ScaledFactors(factors, scale)
         self.nlu += 1
-        return splu(matrix, permc_spec="MMD_AT_PLUS_A")
+        # A stencil's matrix has a symmetric pattern, for which this order leaves about half the
+        # non-zeros of SciPy's default.
+        factors = splu(matrix, permc_spec="MMD_AT_PLUS_A")
+        self._kept = factors, size
+        return factors
+
+
+@dataclass(frozen=True)
+class _ScaledFactors:
+    """The factors of a matrix near the one to solve with, and a scale that makes up for it."""
+
+    factors: SuperLU
+    scale: float
+
+    def solve(self, b: np.ndarray) -> np.ndarray:
+        return self.scale * self.factors.solve(b)
 
 
 def _solve_ivp(

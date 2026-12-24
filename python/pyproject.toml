@@ -14,13 +14,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Compiles the equations of large problems into one loop.
+fast = ["numba>=0.61"]
 sensitivity = ["salib>=1.5"]
 
 [project.scripts]
 visualpde-research = "visualpde_research.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.5", "pyright>=1.1.380", "salib>=1.5"]
+dev = ["pytest>=8", "ruff>=0.5", "pyright>=1.1.380", "salib>=1.5", "numba>=0.61"]
 
 [build-system]
 requires = ["hatchling"]

@@ -13,6 +13,8 @@ uv run pyright
 
 See `../docs/style.md` for the code style.
 
+The extra `fast` installs [Numba](https://numba.pydata.org), which makes solving large problems about twice as fast (`../docs/decisions/0019-optimisation.md`). It is used whenever it is installed, and `uv sync` includes it. Without it, the results are the same but for rounding.
+
 If `import visualpde_research` fails outside pytest on macOS, see the iCloud note in `../CLAUDE.md`.
 
 The package loads and validates specs, discretises 1D and 2D box problems by second-order finite differences, and integrates them with SciPy or forward Euler, following the API in `../docs/decisions/0001-api-shape.md`. `visualpde-research run <dir>` solves a run directory (`../docs/decisions/0005-run-directory.md`). `visualpde-research hub` opens the hub (`../docs/decisions/0006-hub.md`), a local web page from which to edit a model, start runs on any backend, watch their progress and view the results.

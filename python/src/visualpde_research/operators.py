@@ -86,6 +86,31 @@ def along(
     return out.swapaxes(0, axis)
 
 
+def set_ghosts(
+    padded: np.ndarray,
+    axis: int,
+    width: int,
+    kind: tuple[str, str],
+    g: tuple[np.ndarray | float, np.ndarray | float],
+    h: float,
+    repeated: bool,
+) -> None:
+    """Set the ``width`` values beyond each end of ``axis`` in a field with room for them.
+
+    The other arguments are those of `ghosts`.
+    """
+    v = padded.swapaxes(0, axis)
+    inner = v[width:-width]
+    n = len(inner)
+    for m in range(1, width + 1):
+        if kind[0] == "periodic":
+            low, high = inner[n - repeated - m], inner[repeated + m - 1]
+        else:
+            low = _ghost(inner, m, kind[0], g[0], h)
+            high = _ghost(inner[::-1], m, kind[1], g[1], h)
+        v[width - m], v[width + n - 1 + m] = low, high
+
+
 def masked_along(
     u: np.ndarray,
     axis: int,

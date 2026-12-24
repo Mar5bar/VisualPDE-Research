@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import functools
+import graphlib
 import itertools
 import re
 from collections import Counter
@@ -25,10 +26,10 @@ import scipy.sparse
 import scipy.special
 import sympy as sp
 
-from . import spectral
+from . import kernel, spectral
 from .derivatives import Offset, expand_derivatives, node_weights
 from .expressions import At, Int, expand_spatial_functions, numpy_function, parse_expression
-from .grid import AXIS_NAMES, Grid
+from .grid import AXIS_NAMES, Grid, interpolated
 from .images import decode_image, sample
 from .operators import (
     Edges,
@@ -42,6 +43,7 @@ from .operators import (
     masked_derivative,
     masked_flux_divergence,
     mirrored_neighbours,
+    set_ghosts,
 )
 from .problem import Problem
 
@@ -58,6 +60,7 @@ class _Compiled:
 
     fn: Callable[..., np.ndarray]
     args: tuple[str, ...]
+    parsed: sp.Basic
 
     def __call__(self, env: dict[str, Any]) -> np.ndarray:
         return np.asarray(self.fn(*(env[a] for a in self.args)), dtype=float)
@@ -81,13 +84,16 @@ class _Derived:
 
     ``reads`` names the fields it is computed from, and ``gradient_of`` the species it
     differentiates, if any. ``reach`` is how many nodes away along each axis it reads that
-    species, if that isn't only the nearest.
+    species, if that isn't only the nearest. ``stencil`` or ``expression`` says how to compute it
+    node by node, if it can be.
     """
 
     reads: set[str]
     evaluate: Callable[[dict[str, Any]], np.ndarray]
     gradient_of: str | None = None
     reach: Offset | None = None
+    stencil: kernel.Stencil | None = None
+    expression: sp.Basic | None = None
 
 
 @dataclass(frozen=True)
@@ -325,12 +331,14 @@ def discretise(
                     {s},
                     lambda env, i=i, d=d, suffix=suffix: species_derivative(env, i, d, suffix),
                     gradient_of=s,
+                    stencil=kernel.Stencil(i, _simple_terms(suffix, d, grid)),
                 )
     # The user's names shadow the built-in ones.
     noises = NOISE_NAMES.keys() - {*constants, *names}
     everything = {*base, "t", "dt", *names, *derived, *noises}
     no_derivatives = {*base, "t", *names}
     stencils: set[str] = set()
+    integrals: set[str] = set()
 
     def name_fields(expr: sp.Expr | str, allowed: set[str], random: bool = False) -> sp.Basic:
         """Parse an expression, naming the parts of it that are computed fields."""
@@ -382,19 +390,22 @@ def discretise(
 
     def compile_named(parsed: sp.Basic) -> _Compiled:
         args = _names(parsed)
-        return _Compiled(numpy_function(parsed, list(args)), args)
+        return _Compiled(numpy_function(parsed, list(args)), args, parsed)
 
     def compile_expr(expr: sp.Expr | str, allowed: set[str], random: bool = False) -> _Compiled:
         return compile_named(name_fields(expr, allowed, random))
 
     def add_derived(
-        name: str, reads: set[str], evaluate: Callable[[dict[str, Any]], np.ndarray]
+        name: str,
+        reads: set[str],
+        evaluate: Callable[[dict[str, Any]], np.ndarray],
+        expression: sp.Basic | None = None,
     ) -> str:
         """Name a computed field, evaluating it once and for all if it never changes."""
         if reads <= base.keys():
             base[name] = evaluate(base)
         else:
-            derived[name] = _Derived(reads, evaluate)
+            derived[name] = _Derived(reads, evaluate, expression=expression)
         return name
 
     def species_stencil(name: str, suffix: str, shift: Offset, allowed: set[str]) -> sp.Symbol:
@@ -417,6 +428,7 @@ def discretise(
             lambda env: weighted_sum((w, node(env, i, at)) for at, w in terms),
             gradient_of=name,
             reach=tuple(max((abs(at[d]) for at in weights), default=0) for d in dims),
+            stencil=kernel.Stencil(i, terms),
         )
         stencils.add(label)
         return sp.Symbol(label)
@@ -439,6 +451,9 @@ def discretise(
             periods = [
                 len(grid.axes[d]) - repeated[d] if periodic_species[d][i] else None for d in dims
             ]
+            if reads <= base.keys():
+                terms = grid.interpolation([p(base) for p in points], periods)
+                return add_derived(name, {field}, lambda env: interpolated(env[field], terms))
             return add_derived(
                 name,
                 reads | {field},
@@ -470,6 +485,7 @@ def discretise(
         # Even a constant's integral waits for the mask to be known.
         name = f"__int{len(base) + len(derived)}"
         derived[name] = _Derived(set(f.args), evaluate)
+        integrals.add(name)
         return name
 
     def reached(used: set[str]) -> set[str]:
@@ -487,7 +503,7 @@ def discretise(
         """Name a part of the equations, as a field computed once however often it's used."""
         part = compile_named(parsed)
         name = f"__part{len(base) + len(derived)}"
-        return sp.Symbol(add_derived(name, set(part.args), lambda env: part(env)[()]))
+        return sp.Symbol(add_derived(name, set(part.args), lambda env: part(env)[()], parsed))
 
     named_diffusion = [
         [_diffusion_entry(entry, grid.dimension, name_fields, everything) for entry in row]
@@ -587,6 +603,22 @@ def discretise(
     places = [_box(m) if m.any() and m[_box(m)].all() else m for m in masks]
     sizes = [np.ones(grid.shape, dtype=bool)[p].shape for p in places]
     unscaled = [s.timescale == 1 for s in problem.species]
+    offsets_read = [
+        abs(step)
+        for name in set().union(*closures) & derived.keys()
+        if (stencil := derived[name].stencil)
+        for at, _ in stencil.terms
+        for step in at
+    ]
+    width = max(1, *offsets_read) if offsets_read else 1
+    is_compiled = (
+        inside is None
+        and moving is None
+        and not is_spectral
+        and offsets[-1] >= kernel.LEAST_UNKNOWNS
+        and min(grid.shape) > 2 * width
+        and kernel.is_available()
+    )
 
     def ghost_values(env: dict[str, Any], i: int, d: int) -> tuple[np.ndarray, np.ndarray]:
         """Return a species' values beyond the ends of an axis, computed once per evaluation."""
@@ -701,6 +733,65 @@ def discretise(
             total /= timescales[i](env)
         return total
 
+    @functools.cache
+    def compiled_rates(species: tuple[int, ...]) -> kernel.Kernel:
+        """Compile the equations of some species into one loop, on first use."""
+        found = {name: field for name, field in derived.items() if name not in base}
+        model = kernel.Model(
+            names,
+            {name: field.expression for name, field in found.items() if field.expression},
+            {name: field.stencil for name, field in found.items() if field.stencil},
+            {"t", "dt", *integrals, *(name for name, value in base.items() if np.ndim(value) == 0)},
+            grid.shape,
+            grid.spacing,
+            [tuple(b.periodic for b in boundaries[i]) for i in range(len(names))],
+            repeated,
+            width,
+        )
+        equations = [
+            kernel.Equation(
+                reactions[i].parsed,
+                timescales[i].parsed,
+                [
+                    (j, d, coeff.parsed)
+                    for j, entry in enumerate(diffusion[i])
+                    for d, coeff in enumerate(entry)
+                    if coeff is not None
+                ],
+            )
+            for i in species
+        ]
+        return kernel.Kernel(model, equations)
+
+    def padded(env: dict[str, Any], i: int) -> np.ndarray:
+        """Return a species' field with ghosts beyond every end, found once per evaluation.
+
+        Those beyond a corner are found as `node` does.
+        """
+        key = f"{names[i]} padded"
+        if key not in env:
+            inner = slice(width, -width)
+            env[key] = np.empty([n + 2 * width for n in grid.shape])
+            env[key][(inner,) * grid.dimension] = env[names[i]]
+            for d in reversed(dims):
+                lo, hi = boundary_data(env, i, d)
+                for other in range(d + 1, grid.dimension):
+                    wraps = boundaries[i][other].periodic
+                    lo, hi = (_extended(v, width, wraps, repeated[other]) for v in (lo, hi))
+                # The axes before this one don't have their ghosts yet.
+                region = env[key][(..., *(inner,) * d)]
+                axis, kind, h = grid.array_axis(d), boundaries[i][d].kind, grid.spacing[d]
+                set_ghosts(region, axis, width, kind, (lo, hi), h, repeated[d])
+        return env[key]
+
+    def rates(env: dict[str, Any], species: list[int]) -> list[np.ndarray]:
+        """Evaluate the right-hand sides of some species' equations, over their timescales."""
+        if not is_compiled:
+            return [equation(env, i) for i in species]
+        loop = compiled_rates(tuple(species))
+        resolve(env, loop.needs)
+        return loop(env, functools.partial(padded, env))
+
     def set_fixed_values(env: dict[str, Any], i: int) -> None:
         """Set a species' Dirichlet nodes at the ends of the box."""
         u = env[names[i]]
@@ -750,7 +841,7 @@ def discretise(
         elif uses_dt:
             raise ValueError("The equations use the time step dt, so pass its value")
         for i in algebraic:
-            u = equation(env, i)
+            (u,) = rates(env, [i])
             for d in dims:
                 if shared[d]:
                     v = np.moveaxis(u, grid.array_axis(d), 0)
@@ -774,8 +865,8 @@ def discretise(
         env = state(t, y, dt)
         env |= noise or dict.fromkeys(noisy, 0.0)
         out = []
-        for i in dynamic if species is None else species:
-            rate = equation(env, i)
+        chosen = dynamic if species is None else species
+        for i, rate in zip(chosen, rates(env, chosen), strict=True):
             for d in dims:
                 if boundaries[i][d].periodic and split[d]:
                     v = np.moveaxis(rate, grid.array_axis(d), 0)
@@ -1314,20 +1405,19 @@ def _parser(problem: Problem, dimension: int) -> Callable[[sp.Expr | str], sp.Ba
         *problem.parameters,
         *problem.spec.get("substitutions", {}),
     ]
-    substitutions = {
+    substitutions: dict[sp.Basic, sp.Basic] = {
         sp.Symbol(k): parse_expression(v, names)
         for k, v in problem.spec.get("substitutions", {}).items()
     }
-    # Substitutions may use each other: expand until nothing changes.
-    for _ in range(len(substitutions) + 1):
-        expanded = {k: v.xreplace(substitutions) for k, v in substitutions.items()}
-        if expanded == substitutions:
-            break
-        substitutions = expanded
-    else:
-        raise ValueError(f"The substitutions refer to each other in a cycle: {list(substitutions)}")
-    if any(v.has(*substitutions) for v in substitutions.values()):
-        raise ValueError(f"The substitutions refer to each other in a cycle: {list(substitutions)}")
+    # Substitutions may use each other, so each is expanded after those it uses.
+    uses = {k: v.free_symbols & substitutions.keys() for k, v in substitutions.items()}
+    try:
+        for k in graphlib.TopologicalSorter(uses).static_order():
+            substitutions[k] = substitutions[k].xreplace(substitutions)
+    except graphlib.CycleError:
+        raise ValueError(
+            f"The substitutions refer to each other in a cycle: {list(substitutions)}"
+        ) from None
 
     def parse(expr: sp.Expr | str) -> sp.Basic:
         parsed = parse_expression(expr, names) if isinstance(expr, str) else expr
@@ -1446,6 +1536,30 @@ def _boundary(
 def _slice(env: dict[str, Any], names: tuple[str, ...], axis: int, index: int) -> dict[str, Any]:
     """Restrict the named fields to the boundary ``index`` (0 or -1) of ``axis``."""
     return {k: np.take(env[k], index, axis=axis) if np.ndim(env[k]) else env[k] for k in names}
+
+
+def _simple_terms(suffix: str, axis: int, grid: Grid) -> list[tuple[Offset, float]]:
+    """Return the offsets and weights of the nodes in a derivative (see `difference`)."""
+    h = grid.spacing[axis]
+    weights = {
+        "": {-1: -0.5 / h, 1: 0.5 / h},
+        "b": {-1: -1 / h, 0: 1 / h},
+        "f": {0: -1 / h, 1: 1 / h},
+        "2": {-1: 1 / h**2, 0: -2 / h**2, 1: 1 / h**2},
+    }[suffix]
+    return [
+        (tuple(step if d == axis else 0 for d in range(grid.dimension)), w)
+        for step, w in weights.items()
+    ]
+
+
+def _extended(g: np.ndarray, width: int, periodic: bool, repeated: bool) -> np.ndarray:
+    """Return the data along a side with ``width`` values more at each end (see `_continued`)."""
+    if g.ndim == 0:
+        return g
+    before = _continued(g, -width, periodic, repeated)[:width]
+    after = _continued(g, width, periodic, repeated)[-width:]
+    return np.concatenate([before, g, after])
 
 
 def _continued(g: np.ndarray, offset: int, periodic: bool, repeated: bool) -> np.ndarray:
