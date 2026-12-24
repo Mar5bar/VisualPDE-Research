@@ -111,6 +111,16 @@ def update_command() -> str:
     return f"curl -LsSf {SCRIPTS}/install.sh | sh"
 
 
+def uninstall_command() -> str | None:
+    """Return what the user types to remove this copy, or None if the installer didn't make it."""
+    if not (REPO / ".installed").exists():
+        return None
+    if sys.platform == "win32":
+        script = REPO / "scripts" / "uninstall.ps1"
+        return f'powershell -ExecutionPolicy Bypass -File "{script}"'
+    return f'sh "{REPO / "scripts" / "uninstall.sh"}"'
+
+
 def environment() -> dict[str, str]:
     """Return the environment for a backend process."""
     paths = [os.environ.get("PYTHONPATH", ""), str(PYTHON_CODE)]

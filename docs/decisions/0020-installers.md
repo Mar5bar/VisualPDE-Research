@@ -17,6 +17,8 @@ One script for macOS and Linux (`scripts/install.sh`) and one for Windows (`scri
 
 **An update replaces only what the download contains.** Other files at the top of the folder stay, as do the installed packages. What is replaced moves to the system's temporary folder, so the installers never delete anything. Runs and settings are kept elsewhere (ADR 0006). The installers refuse a git repository, and a folder that holds something else.
 
+**Uninstalling is a script in the installed folder** (`scripts/uninstall.sh` or `uninstall.ps1`), and Settings in the hub gives the command that runs it. The hub can't remove itself, as Windows refuses to delete files in use. The installers list what they put at the top of the folder in `.installed`, and the uninstaller deletes only that and the shortcut or app. It keeps runs and the user's own files, asks before removing settings, and leaves uv and its Python, which other programs may use.
+
 **Whether Numba is installed is the only record of the choice.** The launch scripts ask uv for it if it is there. **Settings → Install Numba** in the hub adds it at any time.
 
 ## Rationale

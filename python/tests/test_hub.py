@@ -128,6 +128,17 @@ def test_the_hub_says_how_to_update_it(client, monkeypatch, tmp_path):
     assert backends.update_command() == f'git -C "{tmp_path}" pull'
 
 
+def test_the_hub_says_how_to_uninstall_only_what_the_installer_made(tmp_path, monkeypatch):
+    monkeypatch.setattr(backends, "REPO", tmp_path)
+    assert backends.uninstall_command() is None
+    (tmp_path / ".installed").touch()
+    for platform, script in (("darwin", "uninstall.sh"), ("win32", "uninstall.ps1")):
+        monkeypatch.setattr(sys, "platform", platform)
+        command = backends.uninstall_command()
+        assert command and f'"{tmp_path / "scripts" / script}"' in command
+        assert (REPO / "scripts" / script).is_file()
+
+
 def test_the_hub_finds_the_latest_version_where_it_is_kept():
     # updates.js reads this file from GitHub.
     address = re.search(r"/main/(\S+)\"", (STATIC / "updates.js").read_text(encoding="utf-8"))

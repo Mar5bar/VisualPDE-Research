@@ -46,6 +46,8 @@ The installer asks before each optional step:
 
 **To update,** close the hub and run the same command again. The hub tells you when there is a newer version. Your runs and settings are kept, and so are any files that you added to the installed folder. Changes that you made to its own files are not.
 
+**To uninstall,** press **Settings** in the hub and look under **Uninstall**, which gives you a command to run. Your runs are kept.
+
 Keep the terminal open whilst you use the hub. Closing it stops the hub, and any runs that haven't finished.
 
 **If you use git,** you can clone the repository instead, open the hub with `sh scripts/launch.sh` (or `powershell -ExecutionPolicy Bypass -File scripts\launch.ps1` on Windows), and update with `git pull`.

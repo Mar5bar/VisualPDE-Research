@@ -49,6 +49,9 @@ main() {
     # Keep the packages, which are slow to fetch again, and anything that the user put here.
     kept="$repo/.packages"
     if [ -d "$repo/python/.venv" ] && [ ! -e "$kept" ]; then mv "$repo/python/.venv" "$kept"; fi
+    # What the uninstaller may delete.
+    ls -A "$temporary/new" >"$temporary/installed"
+    mv "$temporary/installed" "$repo/.installed"
     for new in "$temporary/new"/* "$temporary/new"/.[!.]*; do
         [ -e "$new" ] || continue
         old="$repo/${new##*/}"
@@ -72,7 +75,7 @@ main() {
     echo
     echo "VisualPDE Research is installed. To open it, $how, or type:"
     echo "    sh \"$repo/scripts/launch.sh\""
-    echo "To update it, run this installer again."
+    echo "To update it, run this installer again. To uninstall it, see Settings in the hub."
     if ask "Open it now?" n; then exec sh "$repo/scripts/launch.sh"; fi
 }
 

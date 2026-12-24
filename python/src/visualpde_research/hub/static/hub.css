@@ -467,7 +467,11 @@ input.invalid {
   max-width: 60rem;
   margin: 1.25rem auto 0;
 }
-#notice pre {
+#uninstall {
+  margin-top: 1.75rem;
+}
+#notice pre,
+#uninstall pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

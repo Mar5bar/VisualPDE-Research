@@ -203,7 +203,13 @@ async function loadState() {
   $("version").textContent = `This is version ${state.version}.`;
   $("update-command").textContent = state.updateCommand;
   $("update-where").textContent =
-    `Close the hub, paste this into ${state.updateCommand.startsWith("powershell") ? "PowerShell" : "a terminal"} and press Enter. Your runs and settings are kept.`;
+    `${howToRun(state.updateCommand)} Your runs and settings are kept.`;
+  const uninstall = state.uninstallCommand;
+  $("uninstall-command").textContent = uninstall;
+  $("uninstall-how").hidden = !uninstall;
+  $("uninstall-where").textContent = uninstall
+    ? `${howToRun(uninstall)} Your runs are kept, in ${state.workspace}.`
+    : "The installer didn't make this copy, so remove it by deleting its folder. Check first that nothing you need is in it.";
   showNumba();
   $("backends").replaceChildren(
     ...Object.entries(state.backends).map(([name, path]) => {
@@ -227,6 +233,9 @@ async function loadState() {
     }),
   );
 }
+
+const howToRun = (command) =>
+  `Close the hub, paste this into ${command.startsWith("powershell") ? "PowerShell" : "a terminal"} and press Enter.`;
 
 function showNumba() {
   $("numba-status").textContent = state.numba
@@ -2351,6 +2360,10 @@ $("install-numba").addEventListener("click", installNumba);
 $("copy-update").addEventListener("click", async () => {
   await navigator.clipboard.writeText(state.updateCommand);
   $("copy-update").textContent = "Copied";
+});
+$("copy-uninstall").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(state.uninstallCommand);
+  $("copy-uninstall").textContent = "Copied";
 });
 $("dismiss-notice").addEventListener("click", () => ($("notice").hidden = true));
 $("workspace").addEventListener("click", (event) => {

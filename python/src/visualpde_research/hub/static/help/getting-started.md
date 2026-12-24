@@ -14,6 +14,8 @@ The hub opens in your browser. Keep the terminal open while you use it; closing 
 
 The hub tells you when there is a newer version, and gives you the command that updates it. Your runs and settings are kept. To stop it looking, use **Settings → Updates**.
 
+To uninstall VisualPDE Research, use the command under **Settings → Uninstall**. It keeps your runs, and any files that you added to the installed folder, and asks whether to remove your settings. It leaves uv, which other programs may use, and says how to remove it.
+
 ## Solving large problems faster
 
 The Python backend solves large problems about twice as fast if Numba is installed, which takes about 150 MB. The installer offers it, and you can add it at any time with **Settings → Install Numba**. To remove it, run the installer again and answer no.

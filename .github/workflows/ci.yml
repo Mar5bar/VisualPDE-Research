@@ -56,7 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      # Install, update, and check that the hub's command runs.
+      # Install, update, check that the hub's command runs, and uninstall all but the user's file.
       - if: runner.os != 'Windows'
         env:
           VISUALPDE_RESEARCH_HOME: ${{ runner.temp }}/installed copy
@@ -66,6 +66,9 @@ jobs:
           sh < scripts/install.sh
           sh < scripts/install.sh
           sh "$VISUALPDE_RESEARCH_HOME/scripts/launch.sh" --help
+          touch "$VISUALPDE_RESEARCH_HOME/mine.py"
+          sh "$VISUALPDE_RESEARCH_HOME/scripts/uninstall.sh" --yes
+          test "$(ls -A "$VISUALPDE_RESEARCH_HOME")" = mine.py
       # Windows PowerShell, which every Windows computer has.
       - if: runner.os == 'Windows'
         shell: powershell
@@ -78,3 +81,6 @@ jobs:
           Get-Content -Raw scripts\install.ps1 | Invoke-Expression
           Get-Content -Raw scripts\install.ps1 | Invoke-Expression
           & "$env:VISUALPDE_RESEARCH_HOME\scripts\launch.ps1" --help
+          New-Item "$env:VISUALPDE_RESEARCH_HOME\mine.py" | Out-Null
+          & "$env:VISUALPDE_RESEARCH_HOME\scripts\uninstall.ps1" -Yes
+          if ("$(Get-ChildItem -Force -Name $env:VISUALPDE_RESEARCH_HOME)" -ne "mine.py") { exit 1 }

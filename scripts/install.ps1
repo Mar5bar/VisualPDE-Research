@@ -46,6 +46,8 @@ function Install-VisualPDEResearch {
         try { Move-Item $packages $kept }
         catch { throw "The hub's files are in use. Close the hub and run this again. ($_)" }
     }
+    # What the uninstaller may delete.
+    (Get-ChildItem -Force $files).Name | Set-Content (Join-Path $repo ".installed")
     foreach ($new in Get-ChildItem -Force $files) {
         $old = Join-Path $repo $new.Name
         if (Test-Path $old) { Move-Item $old $replaced }
@@ -74,7 +76,7 @@ function Install-VisualPDEResearch {
 
     Write-Host ""
     Write-Host "VisualPDE Research is installed. To open it, choose VisualPDE Research from the Start menu."
-    Write-Host "To update it, run this installer again."
+    Write-Host "To update it, run this installer again. To uninstall it, see Settings in the hub."
     if (Read-Choice "Open it now?" $false) { & $launcher }
 }
 

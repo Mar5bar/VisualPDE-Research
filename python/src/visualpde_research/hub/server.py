@@ -31,7 +31,7 @@ from ..sweeps import run_folder
 from ..version import __version__
 from . import editing, measures, results
 from . import settings as hub_settings
-from .backends import executables, install_numba, update_command
+from .backends import executables, install_numba, uninstall_command, update_command
 from .editor import check, evaluated_bounds
 from .runs import Runs
 
@@ -298,6 +298,7 @@ class Handler(BaseHTTPRequestHandler):
             "version": __version__,
             "specVersion": SPEC_VERSION,
             "updateCommand": update_command(),
+            "uninstallCommand": uninstall_command(),
         }
 
     def _save_settings(self, changes: dict[str, Any]) -> None:
