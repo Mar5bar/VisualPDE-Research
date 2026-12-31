@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from conftest import EXAMPLES, FIXTURES, load
 
-from visualpde_research import Problem, discretise, solve
+from visualpde_research import Problem, discretise, integration, solve
 
 
 def by_name(name: str) -> dict:
@@ -599,6 +599,33 @@ def test_rates_that_are_undefined_from_the_start_are_reported(method):
     spec = spec_1d("sqrt(u)", "0.1", "x - 1", NEUMANN, NEUMANN)
     with pytest.raises(RuntimeError, match="aren't finite"), np.errstate(invalid="ignore"):
         solve(discretise(Problem(spec), spacing=0.1), method=method)
+
+
+def solve_with_bdf(spec: dict, monkeypatch, iterative_from: int):
+    """Solve on a 2D grid, and return the solution and the number of factorisations."""
+    factorised = []
+    splu = integration.splu
+    monkeypatch.setattr(integration, "splu", lambda *a, **k: factorised.append(1) or splu(*a, **k))
+    monkeypatch.setattr(integration, "_ITERATIVE_FROM", iterative_from)
+    sol = solve(discretise(Problem(spec), spacing=2), method="BDF", t_end=50, output_times=[50])
+    return sol.fields["u"], len(factorised)
+
+
+def test_bdf_solves_iteratively_on_large_grids(monkeypatch):
+    spec = by_name("gray-scott-2d")
+    iterative, count = solve_with_bdf(spec, monkeypatch, iterative_from=0)
+    direct, usual_count = solve_with_bdf(spec, monkeypatch, iterative_from=10**9)
+    assert count < usual_count / 4
+    np.testing.assert_allclose(iterative, direct, atol=1e-4)
+
+
+def test_bdf_factorises_where_iterating_fails(monkeypatch):
+    spec = by_name("gray-scott-2d")
+    direct, _ = solve_with_bdf(spec, monkeypatch, iterative_from=10**9)
+    monkeypatch.setattr(integration, "gmres", lambda matrix, b, **options: (b, 1))
+    fallen_back, count = solve_with_bdf(spec, monkeypatch, iterative_from=0)
+    assert count > 0
+    np.testing.assert_allclose(fallen_back, direct, atol=1e-4)
 
 
 def test_only_etdrk4_works_without_an_absolute_tolerance():

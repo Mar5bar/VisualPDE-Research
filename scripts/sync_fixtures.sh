@@ -10,7 +10,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="${1:-${VISUALPDE_REPO:-}}"
 if [[ -z "$repo" ]]; then
-  for candidate in "$here/../VisualPDECanary-copy-for-merging" "$here/../VisualPDECanary" "$here/../VisualPDE"; do
+  for candidate in "$here/../VisualPDECanary" "$here/../VisualPDE"; do
     if [[ -f "$candidate/sim/scripts/RD/research_export.js" ]]; then repo="$candidate"; break; fi
   done
 fi

@@ -395,6 +395,7 @@ async function startRun() {
 
 const SIDES = { 1: ["left", "right"], 2: ["left", "right", "bottom", "top"] };
 const BOUNDARY_TYPES = ["periodic", "dirichlet", "neumann", "robin", "ghost"];
+const MASK_BOUNDARY_TYPES = ["dirichlet", "neumann", "robin"];
 const NUMBERS = ["t-end", "spacing", "dt", "rtol", "atol"]; // the numerical fields
 let checking = 0; // the latest check, so that older answers are ignored
 let checkTimer = null;
@@ -940,13 +941,11 @@ function speciesCard(species, i) {
   boundaries.className = "boundaries";
   const sides = document.createElement("div");
   sides.className = "boundaries-heading";
-  sides.textContent = "Boundary conditions";
-  boundaries.append(
-    sides,
-    ...(SIDES[spec.domain.dimension] ?? []).map((side) =>
-      boundaryField(species, i, side),
-    ),
-  );
+  const masked = spec.domain.shape === "mask";
+  sides.textContent = masked
+    ? "Boundary conditions, on the parts of the mask's edge that face each side. A Dirichlet condition is the same on all of them."
+    : "Boundary conditions";
+  boundaries.append(sides, ...boundaryGroups(species).map((group) => boundaryField(species, i, group)));
   card.append(
     heading,
     field("Reaction", ["species", i, "reaction"]),
@@ -983,21 +982,48 @@ function savedStart(species) {
   return row;
 }
 
-function boundaryField(species, i, side) {
+// The sides that share a row: all of them for a mask's Dirichlet condition, unless they disagree,
+// which the check reports.
+function boundaryGroups(species) {
+  const sides = SIDES[spec.domain.dimension] ?? [];
+  const conditions = sides.map((side) => species.boundaryConditions[side]);
+  const shared =
+    spec.domain.shape === "mask" &&
+    conditions.every((c) => c.type === "dirichlet" && c.value === conditions[0].value);
+  return shared ? [sides] : sides.map((side) => [side]);
+}
+
+function boundaryField(species, i, group) {
+  const [side] = group;
   const path = ["species", i, "boundaryConditions", side, "value"];
-  const row = field(`${side[0].toUpperCase()}${side.slice(1)}`, path);
+  const name = group.length > 1 ? "All sides" : `${side[0].toUpperCase()}${side.slice(1)}`;
+  const row = field(name, path);
   const condition = species.boundaryConditions[side];
   const kind = document.createElement("select");
-  const types = BOUNDARY_TYPES.includes(condition.type)
-    ? BOUNDARY_TYPES
-    : [...BOUNDARY_TYPES, condition.type];
+  const masked = spec.domain.shape === "mask";
+  const allowed = masked ? MASK_BOUNDARY_TYPES : BOUNDARY_TYPES;
+  const types = allowed.includes(condition.type) ? allowed : [...allowed, condition.type];
   kind.append(...types.map((t) => new Option(t, t)));
   kind.value = condition.type;
   const value = row.querySelector("input");
   value.hidden = condition.type === "periodic";
+  const copyTo = (sides) => {
+    for (const other of sides) species.boundaryConditions[other] = { ...condition };
+  };
+  value.addEventListener("input", () => copyTo(group.slice(1)));
   kind.addEventListener("change", () => {
     record();
+    const wasDirichlet = condition.type === "dirichlet";
     condition.type = kind.value;
+    if (masked && (wasDirichlet || kind.value === "dirichlet")) {
+      condition.value ??= "0";
+      copyTo(SIDES[spec.domain.dimension].filter((other) => other !== side));
+      const redrawn = speciesCard(species, i);
+      row.closest(".species-card").replaceWith(redrawn);
+      redrawn.querySelector(".boundaries select").focus();
+      checkSpec();
+      return;
+    }
     value.hidden = kind.value === "periodic";
     if (value.hidden) {
       delete condition.value;
@@ -1007,7 +1033,7 @@ function boundaryField(species, i, side) {
     }
     checkSpec();
   });
-  kind.ariaLabel = `The kind of ${side} condition for ${species.name}`;
+  kind.ariaLabel = `The kind of ${group.length > 1 ? "boundary" : side} condition for ${species.name}`;
   value.before(kind);
   return row;
 }

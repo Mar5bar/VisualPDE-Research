@@ -18,6 +18,7 @@ Each backend's code was written to be simple, and none had been profiled. We tim
 - `BDF` orders the unknowns by minimum degree on $A + A^T$, which leaves half the non-zeros of SciPy's default.
 - `ETDRK4` uses real transforms.
 - `BDF` keeps its factors while the coefficient of the Jacobian, which grows with the step, stays within 30% of the one they were made for, and scales what they give to make up for the difference, as CVODE does. SciPy factorises again at every change of step. A new Jacobian always gets new factors.
+- In 2D, from 5,000 unknowns, `BDF` solves its linear systems with GMRES instead, preconditioned by the exact solution of the constant-coefficient diffusion, which `ETDRK4` also uses. So it suits the same models. If GMRES fails to converge in 40 iterations, `BDF` factorises until its Jacobian next changes.
 - Values elsewhere (`u[x + dx, y]`) at points that never change have their nodes and weights found once, and corners of no weight are left out.
 - If Numba is installed (the extra `fast`, which the hub's launch scripts ask for), the equations of a problem with at least 10,000 unknowns become one compiled loop (`kernel.py`), as in Julia. The species are first copied into fields with room for their ghosts, so that every node is treated alike and the ends need no code of their own. Integrals, white noise and values elsewhere are found as before and handed to the loop, and each algebraic species has a loop of its own. So it suits all 206 presets without a mask that can be solved, in finite differences. NumPy's version remains the reference, and serves everything else.
 - The loop takes parameters as arguments, so each process of a sweep compiles it once.
@@ -52,7 +53,7 @@ In every backend, the coefficients of `ETDRK4` use half of the circle they are a
 
 - *Threads for each loop of Julia's general method.* The loops are too short: four threads gained at most 15%, and eight were often slower than one.
 - *FFTW's measured plans.* They take up to 0.4 s to make and are rarely faster.
-- *An iterative linear solver for `BDF` in Julia.* GMRES was 12 times faster on Gray–Scott, but without a preconditioner it can fail on stiffer problems, which are what `BDF` is for.
+- *An iterative linear solver for `BDF` in Julia.* GMRES was 12 times faster on Gray–Scott, but without a preconditioner it can fail on stiffer problems, which are what `BDF` is for. Python's preconditioner would suit Julia too. MATLAB's `ode15s` doesn't let us choose the linear solver.
 - *Sharing repeated terms within one expression in Python.* It gained nothing.
 - *SuperLU's symmetric mode, and ordering the unknowns by nested dissection, for `BDF` in Python.* The first leaves the same non-zeros and saved at most a quarter of the time on a small grid and nothing on a larger one. The second leaves more non-zeros, and was a third slower on the larger grid.
 - *Single-precision factors for `BDF` in Python.* They take a third less time, but would slow Newton's method, or stop it converging, on the badly conditioned problems that `BDF` is for.
@@ -118,7 +119,16 @@ In MATLAB, with 10 threads:
 | The same, `ETDRK4`, spacing 1, $t = 2000$ | 15.5 s | 7.7 s |
 | The same, `BDF`, spacing 1, $t = 300$ | 7.1 s | 6.2 s |
 
-Setting up takes about as long as before. `BDF` gains least, as `ode15s` spends over half of its time factorising.
+In MATLAB, setting up takes about as long as before. `BDF` gains least, as `ode15s` spends over half of its time factorising.
+
+Solving iteratively accounts for these, for `BDF` in Python on one thread:
+
+| | Factorising | GMRES |
+| --- | --- | --- |
+| Gray–Scott example, spacing 1, $t = 300$ | 2.3 s | 1.4 s |
+| The same, spacing 0.5, $t = 40$ | 6.5 s | 2.2 s |
+
+On 93 of the 2D presets that suit it, with about 80 nodes a side, it was typically 2.3 times faster, at best 12 times, and slower on one (by 0.05 s). The solutions differed by about as much as the tolerances allow.
 
 Python's compiled loop accounts for these, with the time to load Numba and compile included:
 

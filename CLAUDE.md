@@ -5,7 +5,7 @@ VisualPDE Research turns models built on VisualPDE.com into research-grade simul
 
 ## Repositories
 - **This repo** (`Mar5bar/VisualPDE-Research`) is a monorepo: `spec/`, `fixtures/`, `python/`, `matlab/` and `julia/`.
-- **The VisualPDE website repo** holds the converter `sim/scripts/RD/research_export.js` (web options → spec), its tests in `sim/scripts/tests/research_export.test.mjs` (run with `bash sim/scripts/tests/run.sh`), and the fixture dump script `sim/scripts/tests/dump_research_fixtures.mjs`. Research work there happens on the `visualpde-research` branch. Locally, the website checkout is `../VisualPDECanary-copy-for-merging`; the git data of the older `../VisualPDECanary` is damaged, so don't use it.
+- **The VisualPDE website repo** holds the converter `sim/scripts/RD/research_export.js` (web options → spec), its tests in `sim/scripts/tests/research_export.test.mjs` (run with `bash sim/scripts/tests/run.sh`), and the fixture dump script `sim/scripts/tests/dump_research_fixtures.mjs`. Research work there happens on the `visualpde-research` branch. Locally, the website checkout is `../VisualPDECanary`. It may be on another branch or have work in progress, so check before changing it; to only read the research branch, export it elsewhere with `git archive`.
 
 ## Rules
 - **The spec is the source of truth.** Change `spec/visualpde-research.schema.json`, `spec/README.md`, the converter's `SPEC_VERSION` and every backend's version constant together (`python/src/visualpde_research/spec.py`, `matlab/+visualpdeResearch/specVersion.m`, `julia/src/spec.jl`). Then run `scripts/sync_fixtures.sh` and commit the fixture diff.
@@ -29,7 +29,8 @@ Read `docs/style.md` before writing code. The essentials:
 cd python && uv run pytest && uv run ruff format --check && uv run ruff check && uv run pyright   # Python (add -m "not matlab" to skip the slow Python–MATLAB comparison)
 matlab -batch "addpath('matlab'); runtests('matlab/tests')"                  # MATLAB (repo root)
 julia --project=julia -e 'using Pkg; Pkg.test(; julia_args=["--check-bounds=auto"])'   # Julia (repo root); compare with Python with uv run pytest -m julia
-scripts/sync_fixtures.sh ../VisualPDECanary-copy-for-merging                 # regenerate fixtures
+scripts/sync_fixtures.sh ../VisualPDECanary                                  # regenerate fixtures (needs the converter checked out)
+node scripts/dump_browser.mjs ../VisualPDECanary <dir> && uv run --project python scripts/compare_browser.py <dir>   # compare the web grid and schemes with the browser
 ```
 Bash's sandbox cannot write to this directory from the VisualPDE session, so these commands need to run unsandboxed (MATLAB is also killed silently inside the sandbox).
 

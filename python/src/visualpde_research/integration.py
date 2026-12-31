@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 from dataclasses import dataclass, field
 from typing import Any
@@ -10,9 +11,9 @@ import numpy as np
 import scipy.sparse
 import scipy.sparse.linalg
 from scipy.integrate import BDF, solve_ivp
-from scipy.sparse.linalg import SuperLU, splu
+from scipy.sparse.linalg import LinearOperator, SuperLU, gmres, splu
 
-from .discretisation import Group, SemiDiscrete
+from .discretisation import Group, LinearPart, SemiDiscrete
 from .grid import Grid
 
 # solve_ivp's implicit methods, which take a Jacobian sparsity pattern.
@@ -21,6 +22,8 @@ _IMPLICIT = {"BDF", "Radau"}
 FIXED_STEP = ("forwardEuler", "adamsBashforth2", "midpoint", "rungeKutta4")
 # The methods that can solve equations that use dt (docs/decisions/0018).
 USE_DT = ("rungeKutta4", "midpoint", "adamsBashforth2", "forwardEuler", "symplectic")
+# BDF solves iteratively from this many unknowns, below which factorising is as fast.
+_ITERATIVE_FROM = 5000
 # The method S6 of Blanes and Moan (2002, J. Comput. Appl. Math. 142, 313-330), as steps of
 # the first group of species (_DRIFT) between those of the second (_KICK).
 _DRIFT = (0.0792036964311957, 0.353172906049774, -0.0420650803577195)
@@ -207,20 +210,37 @@ class _SparseBDF(BDF):
 
     Newton's method solves with ``I - c J``, where ``c`` grows with the step. As in CVODE
     (Hindmarsh et al., 2005), the factors for one ``c`` serve for others within 30% of it.
+
+    Given the problem's constant ``diffusion``, it solves with GMRES instead, preconditioned by
+    ``I - c`` times the diffusion, which is what makes the matrix ill-conditioned on a fine grid.
+    If that fails to converge, it factorises until the Jacobian next changes.
     """
 
-    def __init__(self, *args: Any, **options: Any) -> None:
+    def __init__(self, *args: Any, diffusion: LinearPart | None = None, **options: Any) -> None:
         super().__init__(*args, **options)
+        self._diffusion = diffusion
+        self._jacobian = self.J
         self._kept: tuple[SuperLU, float] | None = None  # the factors, and the size of their c J
         self._find_jacobian = self.jac
         self.jac = self._refresh_jacobian
-        self.lu = self._factorise
+        self.lu = self._prepare
 
     def _refresh_jacobian(self, t: float, y: np.ndarray) -> scipy.sparse.csc_matrix:
         self._kept = None
-        return self._find_jacobian(t, y)
+        self._jacobian = self._find_jacobian(t, y)
+        return self._jacobian
 
-    def _factorise(self, matrix: scipy.sparse.csc_matrix) -> SuperLU | _ScaledFactors:
+    def _prepare(
+        self, matrix: scipy.sparse.csc_matrix
+    ) -> SuperLU | _ScaledFactors | _Preconditioned:
+        if self._diffusion is None or self._kept is not None:
+            return self.factorise(matrix)
+        of_jacobian = float(scipy.sparse.linalg.norm(self._jacobian))
+        size = float(scipy.sparse.linalg.norm(matrix - self.I))
+        c = size / of_jacobian if of_jacobian > 0 else 0.0
+        return _Preconditioned(self, matrix, self._diffusion, c)
+
+    def factorise(self, matrix: scipy.sparse.csc_matrix) -> SuperLU | _ScaledFactors:
         size = float(scipy.sparse.linalg.norm(matrix - self.I))
         if self._kept is not None:
             factors, kept_size = self._kept
@@ -233,6 +253,35 @@ class _SparseBDF(BDF):
         factors = splu(matrix, permc_spec="MMD_AT_PLUS_A")
         self._kept = factors, size
         return factors
+
+
+class _Preconditioned:
+    """Solves with ``I - c J`` by GMRES, preconditioned by the exact solution for the diffusion."""
+
+    def __init__(
+        self, solver: _SparseBDF, matrix: scipy.sparse.csc_matrix, diffusion: LinearPart, c: float
+    ) -> None:
+        self._solver = solver
+        self._matrix = matrix
+        self._factors: SuperLU | _ScaledFactors | None = None
+        damping = 1 / (1 - c * diffusion.rates)
+
+        def precondition(v: np.ndarray) -> np.ndarray:
+            return diffusion.from_modes(damping * diffusion.to_modes(np.ravel(v)))
+
+        # SciPy's type information describes a subclass's constructor.
+        self._preconditioner = LinearOperator(matrix.shape, matvec=precondition)  # pyright: ignore[reportCallIssue]
+
+    def solve(self, b: np.ndarray) -> np.ndarray:
+        if self._factors is None:
+            # Newton's method repeats the solve, so each need only reduce the error well.
+            x, failed = gmres(
+                self._matrix, b, M=self._preconditioner, rtol=1e-4, restart=40, maxiter=1
+            )
+            if not failed:
+                return x
+            self._factors = self._solver.factorise(self._matrix)
+        return self._factors.solve(b)
 
 
 @dataclass(frozen=True)
@@ -255,6 +304,10 @@ def _solve_ivp(
         raise RuntimeError(f"{method} failed after t = {ode.t0}: the rates of change aren't finite")
     solver: Any = _SparseBDF if method == "BDF" else method
     extra: dict[str, Any] = {"jac_sparsity": ode.jac_sparsity} if method in _IMPLICIT else {}
+    if method == "BDF" and ode.grid.dimension > 1 and ode.y0.size >= _ITERATIVE_FROM:
+        # Diffusion that ETDRK4 can't treat has no exact solution to precondition with.
+        with contextlib.suppress(NotImplementedError):
+            extra["diffusion"] = ode.linear()
     result = solve_ivp(
         ode.rhs,
         (ode.t0, t_end),

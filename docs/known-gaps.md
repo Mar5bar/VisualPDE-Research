@@ -9,6 +9,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - **Names the web reserves.** The converter replaces unusable species names with the defaults, as the web does, but doesn't know the names that the web's shaders reserve. Exports from the page are unaffected, as the web has already replaced those.
 - **Combinations of conditions on a masked domain.** The web applies them on the sides of the box, but the spec applies them on the mask's boundary (ADR 0010), and the converter doesn't warn. No preset has them.
 - **`outputs.plot`** is not scanned for web-only features.
+- **Old option names in the fixtures.** `getResolvedPreset` doesn't translate names such as `reactionStrQ`, so the fixture for `floodingOxford` has no reaction for `d`. Exports from the page are unaffected.
 - **Unused substitutions count.** `features` lists what a substitution uses even if no equation uses that substitution, so a backend may refuse a model that it could run.
 - **The Research button is hidden.** It appears only with `?research` (ADR 0006). Showing it to everyone, and a download of generated code, wait until the backends are ready for general users. It isn't on the live website at all yet, so the hub's help and `docs/getting-started.md` say that sending a model is on its way: update both when it is. The hub's **New run** page already describes it, but its Simulator link goes to the live website.
 
@@ -27,7 +28,7 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 ## Solvers (every backend)
 
-- **Optimisation** (ADR 0019). In MATLAB, boundary values that change with time recompute even their parts that never change, which matters in `FlowBentPipe`, and there is no single loop for the equations as in the others. `BDF` still spends most of its time factorising, which an iterative solver would avoid if it had a good preconditioner. The parts of equations that are repeated are computed once in Python only. Python's compiled loop (`kernel.py`) doesn't cover masks, and is slightly slower than NumPy on the simplest models. Julia's single loop (`kernel.jl`) doesn't cover masks, algebraic species or species that disagree on which axes are periodic.
+- **Optimisation** (ADR 0019). In MATLAB, boundary values that change with time recompute even their parts that never change, which matters in `FlowBentPipe`, and there is no single loop for the equations as in the others. `BDF` spends most of its time factorising in MATLAB and Julia, and in Python for the models that `ETDRK4` doesn't suit, whose diffusion gives it no preconditioner. The parts of equations that are repeated are computed once in Python only. Python's compiled loop (`kernel.py`) doesn't cover masks, and is slightly slower than NumPy on the simplest models. Julia's single loop (`kernel.jl`) doesn't cover masks, algebraic species or species that disagree on which axes are periodic.
 - `discretise` refuses 3D domains, periodic species and ghost conditions on masked domains, Dirichlet conditions that differ between the sides of a masked domain, and a species that is periodic at only one end of an axis (which the converter never writes).
 - Spectral space and `ETDRK4` (ADR 0013) suit only some models. Stiffness that comes from fast reactions, varying diffusion or an algebraic species' diffusion isn't treated exactly. The comparisons of the backends cover them on the two examples only, not the presets.
 - A constant divided by zero, such as `1/0`, is refused by name in Python. In Julia the solve fails, saying that it blew up.
@@ -41,7 +42,9 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - BDF ignores integrals and values elsewhere in its Jacobian (ADR 0011).
 - Near a Robin side whose flux depends on the species, derivatives that reach two nodes away are only first order on the website, which evaluates the flux at the current node rather than on the side.
 - Algebraic species lag by one step in the browser but not in the backends, and the browser finds the edge of a mask slightly differently (ADR 0010).
-- The web grid and schemes (ADR 0007) haven't been compared with output from the browser itself, which would need a way to export the browser's fields. Differences remain in single-precision arithmetic, and in how the browser discretises variable and cross-diffusion coefficients. The number of cells, $\lfloor L/h \rfloor$, is taken from the evaluated bounds, which can round to one more cell than the browser's `floor(domainWidth / h)` when $L/h$ is within rounding of a whole number (as can the converter's `webPoints`). In 1D the browser's `L_min` is the smaller of `L_x` and the canvas height, but the backends' is `L_x`.
+- **Values beyond a Dirichlet side.** The browser reflects oddly through the value on the side, whereas the backends extrapolate quadratically. Where another species' equation uses a derivative there, chiefly in the flow presets, the browser's slope is the first-order one-sided difference and the backends' the second-order one. In `scripts/compare_browser.py` this is the largest difference left (up to about 0.8 of a field's range after 20 steps from the flow presets' impulsive starts). With odd reflection in Python, nearly all of those presets agree with the browser to within 5e-4, so copying the rule on the web grid, in every backend, would close the gap. Odd reflection also keeps fourth derivatives, such as `(u)_xxxx`, damped with only a Dirichlet condition, which quadratic extrapolation doesn't.
+- Other differences from the browser that the comparison found: it doesn't impose Dirichlet values on algebraic species; a coefficient that mixes a periodic species with one that isn't differs at the ends; and the edges of masks differ (ADR 0010). The comparison leaves out presets with images, and those with algebraic species unless they use forward Euler. White noise can't be compared.
+- The number of cells on the web grid, $\lfloor L/h \rfloor$, is taken from the evaluated bounds, which can round to one more cell than the browser's `floor(domainWidth / h)` when $L/h$ is within rounding of a whole number (as can the converter's `webPoints`). In 1D the browser's `L_min` is the smaller of `L_x` and the canvas height, but the backends' is `L_x`.
 - `^` with a negative base and a non-integer exponent, and `sqrt` or `log` of a negative number, give NaN in both backends. The web's `safepow` instead extends the power by parity. `^` chains also associate differently: right to left in Python, left to right in MATLAB.
 - Boundary values can't use derivatives (`u_x`), integrals or values elsewhere, and a Dirichlet value that depends on another species' Dirichlet value sees it before it is set.
 - Convergence checks (ADR 0007, ADR 0009) refine only in space, comparing the final times; the hub's check of the error in time (ADR 0015) is separate, and compares the final times too. The hub's checks halve the spacing at each level; other ratios lose the nesting of the grids (ADR 0009). Finer levels nest only when the spacing divides every side, and the comparison interpolates otherwise.
@@ -66,13 +69,12 @@ These were found in the December 2026 setup audits and deliberately left for lat
 
 - Renaming a file into place while a reader holds it open fails on Windows; neither backend retries, and Windows is untested.
 - `matlab -batch` cannot record its own cancellation (ADR 0005), and neither can Python on `SIGKILL`.
-- The CI MATLAB job is skipped while the repository is private (setup-matlab is licence-free only in public repositories), so MATLAB is tested only locally until then.
 - Progress is reported from the right-hand side's evaluation times, so implicit methods can report a time slightly ahead of the last accepted step.
 - The hub evaluates expressions on a stored result (`hub/results.py`) with the Python backend, even for MATLAB's runs. It can't show white noise, or expressions of a sweep's samples.
 - Saving an animation records the page's canvas in real time, so it takes as long as the video lasts, and needs a browser with `MediaRecorder`. It has only been exercised with a stand-in for the recorder.
 - The hub stops its runs when it exits normally. If it is killed, its runs carry on and a new hub shows them as cancelled until they finish.
 - The hub runs MATLAB only from a checkout of this repository (it adds `matlab/` to MATLAB's path); a packaged install has no MATLAB code yet.
-- The launch scripts run the hub from a checkout of this repository, as the package isn't published. The launch scripts and installers (ADR 0020) have been tried on macOS only, with PowerShell 7 there for the Windows ones. CI runs both on all three systems, but the prompts, the shortcuts and installing uv on a clean machine are untested. The Windows uninstaller has never been run. The macOS app hasn't been opened on a clean machine. On Windows, closing the hub's window may not stop its runs, as only Ctrl-C is handled there.
+- The launch scripts run the hub from a checkout of this repository, as the package isn't published. The launch scripts and installers (ADR 0020) have been tried on macOS only, with PowerShell 7 there for the Windows ones. CI runs the installers, uninstallers and launch scripts on all three systems, but the prompts, the shortcuts and installing uv on a clean machine are untested. The macOS app hasn't been opened on a clean machine. On Windows, closing the hub's window may not stop its runs, as only Ctrl-C is handled there.
 - The hub's front end has no automated tests in a real browser. Choosing an image (its conversion to PNG on a canvas) and the look of the Domain, Images and Randomness panels are unchecked.
 - An image with transparent pixels loses their colour when it is chosen in the hub, as a canvas stores colours multiplied by alpha.
 - The hub shows a species as its value outside a mask, rather than leaving the outside blank.
@@ -87,12 +89,11 @@ These were found in the December 2026 setup audits and deliberately left for lat
 - Cancelling a sweep loses the samples in progress, which resuming solves again.
 - Cancelling a run on Windows uses `taskkill /T`; Windows is untested.
 - The hub chooses free ports from 8737, but the website tries only the port it last learnt from `?hubPort=` (default 8737). A hub on another port needs its Simulator button pressed once.
-- The domain and boundary-condition editor waits on the spec's definition of boundary conditions on masks.
+- The hub has no graphical editor for drawing a domain, which is given by an expression instead.
 - The hub's editor can change a model's species, parameters, substitutions, domain and mask (ADR 0014), but can't switch a diffusion coefficient between isotropic and anisotropic, or edit a parameter's range.
 
 ## CI
 
-- There is no CI budget, so jobs that cost minutes while the repository is private wait until it is public: MATLAB, and the hub's smoke test on macOS and Windows. Until then these are checked locally.
 - `ci.yml` runs on both `push` and `pull_request`, so PR branches run twice.
 
 ## Environment
