@@ -101,7 +101,7 @@
     "sigma": "max(smoothstep(L_y/2-l_s,L_y/2,-y),max(smoothstep(L_x-l_s,L_x,x),1-smoothstep(0,l_s,x)))",
     "A_u": "(2*(u*u_x+v*u_y)+max(u,0)*u_xb2+min(u,0)*u_xf2+max(v,0)*u_yb2+min(v,0)*u_yf2)/3",
     "A_v": "(2*(u*v_x+v*v_y)+max(u,0)*v_xb2+min(u,0)*v_xf2+max(v,0)*v_yb2+min(v,0)*v_yf2)/3",
-    "A_S": "(2*(u*S_x+v*S_y)+(max(u,0)+0.05)*S_xb2+(min(u,0)-0.05)*S_xf2+(max(v,0)+0.05)*S_yb2+(min(v,0)-0.05)*S_yf2)/3",
+    "A_S": "(2*(u*S_x+v*S_y)+(max(u,0)+0.3)*S_xb2+(min(u,0)-0.3)*S_xf2+(max(v,0)+0.3)*S_yb2+(min(v,0)-0.3)*S_yf2)/3",
     "eta": "dt"
   },
   "species": [

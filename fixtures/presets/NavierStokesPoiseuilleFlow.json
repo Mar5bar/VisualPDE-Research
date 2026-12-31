@@ -44,7 +44,7 @@
       "name": "u",
       "kind": "dynamic",
       "timescale": "1",
-      "reaction": "-(u*u_x + v*u_y) - p_x",
+      "reaction": "-(u*u_x + v*u_y) - p_x - .05*nu/L_x",
       "initialCondition": "-1.5*(y*(L_y-y)/(L_y^2))",
       "boundaryConditions": {
         "left": {
@@ -91,15 +91,13 @@
       "kind": "dynamic",
       "timescale": "1",
       "reaction": "-(1/M^2)*(u_x + v_y)",
-      "initialCondition": "x/L_x",
+      "initialCondition": "0",
       "boundaryConditions": {
         "left": {
-          "type": "dirichlet",
-          "value": "0"
+          "type": "periodic"
         },
         "right": {
-          "type": "dirichlet",
-          "value": ".05*nu"
+          "type": "periodic"
         },
         "top": {
           "type": "neumann",
